@@ -1,0 +1,61 @@
+# HPC-DME Repository – Copilot Instructions
+
+Monorepo for NCI's HPC Data Management Environment (HPC-DME). Projects live under `src/`:
+`hpc-server` (REST API – see `src/hpc-server/.github/copilot-instructions.md`), `hpc-web` (web UI),
+`hpc-cli` (CLI), plus `hpc-test`, `hpc-postman`, `hpc-jmeter`. Shared `utils/`, `scripts/`, and
+`doc/` are at the repository root.
+
+Project-specific instructions (open the project folder in the IDE to pick them up):
+`src/hpc-server/.github/copilot-instructions.md`, `src/hpc-web/.github/copilot-instructions.md`,
+`src/hpc-cli/.github/copilot-instructions.md`.
+
+## Postman Collection (`src/hpc-postman`)
+
+- Postman native git-sync layout: collection `postman/collections/HPC Server API/` (one YAML file per request,
+  grouped in folders by API area), environments in `postman/environments/` (Local, Dev1, Dev2, UAT1), globals in
+  `postman/globals/`.
+- Every new or changed hpc-server endpoint must get a matching request (with a working example body) in the
+  appropriate folder, in the same feature.
+- Use variables (e.g. `{{baseUrl}}`, tokens) – never hard-code hosts, tokens, or passwords, and never commit real
+  credentials in environment files.
+
+## Spec-Driven Development (Spec Kit)
+
+- [Spec Kit](https://github.com/github/spec-kit) is initialized at the repository root: shared files
+  in `.specify/`, Copilot skills in `.github/skills/speckit-*`. Run its scripts from the repo root.
+- The constitution at `.specify/memory/constitution.md` governs every spec, plan, and task list.
+- HPC-DME versions of the spec, plan, and tasks templates live in `.specify/templates/overrides/`
+  and take precedence over the stock templates in `.specify/templates/`. Edit the overrides; the
+  stock templates are replaced when Spec Kit is upgraded. Where the constitution requires tests
+  (Principle V), it overrides the `/speckit-tasks` default that tests are optional.
+- Feature specs live in `specs/` at the repository root, one directory per Jira issue, named by the
+  Jira key only: `specs/HPCDATAMGM-<id>/` (uppercase key; no numeric prefix, no slug).
+  - When running `/speckit-specify`, set `SPECIFY_FEATURE_DIRECTORY` to `specs/HPCDATAMGM-<id>`.
+    Do not let it auto-generate an `NNN-<short-name>` directory or call
+    `.specify/scripts/bash/create-new-feature.sh`.
+  - Take the Jira key from the request or from the current branch (`features/HPCDATAMGM-<id>`).
+    If neither provides one, ask the user for it before creating anything.
+  - If the directory already exists, ask the user before reusing or overwriting it.
+- Specs replace Word design docs for new features (see the constitution's Documentation section).
+  To read existing `.docx` references in `doc/`, convert to text, e.g.
+  `textutil -convert txt -stdout "<file>.docx"` (macOS) or `pandoc -t plain "<file>.docx"`.
+- Spec Kit does not manage git branches here (the git extension is not installed). Branches follow
+  `features/HPCDATAMGM-<id>`, created from the active `releases/X.Y.Z` branch.
+
+## Shared Copilot Skills
+
+Team skills live in `.github/skills/` (repo-wide) and `src/<project>/.github/skills/` (project-specific).
+Edit them in the repo; never put credentials, personal paths, or personal aliases in a skill.
+
+| Skill | Location | Purpose |
+|---|---|---|
+| `speckit-*` | `.github/skills/` | Spec Kit workflow (specify, clarify, plan, tasks, analyze, implement, …) |
+| `hpc-deploy` | `.github/skills/` | Jenkins build + deploy of API/Web to DEV1, DEV2, UAT (never PROD); needs a `jenkins` MCP server |
+| `hpc-release-branch` | `.github/skills/` | Cut `releases/X.Y.Z`, bump all versions, refresh `utils/hpc-client` jars |
+| `hpc-pydeps-review` | `.github/skills/` | Review and test Dependabot/pip `requirements.txt` PRs |
+| `hpc-cli` | `src/hpc-cli/.github/skills/` | Build, run, and smoke-test the Java CLI |
+
+- The Copilot CLI loads `.github/skills` from the current directory up to the git root.
+- The JetBrains Copilot plugin loads only the opened project's `.github/skills`. To get the repo-wide
+  skills when a `src/hpc-*` project is open, add the absolute path `<repo root>/.github/skills` under
+  Settings → GitHub Copilot → Customizations → Skill File Locations, then start a new Agent chat.
