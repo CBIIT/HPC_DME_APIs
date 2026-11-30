@@ -181,7 +181,7 @@ covering this area — remove if none]
 - **Configuration**: [New or changed settings, per-environment values, archive/DOC configuration]
 - **Data migration**: [Changes to existing records or schema, backfill of existing data]
 - **Infrastructure**: [New servers, VMs, storage, network access, external accounts or credentials]
-- **Deployment**: [Components affected (API, scheduler, web, CLI) and any required ordering]
+- **Deployment**: [Components affected (API, scheduler, scheduler-migration, web, CLI) and any required ordering]
 
 ## Documentation Impact *(mandatory)*
 

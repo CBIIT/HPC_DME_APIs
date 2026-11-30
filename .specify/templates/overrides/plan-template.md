@@ -27,7 +27,7 @@
 
 **Testing**: JUnit 5 + Mockito unit tests in `*-impl` modules; `mvn clean install` in `src/hpc-server` (and `src/hpc-web` / `src/hpc-cli` when changed); Postman "HPC Server API" collection for DEV/UAT verification
 
-**Target Platform**: Linux servers (API WAR + scheduler WAR), deployed DEV → UAT → PROD via Jenkins
+**Target Platform**: Linux servers (API WAR + scheduler WAR + scheduler-migration WAR), deployed DEV → UAT → PROD via Jenkins
 
 **Project Type**: REST web service with web UI and CLI clients
 
@@ -95,7 +95,8 @@ src/hpc-server/
 │   └── src/main/scripts/{schema,migration/release-X.Y.Z}/
 ├── hpc-integration-api/  gov.nih.nci.hpc.integration            # Hpc*Proxy interfaces
 ├── hpc-integration-impl/ gov.nih.nci.hpc.integration.<system>.impl
-├── hpc-scheduler/        # @Scheduled jobs calling bus services
+├── hpc-scheduler/        # @Scheduled jobs calling bus services; hpc-scheduler.properties
+├── hpc-scheduler-migration/ # @Scheduled data migration / auto-tiering jobs; hpc-scheduler-migration.properties
 └── hpc-common/           # HpcException, utilities
 
 src/hpc-web/

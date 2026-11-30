@@ -28,7 +28,8 @@ Requests flow top-down; never call upward or skip layers in new code.
 Other modules:
 - `hpc-common` – shared utilities, `HpcException` (`gov.nih.nci.hpc.exception`), request context.
 - `hpc-domain-types`, `hpc-domain-model`, `hpc-dto` – JAXB classes **generated** from XSDs via `cxf-xjc-plugin`. Edit the `.xsd` (and `.xjb` bindings) in `src/main/resources/schema/`, not generated Java. Domain types → `hpc-domain-types`/`hpc-domain-model`; REST request/response DTOs → `hpc-dto`.
-- `hpc-scheduler` / `hpc-scheduler-migration` – Spring `@Scheduled` jobs (`HpcScheduledTasksImpl`) that call bus services.
+- `hpc-scheduler` – separate WAR; Spring `@Scheduled` jobs (`gov.nih.nci.hpc.scheduler.impl.HpcScheduledTasksImpl`) that call `HpcSystemBusService` for upload/download transfer processing, bulk registration, events and summary reports, deep archive, and restores.
+- `hpc-scheduler-migration` – separate WAR; `@Scheduled` jobs (`gov.nih.nci.hpc.scheduler.migration.impl.HpcScheduledTasksImpl`) that call `HpcDataMigrationBusService` for data migration between archives, metadata-update migrations, and auto-tiering.
 - `hpc-client` – CXF JAX-RS client proxy (`HpcProxyImpl`).
 
 ## Integrations (`hpc-integration-impl`)
@@ -38,7 +39,7 @@ Each archive type implements `HpcDataTransferProxy` with a class named `HpcDataT
 
 ## Spring Configuration
 - XML bean files: `*/src/main/resources/META-INF/spring/*-beans-configuration.xml` per impl module, with `<context:annotation-config/>`; dependencies injected via `@Autowired` (often `@Qualifier`) private fields.
-- Runtime properties: `hpc-ws-rs-impl/src/main/resources/WEB-INF/spring/hpc-server.properties`; inject with `@Value("${...}")`. Never commit real credentials.
+- Runtime properties, one file per deployable WAR: `hpc-ws-rs-impl/src/main/resources/WEB-INF/spring/hpc-server.properties` (API server), `hpc-scheduler/src/main/resources/WEB-INF/spring/hpc-scheduler.properties`, and `hpc-scheduler-migration/src/main/resources/WEB-INF/spring/hpc-scheduler-migration.properties`. A property read by shared code (app/bus/DAO/integration) must be added to all three. Inject with `@Value("${...}")`. Never commit real credentials.
 
 ## Database
 Two JDBC data sources, both accessed via Spring `JdbcTemplate`; SQL is declared as `private static final String` constants in DAO impls. Use bind parameters (`?`), never string-concatenated user input.

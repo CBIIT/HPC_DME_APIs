@@ -164,7 +164,7 @@ and users' scripted workflows keep working across releases.
   Force-pushes and branch deletions are blocked; history MUST NOT be rewritten.
 - Promotion path is DEV → UAT → PROD via Jenkins/GitHub Actions. Specs MUST identify any required
   configuration/property changes, migration scripts, and deployment ordering (API vs. web vs.
-  scheduler).
+  scheduler vs. scheduler-migration).
 - Documentation updates required by the feature (see Documentation) are part of the feature, not
   follow-up work.
 
@@ -204,4 +204,4 @@ and users' scripted workflows keep working across releases.
   expanded guidance, PATCH for clarifications.
 - Reviewers verify constitution compliance as part of PR review.
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29
+**Version**: 1.1.1 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-30
