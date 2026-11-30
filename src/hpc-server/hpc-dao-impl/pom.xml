@@ -18,7 +18,7 @@
 	<parent>
 		<groupId>gov.nih.nci.hpc</groupId>
 		<artifactId>hpc-server</artifactId>
-		<version>3.31.1</version>
+		<version>3.32.0</version>
 	</parent>
 	<artifactId>hpc-dao-impl</artifactId>
 	<packaging>jar</packaging>
@@ -56,9 +56,8 @@
 			<artifactId>json-simple</artifactId>
 		</dependency>
 		<dependency>
-		    <groupId>commons-dbcp</groupId>
-		    <artifactId>commons-dbcp</artifactId>
-		    <version>1.4</version>
+			<groupId>org.apache.commons</groupId>
+			<artifactId>commons-dbcp2</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>io.trino</groupId>

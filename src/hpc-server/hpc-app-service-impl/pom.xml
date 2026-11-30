@@ -11,7 +11,7 @@
 	<parent>
 		<groupId>gov.nih.nci.hpc</groupId>
 		<artifactId>hpc-server</artifactId>
-		<version>3.31.1</version>
+		<version>3.32.0</version>
 	</parent>
 	<artifactId>hpc-app-service-impl</artifactId>
 	<packaging>jar</packaging>
@@ -52,6 +52,10 @@
 			<groupId>${project.groupId}</groupId>
 			<artifactId>hpc-dao-impl</artifactId>
 			<version>${project.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.commons</groupId>
+			<artifactId>commons-dbcp2</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>${project.groupId}</groupId>
