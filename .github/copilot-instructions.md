@@ -34,6 +34,8 @@ ignores to build output such as `target/`.
   (Principle V), it overrides the `/speckit-tasks` default that tests are optional.
 - Feature specs live in `specs/` at the repository root, one directory per Jira issue, named by the
   Jira key only: `specs/HPCDATAMGM-<id>/` (uppercase key; no numeric prefix, no slug).
+  `specs/README.md` is the developer guide to the user story and bug fix command flows; keep it
+  in sync when skills, hooks, or extensions change.
   - When running `/speckit-specify`, set `SPECIFY_FEATURE_DIRECTORY` to `specs/HPCDATAMGM-<id>`.
     Do not let it auto-generate an `NNN-<short-name>` directory or call
     `.specify/scripts/bash/create-new-feature.sh`.
@@ -50,7 +52,7 @@ ignores to build output such as `target/`.
   `features/HPCDATAMGM-<id>`, created from the active `releases/X.Y.Z` branch.
 - Installed Spec Kit extensions (`.specify/extensions/`, hooks in `.specify/extensions.yml`):
   `bug` (official; `/speckit-bug-assess|fix|test` for bugs that don't need a full spec – name the
-  slug by Jira key, i.e. `.specify/bugs/HPCDATAMGM-<id>/`), and community `verify-tasks` (detects
+  slug by Jira key in lowercase, i.e. `.specify/bugs/hpcdatamgm-<id>/`), and community `verify-tasks` (detects
   tasks marked `[X]` with no real implementation) and `reconcile` (amends spec/plan/tasks after
   accepted implementation drift); the last two are offered as optional `after_implement` /
   `after_converge` hooks. Community extensions are unverified: review the source and install a
