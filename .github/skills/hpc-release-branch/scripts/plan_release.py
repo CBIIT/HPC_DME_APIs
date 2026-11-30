@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True  # a __pycache__ dir would make the tree look dirty
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bump_version import API_VERSION, BANNER, BANNER_PATH, HPC_GAV, UTILS_VERSION  # noqa: E402
 
@@ -96,7 +97,7 @@ def main():
     jars = [p for p in git("ls-tree", "-r", "--name-only", args.base, "--", "utils/hpc-client").splitlines()
             if re.search(r"/(hpc-cli|lib/hpc-[a-z-]+)-\d+\.\d+\.\d+\.jar$", p)]
 
-    status = git("status", "--porcelain", "--untracked-files=no")
+    status = git("status", "--porcelain", "--untracked-files=all")
     merging = os.path.exists(git("rev-parse", "--git-path", "MERGE_HEAD"))
     java = subprocess.run(["java", "-version"], capture_output=True, text=True).stderr.splitlines()
     java = java[0] if java else "(java not found)"

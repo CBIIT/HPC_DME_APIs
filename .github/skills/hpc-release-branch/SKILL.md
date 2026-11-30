@@ -48,7 +48,7 @@ Present to the user, in one message:
 1. **Release facts**: base ref + commit, base version → new version (bump type), new branch name.
 2. **Current field values at base**, highlighting any that are out of sync with the base version (e.g. hpc-web or banner lagging behind); they will all become X.Y.Z.
 3. **Jars** that will be replaced.
-4. **Blockers/warnings**: branch already exists (offer the suggested next free version), dirty tree or merge in progress, JDK ≠ 21.
+4. **Blockers/warnings**: branch already exists (offer the suggested next free version), dirty tree (including untracked, non-ignored files) or merge in progress, JDK ≠ 21.
 5. **The plan**: the numbered steps 2–6 below with concrete names (branch, version, files).
 
 Then ask for approval with `ask_user` (e.g. choices: "Proceed", "Use suggested version <next>" when there is a conflict, "Change base branch"). Do not modify anything before approval. Resolve blockers first (dirty tree: stop and ask; JDK: ask the user to switch).
