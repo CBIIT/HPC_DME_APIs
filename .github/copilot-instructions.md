@@ -36,7 +36,10 @@ Project-specific instructions (open the project folder in the IDE to pick them u
   - Take the Jira key from the request or from the current branch (`features/HPCDATAMGM-<id>`).
     If neither provides one, ask the user for it before creating anything.
   - If the directory already exists, ask the user before reusing or overwriting it.
-- Specs replace Word design docs for new features (see the constitution's Documentation section).
+- Specs and plans are the source of truth for feature design (see the constitution's Documentation
+  section). A Word design doc in `doc/development/` (from `DME Design Doc Template.docx`) is
+  optional: after `/speckit-plan` an `after_plan` hook (`.specify/extensions.yml`) asks whether to
+  generate it; run `/hpc-design-doc` to (re)generate it on demand. Never edit the generated `.docx` by hand.
   To read existing `.docx` references in `doc/`, convert to text, e.g.
   `textutil -convert txt -stdout "<file>.docx"` (macOS) or `pandoc -t plain "<file>.docx"`.
 - Spec Kit does not manage git branches here (the git extension is not installed). Branches follow
@@ -53,6 +56,7 @@ Edit them in the repo; never put credentials, personal paths, or personal aliase
 | `hpc-deploy` | `.github/skills/` | Jenkins build + deploy of API/Web to DEV1, DEV2, UAT (never PROD); needs a `jenkins` MCP server |
 | `hpc-release-branch` | `.github/skills/` | Cut `releases/X.Y.Z`, bump all versions, refresh `utils/hpc-client` jars |
 | `hpc-pydeps-review` | `.github/skills/` | Review and test Dependabot/pip `requirements.txt` PRs |
+| `hpc-design-doc` | `.github/skills/` | Optional Word design doc generated from a feature's spec/plan (offered after `/speckit-plan`) |
 | `hpc-cli` | `src/hpc-cli/.github/skills/` | Build, run, and smoke-test the Java CLI |
 
 - The Copilot CLI loads `.github/skills` from the current directory up to the git root.

@@ -112,15 +112,22 @@ src/hpc-postman/postman/collections/HPC Server API/
 ## Design
 
 <!--
-  These sections replace the Word design document (doc/development/DME Design Doc Template.docx).
+  These sections are the design. They map 1:1 to the sections of the design document template
+  (doc/development/DME Design Doc Template.docx); the optional hpc-design-doc skill generates
+  doc/development/HPCDATAMGM-<id> - <title>.docx from spec.md and this plan, so keep these headings.
   Fill in the ones that apply; delete the others. Put detailed entity definitions in
   data-model.md and endpoint/XSD details in contracts/, and reference them here.
 -->
 
 ### Architecture
 
-- **Infrastructure/hardware**: [New VMs/servers, memory/CPU, storage, network/firewall, external accounts — or "None"]
-- **Software architecture**: [High-level changes to components, services and data flows; diagram if helpful]
+#### Hardware Architecture
+
+[New VMs/servers, memory/CPU, storage, network/firewall, external accounts — or "None"]
+
+#### Software Architecture
+
+[High-level changes to components, services and data flows; diagram if helpful]
 
 ### Detailed Design
 
@@ -152,8 +159,16 @@ src/hpc-postman/postman/collections/HPC Server API/
 
 <!-- Details in data-model.md. Remove if no database change. -->
 
-- **Database objects**: [New/changed tables, views, MVs, columns (with data types), sequences, indexes]
-- **Stored programs**: [Procedures/functions added or changed]
+#### Database Objects
+
+[New/changed tables, views, MVs, columns (with data types), sequences, indexes]
+
+#### Stored Programs
+
+[Procedures/functions added or changed]
+
+#### Migration Scripts
+
 - **Migration script**: `src/hpc-server/hpc-dao-impl/src/main/scripts/migration/release-X.Y.Z/[script].sql`
 - **Base DDL updated**: `src/hpc-server/hpc-dao-impl/src/main/scripts/schema/[file].sql`
 

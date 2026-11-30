@@ -171,11 +171,16 @@ and users' scripted workflows keep working across releases.
 ## Documentation (`doc/`)
 
 - Feature design lives in `specs/HPCDATAMGM-<id>/` (`spec.md`, `plan.md`, `data-model.md`,
-  `contracts/`). New Word design docs are no longer created from
-  `doc/development/DME Design Doc Template.docx`; instead the spec and plan MUST cover the
-  template's concerns where applicable: purpose, background, scope, assumptions, constraints
-  (spec); hardware/infrastructure changes, software architecture, API design, UI design, system
-  integration, and database objects (plan, data model, contracts).
+  `contracts/`), which is the source of truth. The spec and plan MUST cover the concerns of the
+  design doc template (`doc/development/DME Design Doc Template.docx`) where applicable: purpose,
+  background, scope, assumptions, constraints (spec); hardware/infrastructure changes, software
+  architecture, API design, UI design, system integration, and database objects (plan, data
+  model, contracts). The plan's Design headings mirror the template's sections and MUST be kept.
+- A Word design document MAY be generated from the spec and plan; it is optional and the
+  developer is asked after `/speckit-plan` (or runs the `hpc-design-doc` skill on demand). It is
+  written to `doc/development/HPCDATAMGM-<id> - <title>.docx` from the template, fully regenerated
+  each time with a new Version History row, and MUST NOT be edited by hand — change the spec/plan
+  and regenerate.
 - Existing design docs in `doc/development/` are reference material. Specs SHOULD cite the ones
   covering the area being changed; they are not updated retroactively — the spec supersedes them
   for what it changes.
@@ -199,4 +204,4 @@ and users' scripted workflows keep working across releases.
   expanded guidance, PATCH for clarifications.
 - Reviewers verify constitution compliance as part of PR review.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29
+**Version**: 1.1.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29

@@ -1,0 +1,14 @@
+installed: []
+settings:
+  auto_execute_hooks: true
+hooks:
+  after_plan:
+  - extension: hpc-design-doc
+    command: hpc-design-doc
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Ask the user whether to generate or update the Word design document in doc/development/
+      for this feature; generate it only if they answer Yes.
+    description: Optional Word design document generated from spec.md and plan.md (asks first)
+    condition: null
