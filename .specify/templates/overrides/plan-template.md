@@ -17,7 +17,7 @@
   replace bracketed items. Mark unknowns as NEEDS CLARIFICATION.
 -->
 
-**Language/Version**: Java 21 (all Maven projects); TypeScript/React 19 + Next.js 15 for new web UI
+**Language/Version**: Java 21 (all Maven projects); JavaScript (not TypeScript) with React 19 + Next.js 15 for new web UI
 
 **Primary Dependencies**: Spring 6, Apache CXF 4 (JAX-RS), Jakarta EE, JAXB (XSD-generated model), Jargon (iRODS), AWS SDK v2 (S3); web: Spring Boot 3; CLI: Spring Shell. [Add feature-specific libraries]
 
