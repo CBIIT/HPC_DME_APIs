@@ -103,7 +103,9 @@ Plan (in order):
 - DEPLOY job=<deploy job> data={"<PARAM>": "<displayName of that build>"}   # or a fixed displayName if skipping the build
 </for>
 Rules:
-1. Before triggering, note lastBuild.number from jenkins-get_item. Trigger with jenkins-build_item (build_type=buildWithParameters). Find the new build number via jenkins-get_queue_item(executable.number), or by waiting until jenkins-get_item lastBuild.number exceeds the noted number.
+1. Trigger with jenkins-build_item (build_type=buildWithParameters) and keep the returned queue id. Resolve the build number only from that queue id: poll jenkins-get_queue_item(<id>) until executable.number is set; if the queue item has expired, find it with read-only jenkins-run_groovy_script:
+   def b = jenkins.model.Jenkins.instance.getItemByFullName("<job>").getBuilds().find { it.queueId == <queue id> }; println(b ? b.number + " | " + b.displayName : "NOT FOUND")
+   Never pick a build by "newest build" or branch name; a shared job may run other users' requests. If no queue id was returned or the build cannot be resolved, stop and report it without deploying.
 2. Poll jenkins-get_build every 20s (bash `sleep 20`) until building=false. Typical: build 60-75s, deploy 15-30s. Give up after 15 min and report it as stuck.
 3. If a build is not SUCCESS: do NOT deploy. Collect jenkins-get_build_test_failures and jenkins-get_build_console_output(pattern="ERROR|FAIL|BUILD", last ~40 lines) and stop.
 4. Deploy value = the build's displayName, read via read-only jenkins-run_groovy_script:
@@ -122,7 +124,14 @@ Final answer: for each job, give the job, number, result and URL. Also give the 
 For each component in the plan:
 
 1. Call `jenkins-build_item` with `fullname` = build job, `build_type` = `buildWithParameters`, and `data` = `{"<PARAM>": "origin/<branch>"}`.
-2. Resolve the build number. If the response gives a queue id, poll `jenkins-get_queue_item` until it has `executable.number`. Otherwise poll `jenkins-get_item` until `lastBuild.number` is greater than the number recorded before triggering.
+2. Resolve the build number from the queue id returned by `jenkins-build_item`. Poll `jenkins-get_queue_item` until it has `executable.number`. Jenkins drops queue items a few minutes after they start. If the item is gone, find the build by its queue id with this read-only `jenkins-run_groovy_script`:
+
+   ```groovy
+   def b = jenkins.model.Jenkins.instance.getItemByFullName("<build job>").getBuilds().find { it.queueId == <queue id> }
+   println(b ? b.number + " | " + b.displayName : "NOT FOUND")
+   ```
+
+   Never use "the newest build" or a branch-name match as a fallback, because other users' requests may run on the same job. If no queue id was returned or the build cannot be resolved, stop and tell the user. **Do not deploy.**
 3. Poll `jenkins-get_build` (`bash sleep 20` between polls) until `building == false`. Report progress briefly.
 4. If `result != SUCCESS`, stop. Show `jenkins-get_build_test_failures` if any, plus the tail of `jenkins-get_build_console_output` using a pattern such as `ERROR|FAIL|BUILD`. **Do not deploy.**
 
