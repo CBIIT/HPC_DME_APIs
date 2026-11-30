@@ -48,6 +48,13 @@ ignores to build output such as `target/`.
   `textutil -convert txt -stdout "<file>.docx"` (macOS) or `pandoc -t plain "<file>.docx"`.
 - Spec Kit does not manage git branches here (the git extension is not installed). Branches follow
   `features/HPCDATAMGM-<id>`, created from the active `releases/X.Y.Z` branch.
+- Installed Spec Kit extensions (`.specify/extensions/`, hooks in `.specify/extensions.yml`):
+  `bug` (official; `/speckit-bug-assess|fix|test` for bugs that don't need a full spec – name the
+  slug by Jira key, i.e. `.specify/bugs/HPCDATAMGM-<id>/`), and community `verify-tasks` (detects
+  tasks marked `[X]` with no real implementation) and `reconcile` (amends spec/plan/tasks after
+  accepted implementation drift); the last two are offered as optional `after_implement` /
+  `after_converge` hooks. Community extensions are unverified: review the source and install a
+  pinned release tag (`specify extension add --from <tag zip>`) with the repo's Spec Kit version.
 
 ## Shared Copilot Skills
 
@@ -56,7 +63,7 @@ Edit them in the repo; never put credentials, personal paths, or personal aliase
 
 | Skill | Location | Purpose |
 |---|---|---|
-| `speckit-*` | `.github/skills/` | Spec Kit workflow (specify, clarify, plan, tasks, analyze, implement, …) |
+| `speckit-*` | `.github/skills/` | Spec Kit workflow (specify, clarify, plan, tasks, analyze, implement, …) and extension commands (`speckit-bug-*`, `speckit-verify-tasks-run`, `speckit-reconcile-run`) |
 | `hpc-deploy` | `.github/skills/` | Jenkins build + deploy of API/Web to DEV1, DEV2, UAT (never PROD); needs a `jenkins` MCP server |
 | `hpc-release-branch` | `.github/skills/` | Cut `releases/X.Y.Z`, bump all versions, refresh `utils/hpc-client` jars |
 | `hpc-pydeps-review` | `.github/skills/` | Review and test Dependabot/pip `requirements.txt` PRs |
