@@ -75,9 +75,12 @@ def main():
          if re.fullmatch(r"origin/releases/\d+\.\d+\.\d+", b)},
         key=vkey,
     )
-    exists_local = bool(git("branch", "--list", branch))
+    local_releases = {b.split("releases/", 1)[1]
+                      for b in git("branch", "--list", "--format=%(refname:short)", "releases/*").split()
+                      if re.fullmatch(r"releases/\d+\.\d+\.\d+", b)}
+    exists_local = new in local_releases
     exists_remote = new in remote_releases
-    taken = set(remote_releases) | ({new} if exists_local else set())
+    taken = set(remote_releases) | local_releases
     suggestion = None
     if exists_local or exists_remote:
         nx, ny, nz = vkey(new)

@@ -115,6 +115,7 @@ Run the E2E command from the project dir (drop `--dry-run` only if the user chos
 
 ```bash
 cd <dir>
+set -o pipefail
 ./dme_access_time.sh --dry-run 2>&1 | grep -viE "secret|password|access.?key" | tail -60
 ```
 

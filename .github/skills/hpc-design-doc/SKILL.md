@@ -42,11 +42,12 @@ to run `/speckit-plan` first and stop.
 
 ## Step 3 — Generate
 
-The script needs `python-docx` and `markdown-it-py`. Install them in a throwaway virtual environment
-outside the repository (never in the repo, never globally):
+The script needs `python-docx` and `markdown-it-py`. Install them in a per-user virtual environment
+outside the repository (never in the repo, never globally, never in a shared directory such as
+`/tmp`):
 
 ```bash
-VENV="${TMPDIR:-/tmp}/hpc-design-doc-venv"
+VENV="${XDG_CACHE_HOME:-$HOME/.cache}/hpc-design-doc-venv"
 [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
 "$VENV/bin/pip" install -q -r .github/skills/hpc-design-doc/scripts/requirements.txt
 "$VENV/bin/python" .github/skills/hpc-design-doc/scripts/generate_design_doc.py \

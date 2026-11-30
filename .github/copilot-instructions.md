@@ -9,6 +9,10 @@ Project-specific instructions (open the project folder in the IDE to pick them u
 `src/hpc-server/.github/copilot-instructions.md`, `src/hpc-web/.github/copilot-instructions.md`,
 `src/hpc-cli/.github/copilot-instructions.md`.
 
+Never add a blanket `*.jar` pattern to `.gitignore` (e.g. when `/speckit-implement` checks ignore
+files): the CLI jars in `utils/hpc-client/` and `utils/hpc-client/lib/` are committed. Scope Java
+ignores to build output such as `target/`.
+
 ## Postman Collection (`src/hpc-postman`)
 
 - Postman native git-sync layout: collection `postman/collections/HPC Server API/` (one YAML file per request,
