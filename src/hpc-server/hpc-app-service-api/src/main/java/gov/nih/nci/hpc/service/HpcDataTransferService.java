@@ -677,7 +677,8 @@ public interface HpcDataTransferService {
 	 *                                              used in the destination path,
 	 *                                              otherwise just the object name
 	 *                                              will be used.
-	 * @param externalArchiveFlag					If set to true, 
+	 * @param externalArchiveFlag					If set to true, indicates that the collection is in an external archive.
+	 * @param externalCollectionSize				The size of the collection in the external archive.
 	 * @return The submitted collection download task.
 	 * @throws HpcException on service failure.
 	 */
@@ -687,7 +688,7 @@ public interface HpcDataTransferService {
 			HpcGoogleDownloadDestination googleCloudStorageDownloadDestination,
 			HpcAsperaDownloadDestination asperaDownloadDestination, HpcBoxDownloadDestination boxDownloadDestination,
 			String userId, String configurationId, boolean appendPathToDownloadDestination,
-			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag) throws HpcException;
+			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag, Long externalCollectionSize) throws HpcException;
 
 
 	/**
@@ -728,6 +729,7 @@ public interface HpcDataTransferService {
 	 *                                                  just the object name will be
 	 *                                                  used.
 	 * @param externalArchiveFlag                    If true, indicates that the download is from an external archive.
+	 * @param externalArchiveCollectionListSize      The size of the external archive collection list.
 	 * @return The submitted request download task.
 	 * @throws HpcException on service failure.
 	 */
@@ -737,7 +739,7 @@ public interface HpcDataTransferService {
 			HpcGoogleDownloadDestination googleCloudStorageDownloadDestination,
 			HpcAsperaDownloadDestination asperaDownloadDestination, HpcBoxDownloadDestination boxDownloadDestination,
 			String userId, String configurationId, boolean appendPathToDownloadDestination,
-			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag) throws HpcException;
+			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag, Long externalArchiveCollectionListSize) throws HpcException;
 
 	/**
 	 * Submit a request to download data objects.
@@ -782,7 +784,7 @@ public interface HpcDataTransferService {
 			HpcGoogleDownloadDestination googleCloudStorageDownloadDestination,
 			HpcAsperaDownloadDestination asperaDownloadDestination, HpcBoxDownloadDestination boxDownloadDestination,
 			String userId, String configurationId, boolean appendPathToDownloadDestination,
-			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag) throws HpcException;
+			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag, Long externalArchiveDataObjectListSize) throws HpcException;
 
 	/**
 	 * Update a collection download task.
