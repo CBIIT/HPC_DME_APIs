@@ -15,7 +15,7 @@ jobs:
   create-release-branch:
     runs-on:
       group: cbiit-global-runners
-      labels: [nonprod-org-runner]
+      labels: [prod-org-runner]
     env:
       RELEASE_VERSION: ${{ inputs.version }}
     steps:
