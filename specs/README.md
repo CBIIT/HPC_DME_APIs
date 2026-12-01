@@ -18,7 +18,16 @@ Commands are Copilot skills. Type them in Copilot CLI or JetBrains Agent chat
 3. Start Copilot from the repo root, or from a `src/hpc-*` project. In JetBrains, add
    `<repo root>/.github/skills` under *Settings → GitHub Copilot → Customizations → Skill File
    Locations* so the `speckit-*` skills appear.
-4. Commit artifacts (`specs/...`, `.specify/bugs/...`) along with the code. They are the
+4. If you open a single `src/hpc-*` project in IntelliJ, add `specs/` as a module so you can read
+   and review specs there (one time per project):
+   1. **File → New → Module from Existing Sources…**
+   2. Select `<repo root>/specs` and click **Open**.
+   3. Choose **Create module from existing sources**, click **Next** through the remaining
+      screens (no source roots are found), then **Create**/**Finish**.
+
+   `specs` then appears in the Project tool window. The generated `specs/specs.iml` is
+   git-ignored. If a Maven reimport removes the module, add it again.
+5. Commit artifacts (`specs/...`, `.specify/bugs/...`) along with the code. They are the
    permanent design record and are never deleted.
 
 ## Which flow?
