@@ -50,7 +50,7 @@ Commands are Copilot skills. Type them in Copilot CLI or JetBrains Agent chat
 | 4 | `/speckit-checklist <focus>` | Optional | Generates a requirements-quality checklist (e.g. security, API, migration) to review the spec and plan against. | `checklists/<focus>.md` |
 | 5 | `/speckit-tasks` | Yes | Breaks the plan into ordered, dependency-aware tasks, including required tests and documentation tasks. | `tasks.md` |
 | 6 | `/speckit-analyze` | Recommended | Read-only consistency check across spec, plan, tasks, and constitution. Fix findings before implementing. | Report in chat |
-| — | **Review** | Yes | Have a teammate review `spec.md` and `plan.md` (commit and push or open a draft PR) before writing code. | — |
+| — | **Review** | Optional | Have a teammate review `spec.md` and `plan.md` (commit and push or open a draft PR) before writing code. | — |
 | 7 | `/speckit-implement` | Yes | Executes `tasks.md` phase by phase and marks tasks `[X]`. | Code, tests, docs |
 | 8 | `/speckit-converge` | If needed | Compares the code with the spec, plan, and tasks and appends tasks for anything not built; then run `/speckit-implement` again. | New tasks in `tasks.md` |
 | 9 | `/speckit-verify-tasks-run` | Recommended | Run in a **fresh session**. Finds tasks marked `[X]` that have no real implementation (stubs, dead code). Offered as a hook after implement/converge. | Report and walkthrough |
