@@ -68,7 +68,7 @@ public class HpcInvestigatorNameCache {
 	public List<HpcInvestigatorName> getNames() throws HpcException {
 		Snapshot current = snapshot;
 		if (current == null || System.currentTimeMillis() - current.loadedAtMillis > ttlMinutes * 60_000L) {
-			reloadIfOlderThan(0);
+			reloadIfOlderThan(ttlMinutes * 60_000L);
 			current = snapshot;
 		}
 		if (current == null) {
