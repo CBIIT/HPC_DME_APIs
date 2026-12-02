@@ -186,13 +186,14 @@ public class HpcDataOwnerResolver {
 			addVariant(variants, canonical, investigator.getAdFirstName(), investigator.getAdLastName());
 		}
 
-		// Tier 1: same set of tokens, regardless of order and comma.
+		// Tier 1: exact name tokens; honor "Last, First" when both comma parts remain.
 		Set<String> result = new LinkedHashSet<>();
 		for (Variant v : variants) {
 			List<String> sortedName = new ArrayList<>(v.first);
 			sortedName.addAll(v.last);
 			Collections.sort(sortedName);
-			if (sortedName.equals(sortedAll)) {
+			if (sortedName.equals(sortedAll) && (parts.size() == 1
+					|| (parts.get(0).equals(v.last) && parts.get(1).equals(v.first)))) {
 				result.add(v.canonical);
 			}
 		}
