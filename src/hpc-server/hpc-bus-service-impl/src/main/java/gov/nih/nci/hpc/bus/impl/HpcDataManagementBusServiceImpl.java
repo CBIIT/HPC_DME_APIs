@@ -990,7 +990,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			throw new HpcException("Both append indicators are set: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 
-		Long externalCollectionSize = getExternalCollectionSize(List.of(path));
+		Long externalCollectionSize = getExternalCollectionListSize(List.of(path));
 
 		HpcDataManagementConfiguration dataManagementConfiguration = dataManagementService.getDataManagementConfiguration(s3ArchiveConfiguration.getDataManagementConfigurationId());
 
@@ -1063,30 +1063,12 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 
 		// Download collection list in external archive
 		if (!downloadRequest.getCollectionPaths().isEmpty()) {
-			// Validate the S3 archive configuration for each collection path
-			for (String collectionPath : downloadRequest.getCollectionPaths()) {
-				s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(collectionPath);
-				if (s3ArchiveConfiguration == null) {
-					errors.add(collectionPath);
-				}
+			try {
+				s3ArchiveConfiguration = validateExternalCollectionPaths(downloadRequest.getCollectionPaths());
+			} catch (Exception e) {
+				throw e;
 			}
-			if (!errors.isEmpty()) {
-				String errorMessage = "Matching S3 archive configuration not found OR complete path not specified for the external download path(s): " + StringUtils.join(errors, ", ");
-				throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
-			}
-			// Validate the external collection path for each collection path
-			for (String collectionPath : downloadRequest.getCollectionPaths()) {
-				if (!validateExternalCollectionPath(collectionPath, s3ArchiveConfiguration)) {
-					errors.add(collectionPath);
-				}
-			}
-			if (!errors.isEmpty()) {
-				String errorMessage = "Invalid external collection path(s): " + StringUtils.join(errors, ", ");
-				throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
-			}
-
-			totalListSize += getExternalCollectionSize(downloadRequest.getCollectionPaths());
-
+			totalListSize += getExternalCollectionListSize(downloadRequest.getCollectionPaths());
 			collectionDownloadTask = dataTransferService.downloadCollections(downloadRequest.getCollectionPaths(),
 			downloadRequest.getGlobusDownloadDestination(), downloadRequest.getS3DownloadDestination(),
 			downloadRequest.getGoogleDriveDownloadDestination(),
@@ -1098,15 +1080,10 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		} else {
 			// Download data object list in external archive
 			// Validate the S3 archive configuration for each collection path
-			for (String dataObjectPath : downloadRequest.getDataObjectPaths()) {
-				s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(dataObjectPath);
-				if (s3ArchiveConfiguration == null) {
-					errors.add(dataObjectPath);
-				}
-			}
-			if (!errors.isEmpty()) {
-				String errorMessage = "Matching S3 archive configuration not found OR complete path not specified for the external download path(s): " + StringUtils.join(errors, ", ");
-				throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
+			try {
+				s3ArchiveConfiguration = validateExternalDataObjectPaths(downloadRequest.getDataObjectPaths());
+			} catch (Exception e) {
+				throw e;
 			}
 			// Validate the external each external data object path
 			for (String dataObjectPath : downloadRequest.getDataObjectPaths()) {
@@ -1136,24 +1113,6 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		responseDTO.setDestinationLocation(getDestinationLocation(collectionDownloadTask));
 		return responseDTO;
 
-	}
-
-
-	private Long getExternalCollectionSize(Collection<String> collectionPaths) throws HpcException {
-		long totalSize = 0;
-		HpcCalculateTotalSizeRequestDTO calculateTotalSizeRequest = new HpcCalculateTotalSizeRequestDTO();
-		calculateTotalSizeRequest.getPaths().addAll(collectionPaths);
-		calculateTotalSizeRequest.setIncludeArchived(Boolean.FALSE);
-		HpcCalculateTotalSizeResponseDTO calculateTotalSizeResponse = calculateTotalSize(calculateTotalSizeRequest);
-		for(int i = 0; i < calculateTotalSizeResponse.getCalculateTotalSizeResponse().size(); i++) {
-			totalSize +=  calculateTotalSizeResponse.getCalculateTotalSizeResponse().get(i).getSize();
-		}
-		return totalSize;
-	}
-
-	private boolean validateExternalCollectionPath(String collectionPath, HpcDataTransferConfiguration s3ArchiveConfiguration) throws HpcException {
-		HpcPathAttributes pathAttributes = getExternalPathAttributes(collectionPath, s3ArchiveConfiguration, true);
-		return pathAttributes.getExists() && pathAttributes.getIsDirectory();
 	}
 
 	@Override
@@ -5853,4 +5812,129 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		
 		return archivePath;
 	}
+
+	/**
+	 * Validates external collection paths and ensures they each path has a valid S3 archive configuration and all use the same S3 archive configuration.
+	 * Each path must resolve to an existing external collection.
+	 *
+	 * @param collectionPaths external collection paths to validate
+	 * @return the shared S3 archive configuration for the paths
+	 * @throws HpcException if a path has no matching configuration, the paths use different
+	 *         configurations, or a path does not identify an existing external collection
+	 */
+	private HpcDataTransferConfiguration validateExternalCollectionPaths(Collection<String> collectionPaths) throws HpcException {
+		HpcDataTransferConfiguration s3ArchiveConfiguration = null;
+		boolean s3ConfigMismatch = false;
+		List<String> errors = new ArrayList<>();
+
+		for (String collectionPath : collectionPaths) {
+			HpcDataTransferConfiguration s3ConfigurationForCollection =
+					dataManagementService.getS3ArchiveConfigurationForExternalPath(collectionPath);
+
+			if (s3ConfigurationForCollection == null) {
+				errors.add(collectionPath);
+				continue;
+			}
+
+			if (s3ArchiveConfiguration == null) {
+				s3ArchiveConfiguration = s3ConfigurationForCollection;
+			} else if (!s3ArchiveConfiguration.getId().equals(s3ConfigurationForCollection.getId())) {
+				s3ConfigMismatch = true;
+			}
+		}
+		if (!errors.isEmpty()) {
+			String errorMessage = "Matching S3 archive configuration not found OR complete path not specified for the external download path(s): " + StringUtils.join(errors, ", ");
+			throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		if (s3ConfigMismatch) {
+			throw new HpcException("S3ArchiveConfigurationIds for all external collection paths are not the same for download", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		// Validate the external collection path for each collection path
+		for (String collectionPath : collectionPaths) {
+			if (!validateExternalCollectionPath(collectionPath, s3ArchiveConfiguration)) {
+				errors.add(collectionPath);
+			}
+		}
+		if (!errors.isEmpty()) {
+			String errorMessage = "Non-existent collection(s), invalid external collection path(s): " + StringUtils.join(errors, ", ");
+			throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		return s3ArchiveConfiguration;
+	}
+
+	/**
+	 * Resolves the S3 archive configuration for each external data-object path and ensures
+	 * all paths use the same configuration.
+	 *
+	 * @param dataObjectPaths external data-object paths to validate
+	 * @return the shared S3 archive configuration for the paths
+	 * @throws HpcException if a path has no matching configuration or the paths use different
+	 *         configurations
+	 */
+	private HpcDataTransferConfiguration validateExternalDataObjectPaths(Collection<String> dataObjectPaths) throws HpcException {
+		HpcDataTransferConfiguration s3ArchiveConfiguration = null;
+		boolean s3ConfigMismatch = false;
+		List<String> errors = new ArrayList<>();
+
+		for (String dataObjectPath : dataObjectPaths) {
+			HpcDataTransferConfiguration s3ConfigurationForDataObject =
+					dataManagementService.getS3ArchiveConfigurationForExternalPath(dataObjectPath);
+
+			if (s3ConfigurationForDataObject == null) {
+				errors.add(dataObjectPath);
+				continue;
+			}
+
+			if (s3ArchiveConfiguration == null) {
+				s3ArchiveConfiguration = s3ConfigurationForDataObject;
+			} else if (!s3ArchiveConfiguration.getId().equals(s3ConfigurationForDataObject.getId())) {
+				s3ConfigMismatch = true;
+			}
+		}
+		if (!errors.isEmpty()) {
+			String errorMessage = "Matching S3 archive configuration not found OR complete path not specified for the external download path(s): " + StringUtils.join(errors, ", ");
+			throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		if (s3ConfigMismatch) {
+			throw new HpcException("S3 archive configuration ids are mismatched for all external data object paths for download", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		return s3ArchiveConfiguration;
+	}
+
+	/**
+	 * Calculates the combined size of the specified collection paths, excluding archived data.
+	 *
+	 * @param collectionPaths collection paths whose sizes should be totaled
+	 * @return the combined size of the collections
+	 * @throws HpcException if the total-size calculation fails
+	 */
+	private Long getExternalCollectionListSize(Collection<String> collectionPaths) throws HpcException {
+		long totalSize = 0;
+		HpcCalculateTotalSizeRequestDTO calculateTotalSizeRequest = new HpcCalculateTotalSizeRequestDTO();
+		calculateTotalSizeRequest.getPaths().addAll(collectionPaths);
+		calculateTotalSizeRequest.setIncludeArchived(Boolean.FALSE);
+		HpcCalculateTotalSizeResponseDTO calculateTotalSizeResponse = calculateTotalSize(calculateTotalSizeRequest);
+		for(int i = 0; i < calculateTotalSizeResponse.getCalculateTotalSizeResponse().size(); i++) {
+			totalSize +=  calculateTotalSizeResponse.getCalculateTotalSizeResponse().get(i).getSize();
+		}
+		return totalSize;
+	}
+
+	/**
+	 * Validates that the specified collection path exists and is a directory in the external storage.
+	 *
+	 * @param collectionPath the collection path to validate
+	 * @param s3ArchiveConfiguration the S3 archive configuration to use for validation
+	 * @return true if the collection path exists and is a directory, false otherwise
+	 * @throws HpcException if the validation fails
+	 */
+	private boolean validateExternalCollectionPath(String collectionPath, HpcDataTransferConfiguration s3ArchiveConfiguration) throws HpcException {
+			HpcPathAttributes pathAttributes = getExternalPathAttributes(collectionPath, s3ArchiveConfiguration, true);
+			return pathAttributes.getExists() && pathAttributes.getIsDirectory();
+	}
+
 }
