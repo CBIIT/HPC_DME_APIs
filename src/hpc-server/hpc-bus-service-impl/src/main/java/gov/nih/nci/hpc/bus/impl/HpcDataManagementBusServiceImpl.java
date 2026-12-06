@@ -793,8 +793,13 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 				throw new HpcException("No matching S3 archive configuration found for external download path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
 			}
 		} catch (HpcException e) {
-			logger.error("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
+			throw e;
+		}
+
+		HpcPathAttributes pathAttributes = getExternalPathAttributes(path, s3ArchiveConfiguration, false);
+		if ((!pathAttributes.getExists() || !pathAttributes.getIsFile())) {
+			throw new HpcException("External download path does not exist or is not a file: " + path,
+					HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 
 		downloadResponse = downloadDataObject(path, downloadRequest, true);
@@ -5174,37 +5179,15 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			throw new HpcException("Null download request", HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 		HpcDataObjectDownloadResponseDTO downloadResponseDTO = new HpcDataObjectDownloadResponseDTO();
-		HpcDataTransferConfiguration s3ArchiveConfiguration = null;
-		String downloadArchiveLinkPath = null;
-		String relativeFilePath = null;
+		HpcDataTransferConfiguration s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(path);
+		String downloadArchiveLinkPath = downloadArchiveLinkBasePath + path;
 
-		// Find the matching S3 data transfer configuration for the external path
-		try {
-			s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(path);
-			if(s3ArchiveConfiguration == null) {
-				logger.warn("No matching S3 archive configuration found for external download path: " + path);
-				throw new HpcException("No matching S3 archive configuration found for external download path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
-			}
-		} catch (HpcException e) {
-			logger.error("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
-		}
 		HpcDataManagementConfiguration dataManagementConfiguration = dataManagementService.getDataManagementConfiguration(s3ArchiveConfiguration.getDataManagementConfigurationId());
 		String basePath = dataManagementConfiguration.getBasePath();
 		String posixPath = s3ArchiveConfiguration.getPosixPath();
 		String bucket = s3ArchiveConfiguration.getBaseArchiveDestination().getFileLocation().getFileContainerId();
 		String archiveObjectId = s3ArchiveConfiguration.getBaseArchiveDestination().getFileLocation().getFileId();
-
-		try {
-			relativeFilePath = path.substring(posixPath.length());
-			if(StringUtils.isEmpty(relativeFilePath)) {
-				logger.warn("Path after POSIX prefix is empty for path: " + path);
-				throw new HpcException("Path after POSIX prefix is empty for path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
-			}
-		} catch (HpcException e) {
-			logger.error("Failed Path validation for external download: " + e.getMessage(), e);
-			throw new HpcException("Failed path validation for external download: " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
-		}
+		String relativeFilePath = StringUtils.substringAfter(path, s3ArchiveConfiguration.getPosixPath());
 
 		// Check if a permanent archive link already exists for this file path in irods
 		String permanentArchiveLinkPath = basePath + relativeFilePath;
