@@ -5184,7 +5184,6 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		}
 		HpcDataObjectDownloadResponseDTO downloadResponseDTO = new HpcDataObjectDownloadResponseDTO();
 		HpcDataTransferConfiguration s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(path);
-		String downloadArchiveLinkPath = downloadArchiveLinkBasePath + path;
 
 		HpcDataManagementConfiguration dataManagementConfiguration = dataManagementService.getDataManagementConfiguration(s3ArchiveConfiguration.getDataManagementConfigurationId());
 		String basePath = dataManagementConfiguration.getBasePath();
@@ -5200,18 +5199,20 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		}
 
 		// Build temporary archive link path for external download
-		downloadArchiveLinkPath = downloadArchiveLinkBasePath + path;
+		String downloadArchiveLinkPath = downloadArchiveLinkBasePath + path;
 		// Serialize registration, task creation and failure cleanup per temporaryArchivelinkPath.
 		Object externalArchivePathLock = HpcExternalArchiveLinkLockManager.getPathLock(downloadArchiveLinkPath);
 		try {
 			synchronized (externalArchivePathLock) {
 				// Registration Step
 				try {
-					boolean temporaryArchiveLinkDoesNotExist = dataManagementService.getDataObject(downloadArchiveLinkPath) == null;
-					if(temporaryArchiveLinkDoesNotExist) {
-						String s3Path = archiveObjectId + relativeFilePath;
-						registerArchiveLinkForExternalDownload(downloadArchiveLinkPath, s3ArchiveConfiguration, s3Path, bucket, userId);
-					}
+					securityService.executeAsSystemAccount(Optional.empty(), () -> {
+						final boolean temporaryArchiveLinkDoesNotExist = dataManagementService.getDataObject(downloadArchiveLinkPath) == null;
+						if(temporaryArchiveLinkDoesNotExist) {
+							String s3Path = archiveObjectId + relativeFilePath;
+							registerArchiveLinkForExternalDownload(downloadArchiveLinkPath, s3ArchiveConfiguration, s3Path, bucket, userId);
+						}
+					});
 				} catch (HpcException e) {
 					logger.error("Failed the Registration step to download data object from external source: " + e.getMessage(), e);
 					throw new HpcException("Failed the Registration step for external download: " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
