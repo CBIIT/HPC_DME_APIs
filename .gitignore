@@ -1057,3 +1057,4 @@ src/hpc-server/.idea/copilot.data.migration.ask2agent.xml
 src/hpc-server/.idea/copilot.data.migration.edit.xml
 src/hpc-server/.idea/copilotDiffState.xml
 /specs/*.iml
+/.specify/feature.json
