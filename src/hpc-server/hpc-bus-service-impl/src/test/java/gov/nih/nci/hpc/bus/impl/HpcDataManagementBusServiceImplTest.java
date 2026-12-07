@@ -1,6 +1,7 @@
 package gov.nih.nci.hpc.bus.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
@@ -11,6 +12,8 @@ import java.util.Collections;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -561,49 +564,92 @@ class HpcDataManagementBusServiceImplTest {
     }
 
     @Test
-    void testDownloadDataObjectFromExternalSource_NullRequest() throws Exception {
+    void testDownloadDataObjectFromExternalSource_NullRequest() {
         HpcException exception = assertThrows(HpcException.class,
-                () -> service.downloadDataObjectFromExternalSource("/external/path", null));
+                () -> service.downloadDataObjectFromExternalSource("/external/project/file.txt", null));
+
+        assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, exception.getErrorType());
         assertEquals("Null download request", exception.getMessage());
+        verifyNoInteractions(dataManagementService, dataTransferService);
     }
 
     @Test
-    void testDownloadDataObjectFromExternalSource_MissingBasePath() throws Exception {
+    void testDownloadDataObjectFromExternalSource_MissingBasePath() {
         setPrivateField("downloadArchiveLinkBasePath", null);
+        HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
 
         HpcException exception = assertThrows(HpcException.class,
-                () -> service.downloadDataObjectFromExternalSource("/external/path", new HpcDownloadRequestDTO()));
+                () -> service.downloadDataObjectFromExternalSource("/external/project/file.txt", request));
 
+        assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, exception.getErrorType());
         assertEquals("Download archive link base path is not configured as property: hpc.bus.downloadArchiveLinkBasePath",
                 exception.getMessage());
+        verifyNoInteractions(dataManagementService, dataTransferService);
     }
 
     @Test
-    void testDownloadDataObjectFromExternalSource_NoMatchingS3Configuration() throws Exception {
-        setPrivateField("downloadArchiveLinkBasePath", "/download/archive");
-        when(dataManagementService.getS3ArchiveConfigurationForExternalPath("/external/path")).thenReturn(null);
+    void testDownloadDataObjectFromExternalSource_NoMatchingS3Configuration() throws HpcException {
+        String path = "/external/project/file.txt";
+        HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
+        when(dataManagementService.getS3ArchiveConfigurationForExternalPath(path)).thenReturn(null);
 
         HpcException exception = assertThrows(HpcException.class,
-                () -> service.downloadDataObjectFromExternalSource("/external/path", new HpcDownloadRequestDTO()));
+                () -> service.downloadDataObjectFromExternalSource(path, request));
 
-        assertEquals("Invalid S3 configuration for external download for path: /external/path. No matching S3 archive configuration found for external download path: /external/path",
+        assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, exception.getErrorType());
+        assertEquals("No matching S3 archive configuration found for external download path: " + path,
                 exception.getMessage());
+        verifyNoInteractions(dataTransferService);
+        verify(service, never()).downloadDataObject(any(), any(), anyBoolean());
+    }
+
+    @ParameterizedTest(name = "path exists: {0}")
+    @ValueSource(booleans = {false, true})
+    void testDownloadDataObjectFromExternalSource_RejectsMissingPathOrDirectory(boolean exists)
+            throws HpcException {
+        String path = "/external/project";
+        HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
+        HpcDataTransferConfiguration configuration = new HpcDataTransferConfiguration();
+        configuration.setUseS3Listing(false);
+        when(dataManagementService.getS3ArchiveConfigurationForExternalPath(path)).thenReturn(configuration);
+        HpcPathAttributes attributes = new HpcPathAttributes();
+        attributes.setExists(exists);
+        attributes.setIsDirectory(exists);
+        attributes.setIsFile(false);
+        when(dataTransferService.getPathAttributes(argThat(location ->
+                "External".equals(location.getFileContainerId()) && path.equals(location.getFileId()))))
+                .thenReturn(attributes);
+
+        HpcException exception = assertThrows(HpcException.class,
+                () -> service.downloadDataObjectFromExternalSource(path, request));
+
+        assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, exception.getErrorType());
+        assertEquals("External download path does not exist or is not a file: " + path, exception.getMessage());
+        verify(service, never()).downloadDataObject(any(), any(), anyBoolean());
     }
 
     @Test
-    void testDownloadDataObjectFromExternalSource_Success() throws Exception {
+    void testDownloadDataObjectFromExternalSource_ExistingS3File() throws HpcException {
+        String path = "/external/project/file.txt";
         HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
-        HpcDataTransferConfiguration s3Config = new HpcDataTransferConfiguration();
+        HpcDataTransferConfiguration configuration = buildExternalArchiveConfiguration(
+                "s3-config", "dm-config", "/external", "bucket-a", "archive-object");
+        configuration.setUseS3Listing(true);
+        when(dataManagementService.getS3ArchiveConfigurationForExternalPath(path)).thenReturn(configuration);
+        HpcPathAttributes attributes = new HpcPathAttributes();
+        attributes.setExists(true);
+        attributes.setIsFile(true);
+        when(dataTransferService.getPathAttributes(eq(HpcDataTransferType.S_3), argThat(location ->
+                "bucket-a".equals(location.getFileContainerId())
+                        && "archive-object/project/file.txt".equals(location.getFileId())),
+                eq(false), eq("dm-config"), eq("s3-config"))).thenReturn(attributes);
         HpcDataObjectDownloadResponseDTO expectedResponse = new HpcDataObjectDownloadResponseDTO();
+        doReturn(expectedResponse).when(service).downloadDataObject(path, request, true);
 
-        when(dataManagementService.getS3ArchiveConfigurationForExternalPath("/external/path")).thenReturn(s3Config);
-        doReturn(expectedResponse).when(service).downloadDataObject("/external/path", request, true);
+        HpcDataObjectDownloadResponseDTO response = service.downloadDataObjectFromExternalSource(path, request);
 
-        HpcDataObjectDownloadResponseDTO response =
-                service.downloadDataObjectFromExternalSource("/external/path", request);
-
-        assertEquals(expectedResponse, response);
-        verify(service).downloadDataObject("/external/path", request, true);
+        assertSame(expectedResponse, response);
+        verify(service).downloadDataObject(path, request, true);
     }
 
     @Test
@@ -841,7 +887,7 @@ class HpcDataManagementBusServiceImplTest {
         @Test
         void testDownloadCollectionFromExternalSource_DefaultsAppendIndicatorsAndReturnsTaskReceipt() throws Exception {
         stubExistingExternalDirectory();
-        stubExternalCollectionSize(55L);
+        stubExternalCollectionSize("/external/path", 55L);
         HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
         HpcDataTransferConfiguration s3Config = new HpcDataTransferConfiguration();
         s3Config.setDataManagementConfigurationId("dm-config-1");
@@ -878,7 +924,7 @@ class HpcDataManagementBusServiceImplTest {
         @Test
         void testDownloadCollectionFromExternalSource_WrapsDownloadTaskFailure() throws Exception {
         stubExistingExternalDirectory();
-        stubExternalCollectionSize(55L);
+        stubExternalCollectionSize("/external/path", 55L);
         HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
         request.setAppendPathToDownloadDestination(true);
         HpcDataTransferConfiguration s3Config = new HpcDataTransferConfiguration();
@@ -898,6 +944,29 @@ class HpcDataManagementBusServiceImplTest {
         assertEquals("Failed to create download task for external download for path: /external/path. transfer unavailable",
             exception.getMessage());
         }
+
+    @Test
+    void testDownloadCollectionFromExternalSource_RejectsEmptyCollection() throws HpcException {
+        String path = "/external/path";
+        stubExistingExternalDirectory();
+        when(dataManagementService.getS3ArchiveConfigurationForExternalPath(path))
+                .thenReturn(new HpcDataTransferConfiguration());
+        HpcCalculateTotalSizeEntry entry = new HpcCalculateTotalSizeEntry();
+        entry.setPath(path);
+        entry.setObjectCount(0L);
+        entry.setSize(0L);
+        HpcCalculateTotalSizeResponseDTO sizeResponse = new HpcCalculateTotalSizeResponseDTO();
+        sizeResponse.getCalculateTotalSizeResponse().add(entry);
+        doReturn(sizeResponse).when(service).calculateTotalSize(any(HpcCalculateTotalSizeRequestDTO.class));
+
+        HpcException exception = assertThrows(HpcException.class,
+                () -> service.downloadCollectionFromExternalSource(path, new HpcDownloadRequestDTO()));
+
+        assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, exception.getErrorType());
+        assertEquals("Collection path " + path + " contains no objects.", exception.getMessage());
+        verify(dataTransferService).getPathAttributes(any(HpcFileLocation.class));
+        verifyNoMoreInteractions(dataTransferService);
+    }
 
     @Test
     void testGetFilesFromExternalSource_CollectionBuildsDryRunRequestAndRemapsFilePaths() throws Exception {
@@ -1079,8 +1148,10 @@ class HpcDataManagementBusServiceImplTest {
         when(dataTransferService.getPathAttributes(any(HpcFileLocation.class))).thenReturn(attributes);
     }
 
-    private void stubExternalCollectionSize(long size) throws HpcException {
+    private void stubExternalCollectionSize(String path, long size) throws HpcException {
         var entry = new HpcCalculateTotalSizeEntry();
+        entry.setPath(path);
+        entry.setObjectCount(1L);
         entry.setSize(size);
         var response = new HpcCalculateTotalSizeResponseDTO();
         response.getCalculateTotalSizeResponse().add(entry);

@@ -994,8 +994,12 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 				&& downloadRequest.getAppendCollectionNameToDownloadDestination()) {
 			throw new HpcException("Both append indicators are set: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
 		}
-
-		Long externalCollectionSize = getExternalCollectionListSize(List.of(path));
+		Long externalCollectionSize = 0L;
+		try {
+			externalCollectionSize += getExternalCollectionListSize(List.of(path));
+		} catch (HpcException e) {
+			throw e;
+		}
 
 		HpcDataManagementConfiguration dataManagementConfiguration = dataManagementService.getDataManagementConfiguration(s3ArchiveConfiguration.getDataManagementConfigurationId());
 
@@ -1010,12 +1014,12 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 					downloadRequest.getAppendPathToDownloadDestination(),
 					downloadRequest.getAppendCollectionNameToDownloadDestination(), true, externalCollectionSize);
 
-		// Create and return a DTO with the request receipt.
-		responseDTO = new HpcCollectionDownloadResponseDTO();
-		responseDTO.setTaskId(collectionDownloadTask.getId());
-		responseDTO.setDestinationLocation(getDestinationLocation(collectionDownloadTask));
+			// Create and return a DTO with the request receipt.
+			responseDTO = new HpcCollectionDownloadResponseDTO();
+			responseDTO.setTaskId(collectionDownloadTask.getId());
+			responseDTO.setDestinationLocation(getDestinationLocation(collectionDownloadTask));
 
-		return responseDTO;
+			return responseDTO;
 
 		} catch (HpcException e) {
 			logger.error("Failed to create download task for external download path: " + path + '.' + e.getMessage(), e);
@@ -1070,10 +1074,10 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		if (!downloadRequest.getCollectionPaths().isEmpty()) {
 			try {
 				s3ArchiveConfiguration = validateExternalCollectionPaths(downloadRequest.getCollectionPaths());
+				totalListSize += getExternalCollectionListSize(downloadRequest.getCollectionPaths());
 			} catch (Exception e) {
 				throw e;
 			}
-			totalListSize += getExternalCollectionListSize(downloadRequest.getCollectionPaths());
 			collectionDownloadTask = dataTransferService.downloadCollections(downloadRequest.getCollectionPaths(),
 			downloadRequest.getGlobusDownloadDestination(), downloadRequest.getS3DownloadDestination(),
 			downloadRequest.getGoogleDriveDownloadDestination(),
@@ -5897,6 +5901,9 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		calculateTotalSizeRequest.setIncludeArchived(Boolean.FALSE);
 		HpcCalculateTotalSizeResponseDTO calculateTotalSizeResponse = calculateTotalSize(calculateTotalSizeRequest);
 		for(int i = 0; i < calculateTotalSizeResponse.getCalculateTotalSizeResponse().size(); i++) {
+			if(calculateTotalSizeResponse.getCalculateTotalSizeResponse().get(i).getObjectCount() == 0) {
+				throw new HpcException("Collection path " + calculateTotalSizeResponse.getCalculateTotalSizeResponse().get(i).getPath() + " contains no objects.", HpcErrorType.INVALID_REQUEST_INPUT);
+			}
 			totalSize +=  calculateTotalSizeResponse.getCalculateTotalSizeResponse().get(i).getSize();
 		}
 		return totalSize;
