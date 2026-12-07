@@ -2890,7 +2890,7 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 					registrationResponseDTO = dataManagementBusService
 							.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
 				} catch (Exception e) {
-					logger.error("Failed to retrieve files from external collection with path: "
+					throw new HpcException("Failed to retrieve files from external collection with path: "
 							+ collectionPath + ". error: " + e.getMessage(),
 							HpcErrorType.INVALID_REQUEST_INPUT);
 				}
