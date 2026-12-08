@@ -2869,32 +2869,11 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				registrationResponseDTO = dataManagementBusService
 						.getCollectionFilesFromExternalSource(downloadTask.getPath(), downloadTask.getUserId());
 			} catch (Exception e) {
-				throw new HpcException("Failed to retrieve files from external collection with path: "
-						+ downloadTask.getPath() + ". error: " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
+				logger.error("Failed to retrieve files from external collection with path: "
+						+ downloadTask.getPath() + ". error: " + e.getMessage(), e);
 			}
-			for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
-				HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
-						downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
-						downloadTask.getGoogleDriveDownloadDestination(),
-						downloadTask.getGoogleCloudStorageDownloadDestination(),
-						downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
-						downloadTask.getAppendPathToDownloadDestination(),
-						downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
-						downloadTask.getId(), downloadTask.getExternalArchiveFlag());
-				downloadItems.add(downloadItem);
-			}
-		} else if (HpcDownloadTaskType.COLLECTION_LIST.equals(downloadTask.getType())) {
-			for (String collectionPath : downloadTask.getCollectionPaths()) {
-				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = null;
-				try {
-					registrationResponseDTO = dataManagementBusService
-							.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
-				} catch (Exception e) {
-					throw new HpcException("Failed to retrieve files from external collection with path: "
-							+ collectionPath + ". error: " + e.getMessage(),
-							HpcErrorType.INVALID_REQUEST_INPUT);
-				}
-				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
+			if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
+					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
 				for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
 					HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
 							downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
@@ -2904,11 +2883,37 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 							downloadTask.getAppendPathToDownloadDestination(),
 							downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
 							downloadTask.getId(), downloadTask.getExternalArchiveFlag());
-					items.add(downloadItem);
+					downloadItems.add(downloadItem);
 				}
-				// Update the collection path on the items.
-				items.forEach(item -> item.setCollectionPath(collectionPath));
-				downloadItems.addAll(items);
+			}
+		} else if (HpcDownloadTaskType.COLLECTION_LIST.equals(downloadTask.getType())) {
+			for (String collectionPath : downloadTask.getCollectionPaths()) {
+				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = null;
+				try {
+					registrationResponseDTO = dataManagementBusService
+							.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
+				} catch (Exception e) {
+					logger.error("Failed to retrieve files from external collection with path: "
+							+ collectionPath + ". error: " + e.getMessage(), e);
+				}
+				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
+				if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
+					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
+					for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
+						HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
+								downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
+								downloadTask.getGoogleDriveDownloadDestination(),
+								downloadTask.getGoogleCloudStorageDownloadDestination(),
+								downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
+								downloadTask.getAppendPathToDownloadDestination(),
+								downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
+								downloadTask.getId(), downloadTask.getExternalArchiveFlag());
+						items.add(downloadItem);
+					}
+					// Update the collection path on the items.
+					items.forEach(item -> item.setCollectionPath(collectionPath));
+					downloadItems.addAll(items);
+				}
 			}
 		} else if (HpcDownloadTaskType.DATA_OBJECT_LIST.equals(downloadTask.getType())) {
 			for (String item : downloadTask.getDataObjectPaths()) {

@@ -1092,6 +1092,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			// Validate the S3 archive configuration for each collection path
 			try {
 				s3ArchiveConfiguration = validateExternalDataObjectPaths(downloadRequest.getDataObjectPaths());
+				getArchivePathFromExternalPath(downloadRequest.getDataObjectPaths().get(0));
 			} catch (Exception e) {
 				throw e;
 			}
@@ -1715,14 +1716,15 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 
 	public HpcBulkDataObjectRegistrationResponseDTO getCollectionFilesFromExternalSource(String path, String userId) throws HpcException{
 		logger.info("Retrieving the list of S3 files at collection path {} in an external archive.", path);
+
 		// Find the matching S3 data transfer configuration for the external path
 		HpcDataTransferConfiguration s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(path);
-
 		HpcDataManagementConfiguration dataManagementConfiguration = dataManagementService.getDataManagementConfiguration(s3ArchiveConfiguration.getDataManagementConfigurationId());
 		String basePath = dataManagementConfiguration.getBasePath();
 		String posixPath = s3ArchiveConfiguration.getPosixPath();
 		String bucket = s3ArchiveConfiguration.getBaseArchiveDestination().getFileLocation().getFileContainerId();
 		String archiveObjectId = s3ArchiveConfiguration.getBaseArchiveDestination().getFileLocation().getFileId();
+
 		// Build the DirectoryScanRegistrationItem
 		HpcBulkDataObjectRegistrationRequestDTO registrationBulkRequestDTO = new HpcBulkDataObjectRegistrationRequestDTO();
 		String relativePath = path.substring(posixPath.length());
@@ -1733,30 +1735,16 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		// We only want the list of files in S3 for the external collection download.
 		registrationBulkRequestDTO.setDryRun(true);
 		HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = null;
-		try{
-			registrationResponseDTO = registerDataObjects(registrationBulkRequestDTO, userId);
-		} catch (HpcException e) {
-			logger.error("Failed to obtain the list of files in S3 for the external collection download path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Failed to obtain the list of files in S3 for the external collection download path: " + path + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
+		registrationResponseDTO = registerDataObjects(registrationBulkRequestDTO, userId);
+		// The registration items contain the S3 paths. We need to update them with the correct download paths based on the POSIX path.
+		Iterator<HpcDataObjectRegistrationItemDTO> iterator = registrationResponseDTO.getDataObjectRegistrationItems().iterator();
+		while (iterator.hasNext()) {
+			HpcDataObjectRegistrationItemDTO registrationItem = (HpcDataObjectRegistrationItemDTO) iterator.next();
+			String s3Path = registrationItem.getArchiveLinkSource().getSourceLocation().getFileId();
+			String relativeFilePath = s3Path.substring(archiveObjectId.length());
+			String downloadPath = s3ArchiveConfiguration.getPosixPath() + relativeFilePath;
+			registrationItem.setPath(downloadPath);
 		}
-		try {
-			// The registration items contain the S3 paths. We need to update them with the correct download paths based on the POSIX path.
-			Iterator<HpcDataObjectRegistrationItemDTO> iterator = registrationResponseDTO.getDataObjectRegistrationItems().iterator();
-			while (iterator.hasNext()) {
-				HpcDataObjectRegistrationItemDTO registrationItem = (HpcDataObjectRegistrationItemDTO) iterator.next();
-				String s3Path = registrationItem.getArchiveLinkSource().getSourceLocation().getFileId();
-				if (!s3Path.startsWith(archiveObjectId)) {
-					throw new HpcException("Scanned S3 path does not start with the configured archive object prefix: " + s3Path, HpcErrorType.INVALID_REQUEST_INPUT);
-				}
-				String relativeFilePath = s3Path.substring(archiveObjectId.length());
-				String downloadPath = s3ArchiveConfiguration.getPosixPath() + relativeFilePath;
-				registrationItem.setPath(downloadPath);
-			}
-		} catch (Exception e) {
-			logger.error("Failed to update registration items with correct download paths for path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Failed to update registration items with correct download paths for path: " + path, HpcErrorType.INVALID_REQUEST_INPUT, e);
-		}
-
 		return registrationResponseDTO;
 	}
 
