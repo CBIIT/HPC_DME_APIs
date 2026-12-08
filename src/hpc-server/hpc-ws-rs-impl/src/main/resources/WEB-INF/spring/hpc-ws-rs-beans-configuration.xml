@@ -81,6 +81,8 @@
 		<value>bookmarks</value>
 		<value>activeTasks</value>
 		<value>completedTasks</value>
+		<value>tasks</value>
+		<value>files</value>
 		<value>completedItems</value>
 		<value>failedItems</value>
 		<value>inProgressItems</value>
@@ -319,6 +321,10 @@
 				<entry key="retryCollectionMigrationTask" value="${hpc.ws.rs.auth.data-migration.retry-collection-migration-task}" />
 				<entry key="retryDataObjectsOrCollectionsMigrationTask" value="${hpc.ws.rs.auth.data-migration.retry-data-objects-or-collections-migration-task}" />
 				<entry key="migrateMetadata" value="${hpc.ws.rs.auth.data-migration.migrate-metadata}" />
+				<entry key="getMigrationTaskSummary"
+					value="${hpc.ws.rs.auth.data-migration.get-migration-task-summary}" />
+				<entry key="getMigrationTaskDetail"
+					value="${hpc.ws.rs.auth.data-migration.get-migration-task-detail}" />
 			</map>
 		</property>
 	</bean>

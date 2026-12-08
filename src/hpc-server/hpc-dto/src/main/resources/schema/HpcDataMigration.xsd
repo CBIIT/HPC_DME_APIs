@@ -57,5 +57,63 @@
 			</xsd:sequence>
 		</xsd:complexType>
 	</xsd:element>
-	
+
+	<xsd:complexType name="HpcMigrationTaskSummaryRowDTO">
+		<xsd:sequence>
+				<xsd:element name="taskId" type="xsd:string" />
+				<xsd:element name="parentTaskId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="type" type="xsd:string" />
+				<xsd:element name="typeLabel" type="xsd:string" minOccurs="0" />
+				<xsd:element name="status" type="xsd:string" minOccurs="0" />
+				<xsd:element name="result" type="xsd:string" minOccurs="0" />
+				<xsd:element name="userId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="path" type="xsd:string" minOccurs="0" />
+				<xsd:element name="sourceConfigurationId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="targetConfigurationId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="sourceBucket" type="xsd:string" minOccurs="0" />
+				<xsd:element name="sourceObjectId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="sourceStorageClass" type="xsd:string" minOccurs="0" />
+				<xsd:element name="sourcePosixPath" type="xsd:string" minOccurs="0" />
+				<xsd:element name="targetBucket" type="xsd:string" minOccurs="0" />
+				<xsd:element name="targetObjectId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="targetStorageClass" type="xsd:string" minOccurs="0" />
+				<xsd:element name="targetPosixPath" type="xsd:string" minOccurs="0" />
+				<xsd:element name="created" type="xsd:dateTime" minOccurs="0" />
+				<xsd:element name="completed" type="xsd:dateTime" minOccurs="0" />
+				<xsd:element name="size" type="xsd:long" minOccurs="0" />
+				<xsd:element name="percentComplete" type="xsd:int" minOccurs="0" />
+				<xsd:element name="serverId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="retryTaskId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="retryUserId" type="xsd:string" minOccurs="0" />
+				<xsd:element name="errorMessage" type="xsd:string" minOccurs="0" />
+				<xsd:element name="active" type="xsd:boolean" />
+		</xsd:sequence>
+	</xsd:complexType>
+
+	<xsd:element name="HpcMigrationTaskSummaryDTO">
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="tasks" type="hpc-dto-datamigration:HpcMigrationTaskSummaryRowDTO"
+					minOccurs="0" maxOccurs="unbounded" />
+				<xsd:element name="page" type="xsd:int" />
+				<xsd:element name="pageSize" type="xsd:int" />
+				<xsd:element name="totalCount" type="xsd:int" />
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+
+	<xsd:element name="HpcMigrationTaskDetailDTO">
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="task" type="hpc-dto-datamigration:HpcMigrationTaskSummaryRowDTO" />
+				<xsd:element name="files" type="hpc-dto-datamigration:HpcMigrationTaskSummaryRowDTO"
+					minOccurs="0" maxOccurs="unbounded" />
+				<xsd:element name="page" type="xsd:int" />
+				<xsd:element name="pageSize" type="xsd:int" />
+				<xsd:element name="totalCount" type="xsd:int" />
+				<xsd:element name="totalMigratedBytes" type="xsd:long" minOccurs="0" />
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+
 </xsd:schema>

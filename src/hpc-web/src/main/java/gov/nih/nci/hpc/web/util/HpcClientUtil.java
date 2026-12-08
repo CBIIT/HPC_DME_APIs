@@ -43,6 +43,8 @@ import gov.nih.nci.hpc.dto.datamanagement.HpcDownloadRetryRequestDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDownloadRequestDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcListObjectsResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDownloadSummaryDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskDetailDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskSummaryDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcEntityPermissionsDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcMetadataAttributesListDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcPermsForCollectionsDTO;
@@ -1839,6 +1841,55 @@ public class HpcClientUtil {
     } catch (IllegalStateException | IOException e) {
       logger.error("Failed to get download tasks list: ", e);
       throw new HpcWebException("Failed to get download tasks list due to: " + e.getMessage());
+    }
+  }
+
+  public static HpcMigrationTaskSummaryDTO getMigrationTaskSummary(String token, String serviceURL,
+      String hpcCertPath, String hpcCertPassword) {
+    WebClient client = HpcClientUtil.getWebClient(serviceURL, hpcCertPath, hpcCertPassword);
+    client.header("Authorization", "Bearer " + token);
+    try (Response response = client.get()) {
+      if (response == null || response.getStatus() != 200) {
+        return null;
+      }
+      return readMigrationTaskResponse(response, HpcMigrationTaskSummaryDTO.class);
+    } catch (IllegalStateException | IOException e) {
+      throw new HpcWebException("Failed to get migration tasks list", e);
+    }
+  }
+
+  public static Optional<HpcMigrationTaskDetailDTO> getMigrationTaskDetail(String token, String serviceURL,
+      String hpcCertPath, String hpcCertPassword) {
+    WebClient client = HpcClientUtil.getWebClient(serviceURL, hpcCertPath, hpcCertPassword);
+    client.header("Authorization", "Bearer " + token);
+    client.accept("application/json");
+    try (Response response = client.get()) {
+      int status = response.getStatus();
+      if (status == 404) {
+        return Optional.empty();
+      }
+      if (status != 200) {
+        throw new HpcWebException("Migration task detail request returned HTTP " + status);
+      }
+      HpcMigrationTaskDetailDTO detail = readMigrationTaskResponse(response, HpcMigrationTaskDetailDTO.class);
+      if (detail == null || detail.getTask() == null) {
+        throw new HpcWebException("Migration task detail response is missing the task");
+      }
+      return Optional.of(detail);
+    } catch (IllegalStateException | IOException e) {
+      throw new HpcWebException("Failed to read migration task detail", e);
+    }
+  }
+
+  private static <T> T readMigrationTaskResponse(Response response, Class<T> responseType) throws IOException {
+    ObjectMapper mapper = new ObjectMapper();
+    AnnotationIntrospectorPair intr = new AnnotationIntrospectorPair(
+        new JakartaXmlBindAnnotationIntrospector(TypeFactory.defaultInstance()),
+        new JacksonAnnotationIntrospector());
+    mapper.setAnnotationIntrospector(intr);
+    mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    try (InputStream body = response.readEntity(InputStream.class)) {
+      return mapper.readValue(body, responseType);
     }
   }
 

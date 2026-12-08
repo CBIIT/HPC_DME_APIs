@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" ng-app="app">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="description" content="HPC Data Management" />
+<meta name="author" content="SVG, Inc" />
+<link rel="shortcut icon" href="img/favicon.png" />
+
+<title>NCI Data Management Environment</title>
+
+<link rel="stylesheet" type="text/css" href="css/style.css" />
+<link href="css/bootstrap.min.css" rel="stylesheet" />
+<link href="css/bootstrap-theme.css" rel="stylesheet" />
+<link href="css/elegant-icons-style.css" rel="stylesheet" />
+<link href="css/font-awesome.min.css" rel="stylesheet" />
+<link rel="stylesheet" href="css/fullcalendar.css" />
+<link href="css/widgets.css" rel="stylesheet" />
+<link href="css/style.css" rel="stylesheet" />
+<link href="css/style-responsive.css" rel="stylesheet" />
+<link href="css/xcharts.min.css" rel=" stylesheet" />
+<link href="css/jquery-ui-1.10.4.min.css" rel="stylesheet" />
+<link href="DataTables/DataTables-2.1.5/css/dataTables.dataTables.min.css" rel="stylesheet">
+
+<style>
+thead input {
+	width: 100%;
+}
+
+.migration-error {
+	color: #a94442;
+}
+</style>
+</head>
+<body>
+
+	<!-- container section start -->
+	<section id="container" class="">
+		<div th:insert="~{header :: header}"></div>
+		<!--main content start-->
+		<section id="main-content">
+			<section class="wrapper-manage">
+				<!--Title start-->
+				<div class="row">
+					<div class="col-lg-12">
+						<h4>
+							<i class="fa fa-gear"></i> Migration Tasks
+						</h4>
+					</div>
+				</div>
+				<!--Title End-->
+				<!--Row start-->
+				<div class="row">
+					<div class="col-lg-12 col-md-12">
+						<div class="panel panel-default">
+							<div class="panel-heading" style="width:100%">
+								<div class="col-md-3">
+									<h2 th:if="${scope == 'all'}">
+										<i class="fa fa-list-alt red"></i><strong>All Tasks</strong>
+									</h2>
+									<h2 th:if="${scope != 'all'}">
+										<i class="fa fa-list-alt red"></i><strong>My Tasks</strong>
+									</h2>
+								</div>
+								<div th:if="${admin}" class="col-md-3 col-md-offset-6" style="text-align: right;">
+									<h2 style="color: rgb(121, 121, 121)">
+										<strong>Display All Tasks</strong>
+									</h2>
+									<label class="switch">
+										<input type="checkbox" id="allcheckbox" th:checked="${scope == 'all'}" onclick="displayAll()" />
+										<span class="slider round"></span>
+									</label>
+								</div>
+							</div>
+
+							<div class="alert alert-danger" role="alert" th:if="${errorMessage}" th:text="${errorMessage}"></div>
+
+							<div style="text-align: right" th:if="${totalCount > 0}">
+								<p>Current page <span th:text="${page}"/> of <span th:text="${totalPages}"/>&nbsp;&nbsp;|&nbsp;&nbsp;Page Size: <span th:text="${pageSize}"/>&nbsp;&nbsp;|&nbsp;&nbsp;Total Records: <span th:text="${totalCount}"/></p>
+								<label for="pageSize"><b>Show</b>&nbsp;</label>
+								<select id="pageSize" class="form-control" style="width: 85px; display: inline-block;" onchange="changePageSize(this.value)">
+									<option value="200" th:selected="${pageSize == 200}">200</option>
+									<option value="500" th:selected="${pageSize == 500}">500</option>
+									<option value="1000" th:selected="${pageSize == 1000}">1000</option>
+									<option value="2000" th:selected="${pageSize == 2000}">2000</option>
+								</select>
+								<label for="pageSize"><b>&nbsp;Entries&nbsp;&nbsp;</b></label>
+								<th:block th:replace="~{:: pager}"></th:block>
+							</div>
+
+							<p class="text-muted" th:if="${totalCount == 0}" style="padding: 10px;">No migration tasks found.</p>
+
+							<div th:if="${totalCount > 0}">
+								<table id="resultsGrid" class="display cell-border" style="width: 100%">
+									<thead>
+										<tr>
+											<th class="column-heading" th:if="${admin}">User</th>
+											<th class="column-heading">Task ID</th>
+											<th class="column-heading">Type</th>
+											<th class="column-heading">Status / Result</th>
+											<th class="column-heading">Path</th>
+											<th class="column-heading">From Archive</th>
+											<th class="column-heading">To Archive</th>
+											<th class="column-heading">Created</th>
+											<th class="column-heading">Completed</th>
+											<th class="column-heading">Size (bytes)</th>
+											<th class="column-heading">Progress</th>
+											<th class="column-heading" th:if="${admin}">Server</th>
+											<th class="column-heading">Error</th>
+										</tr>
+									</thead>
+									<tbody>
+										<tr th:each="task : ${tasks}">
+											<td th:if="${admin}" th:text="${task.userId}"></td>
+											<td style="white-space: nowrap;">
+												<a th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${page},pageSize=${pageSize})}"
+													th:text="${task.taskId}"></a>
+											</td>
+											<td th:text="${task.typeLabel != null ? task.typeLabel : task.type}"></td>
+											<td th:text="${task.active ? task.status : task.result}"></td>
+											<td th:text="${task.path}"></td>
+											<td th:title="${task.sourceConfigurationId}"
+												th:insert="~{migrationarchive :: archive(${task.sourceConfigurationId}, ${task.sourceBucket}, ${task.sourceObjectId}, ${task.sourceStorageClass}, ${task.sourcePosixPath})}"></td>
+											<td th:title="${task.targetConfigurationId}"
+												th:insert="~{migrationarchive :: archive(${task.targetConfigurationId}, ${task.targetBucket}, ${task.targetObjectId}, ${task.targetStorageClass}, ${task.targetPosixPath})}"></td>
+											<td style="white-space: nowrap;" th:text="${task.created != null ? #calendars.format(task.created, 'yyyy-MM-dd HH:mm') : ''}"></td>
+											<td style="white-space: nowrap;" th:text="${task.completed != null ? #calendars.format(task.completed, 'yyyy-MM-dd HH:mm') : ''}"></td>
+											<td th:text="${task.size}"></td>
+											<td th:text="${task.active and task.percentComplete != null ? task.percentComplete + '%' : ''}"></td>
+											<td th:if="${admin}" th:text="${task.serverId}"></td>
+											<td class="migration-error" th:text="${task.errorMessage}"></td>
+										</tr>
+									</tbody>
+								</table>
+							</div>
+
+							<div style="text-align: right" th:if="${totalCount > 0}">
+								<p>Current page <span th:text="${page}"/> of <span th:text="${totalPages}"/>&nbsp;&nbsp;|&nbsp;&nbsp;Page Size: <span th:text="${pageSize}"/>&nbsp;&nbsp;|&nbsp;&nbsp;Total Records: <span th:text="${totalCount}"/></p>
+								<th:block th:replace="~{:: pager}"></th:block>
+							</div>
+						</div>
+					</div>
+					<!--/col-->
+				</div>
+			</section>
+			<div th:insert="~{footer :: footer}"></div>
+		</section>
+		<!--main content end-->
+	</section>
+	<!-- container section end -->
+
+	<div th:remove="all">
+		<th:block th:fragment="pager">
+			<a class="btn btn-md btn-primary" th:classappend="${page <= 1} ? 'disabled'"
+				th:href="@{/migrationtasks(page=1,pageSize=${pageSize},scope=${scope})}">First</a>&nbsp;
+			<a class="btn btn-md btn-primary" th:classappend="${page <= 1} ? 'disabled'"
+				th:href="@{/migrationtasks(page=${page - 1},pageSize=${pageSize},scope=${scope})}">Previous</a>&nbsp;
+			<a class="btn btn-md btn-primary" th:classappend="${page >= totalPages} ? 'disabled'"
+				th:href="@{/migrationtasks(page=${page + 1},pageSize=${pageSize},scope=${scope})}">Next</a>&nbsp;
+			<a class="btn btn-md btn-primary" th:classappend="${page >= totalPages} ? 'disabled'"
+				th:href="@{/migrationtasks(page=${totalPages},pageSize=${pageSize},scope=${scope})}">Last</a>&nbsp;
+		</th:block>
+	</div>
+
+<script src="js/jquery/jquery-3.7.1.min.js"></script>
+<script src="js/jquery.scrollTo.min.js"></script>
+<script src="js/jquery.nicescroll.js" type="text/javascript"></script>
+<script src="js/popper.min.js"></script>
+<script src="js/bootstrap/3.3.7/bootstrap.min.js"></script>
+<script src="DataTables/DataTables-2.1.5/js/dataTables.js"></script>
+<script src="js/select2-4.0.11.min.js"></script>
+<script type="text/javascript" charset="utf8" src="DataTables/Plugins/dataRender/ellipsis.js"></script>
+
+	<!--custome script for all page-->
+	<script src="js/scripts.js"></script>
+<script th:inline="javascript">
+/*<![CDATA[*/
+	var migrationScope = /*[[${scope}]]*/ 'mine';
+	var migrationPageSize = /*[[${pageSize}]]*/ 200;
+
+	function displayAll() {
+		var checkBox = document.getElementById("allcheckbox");
+		var scope = checkBox && checkBox.checked ? "all" : "mine";
+		window.location.href = "/migrationtasks?scope=" + scope + "&page=1&pageSize=" + migrationPageSize;
+	}
+
+	function changePageSize(pageSize) {
+		window.location.href = "/migrationtasks?scope=" + migrationScope + "&page=1&pageSize=" + pageSize;
+	}
+
+	$(document).ready(function() {
+		$('#sub-menu-manage').addClass("active");
+
+		if ($('#resultsGrid').length === 0) {
+			return;
+		}
+
+		$('#resultsGrid thead tr').clone(true).appendTo('#resultsGrid thead');
+
+		$('#resultsGrid thead tr:eq(1) th').each(function(i) {
+			var title = $(this).text();
+			$(this).html('<input type="text" placeholder="Filter by ' + title + '" />');
+			$('input', this).on('keyup change', function() {
+				if (table.column(i).search() !== this.value) {
+					table.column(i).search(this.value).draw();
+				}
+			});
+		});
+
+		var table = $('#resultsGrid').DataTable({
+			orderCellsTop : true,
+			"aaSorting" : [],
+			dom : 'rt',
+			scrollX : true,
+			scrollY : '80vh',
+			scrollCollapse : true,
+			"lengthMenu" : [ [ -1 ], [ "All" ] ],
+			"initComplete" : function() {
+				$('.dt-scroll-foot').css('overflow', 'auto');
+				$('.dt-scroll-head').css('overflow', 'auto');
+				$('.dt-scroll-body').css('overflow', 'auto');
+				$('.dt-scroll-head').on('scroll', function() {
+					$('.dt-scroll-body').scrollLeft($(this).scrollLeft());
+				});
+				$("#resultsGrid").show();
+				$('#resultsGrid').DataTable().columns.adjust();
+			}
+		});
+	});
+/*]]>*/
+</script>
+</body>
+</html>

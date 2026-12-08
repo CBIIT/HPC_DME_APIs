@@ -16,6 +16,7 @@ import gov.nih.nci.hpc.domain.datamanagement.HpcAutoTieringSearchSource;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationResult;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationStatus;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationType;
+import gov.nih.nci.hpc.domain.model.HpcMigrationTaskFiles;
 import gov.nih.nci.hpc.domain.datatransfer.*;
 import gov.nih.nci.hpc.domain.datatransfer.HpcDeepArchiveStatus;
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
@@ -612,6 +613,34 @@ public class HpcDataMigrationServiceImpl implements HpcDataMigrationService {
         }
 
         return updated;
+    }
+
+    @Override
+    public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo, int offset,
+            int limit) throws HpcException {
+        return dataMigrationDAO.getDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId,
+                createdFrom != null ? new java.sql.Timestamp(createdFrom.getTimeInMillis()) : null,
+                createdTo != null ? new java.sql.Timestamp(createdTo.getTimeInMillis()) : null, offset, limit);
+    }
+
+    @Override
+    public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+            String configurationId, Calendar createdFrom, Calendar createdTo) throws HpcException {
+        return dataMigrationDAO.countDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId,
+                createdFrom != null ? new java.sql.Timestamp(createdFrom.getTimeInMillis()) : null,
+                createdTo != null ? new java.sql.Timestamp(createdTo.getTimeInMillis()) : null);
+    }
+
+    @Override
+    public HpcDataMigrationTaskStatus getDashboardMigrationTask(String taskId, String userId) throws HpcException {
+        return dataMigrationDAO.getDashboardMigrationTask(taskId, userId);
+    }
+
+    @Override
+    public HpcMigrationTaskFiles getDashboardMigrationTaskFiles(String taskId, String userId, int offset, int limit)
+            throws HpcException {
+        return dataMigrationDAO.getDashboardMigrationTaskFiles(taskId, userId, offset, limit);
     }
 
     @Override

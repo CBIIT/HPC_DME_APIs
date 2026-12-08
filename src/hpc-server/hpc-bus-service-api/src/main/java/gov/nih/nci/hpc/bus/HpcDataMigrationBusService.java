@@ -14,7 +14,11 @@ import gov.nih.nci.hpc.dto.datamigration.HpcBulkMigrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcMetadataMigrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcMigrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcMigrationResponseDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskDetailDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskSummaryDTO;
 import gov.nih.nci.hpc.exception.HpcException;
+
+import java.util.Calendar;
 
 /**
  * HPC Data Migration Business Service Interface.
@@ -22,6 +26,38 @@ import gov.nih.nci.hpc.exception.HpcException;
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
 public interface HpcDataMigrationBusService {
+	/**
+	 * Get a paged, scope-enforced summary of top-level migration tasks.
+	 *
+	 * @param page page number (0-based)
+	 * @param pageSize page size
+	 * @param scope scope to filter by (optional)
+	 * @param userId user ID to filter by (optional)
+	 * @param type type to filter by (optional)
+	 * @param statusOrResult status or result to filter by (optional)
+	 * @param configurationId configuration ID to filter by (optional)
+	 * @param createdFrom created from date to filter by (optional)
+	 * @param createdTo created to date to filter by (optional)
+	 * @return HpcMigrationTaskSummaryDTO containing the summary of migration tasks.
+	 * @throws HpcException on service failure or invalid parameters.
+	 */
+	public HpcMigrationTaskSummaryDTO getMigrationTaskSummary(int page, int pageSize, String scope, String userId,
+			String type, String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo)
+			throws HpcException;
+
+	/** 
+	 * Get a visible top-level task and a page of its files; return null when the task isn't visible or doesn't exist.
+	 *
+	 * @param taskId the migration task ID.
+	 * @param page page number (0-based)
+	 * @param pageSize page size
+	 * @param scope scope to filter by (optional)
+	 * @return HpcMigrationTaskDetailDTO containing the details of the migration task.
+	 * @throws HpcException on service failure or invalid parameters.
+	 */
+	public HpcMigrationTaskDetailDTO getMigrationTaskDetail(String taskId, int page, int pageSize, String scope)
+			throws HpcException;
+
 	/**
 	 * Migrate a data object Object to another archive.
 	 *

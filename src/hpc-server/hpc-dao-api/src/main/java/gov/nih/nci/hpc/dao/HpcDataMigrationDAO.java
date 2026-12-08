@@ -19,15 +19,78 @@ import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationStatus;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationType;
 import gov.nih.nci.hpc.domain.model.HpcDataMigrationTask;
 import gov.nih.nci.hpc.domain.model.HpcDataMigrationTaskResult;
+import gov.nih.nci.hpc.domain.model.HpcDataMigrationTaskStatus;
+import gov.nih.nci.hpc.domain.model.HpcMigrationTaskFiles;
 import gov.nih.nci.hpc.domain.model.HpcStagedMetadataAttribute;
 import gov.nih.nci.hpc.exception.HpcException;
 
+import java.sql.Timestamp;
 /**
  * HPC Data Download DAO Interface.
  *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
 public interface HpcDataMigrationDAO {
+	/**
+	 * Get a page of top-level migration tasks for the dashboard. A null user ID
+	 * means no user filter; non-admin scoping must always pass the authenticated
+	 * user's ID.
+	 *
+	 * @param active         True to query active tasks, false for completed tasks.
+	 * @param userId         Optional owner filter.
+	 * @param type           Optional migration type value.
+	 * @param statusOrResult Optional active status or completed result value.
+	 * @param configurationId Optional data management configuration filter.
+	 * @param createdFrom    Optional inclusive lower created-time bound.
+	 * @param createdTo      Optional exclusive upper created-time bound.
+	 * @param offset         Zero-based result offset.
+	 * @param limit          Maximum number of rows.
+	 * @return A page of lean task status rows without list-path CLOBs.
+	 * @throws HpcException on database error.
+	 */
+	public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+			String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo, int offset,
+			int limit) throws HpcException;
+
+	/**
+	 * Count top-level dashboard tasks matching the provided filters.
+	 *
+	 * @param active         True to count active tasks, false for completed tasks.
+	 * @param userId         Optional owner filter.
+	 * @param type           Optional migration type value.
+	 * @param statusOrResult Optional active status or completed result value.
+	 * @param configurationId Optional data management configuration filter.
+	 * @param createdFrom    Optional inclusive lower created-time bound.
+	 * @param createdTo      Optional exclusive upper created-time bound.
+	 * @return Matching task count.
+	 * @throws HpcException on database error.
+	 */
+	public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+			String configurationId, Timestamp createdFrom, Timestamp createdTo) throws HpcException;
+
+	/** 
+	 * Look up a top-level task, preferring the result. A non-null userId restricts ownership.
+	 *
+	 * @param taskId the migration task ID.
+	 * @param userId the user ID to filter by (optional)
+	 * @return migration task status, or null if not found or not owned by the user.
+	 * @throws HpcException
+	 */
+	public HpcDataMigrationTaskStatus getDashboardMigrationTask(String taskId, String userId) throws HpcException;
+
+	/** 
+	 * Page a task's file rows and aggregate successful physical migrations over the same scoped set.
+	 * 
+	 * @param taskId task ID to page
+	 * @param userId user ID to filter by (optional)
+	 * @param offset offset of first row to return (0-based)
+	 * @param limit limit of rows to return
+	 * @return a page of task file rows and aggregate successful physical migrations over the same scoped set.
+	 * @throws HpcException
+	 */
+	public HpcMigrationTaskFiles getDashboardMigrationTaskFiles(String taskId, String userId, int offset, int limit)
+			throws HpcException;
+
 	/**
 	 * Upsert a data migration task. Note: If a new task is inserted,
 	 * dataMigrationTask.getId() will be updated with the generated ID.

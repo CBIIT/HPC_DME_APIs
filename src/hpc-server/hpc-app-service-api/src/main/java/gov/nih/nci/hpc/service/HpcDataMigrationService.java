@@ -11,10 +11,12 @@ package gov.nih.nci.hpc.service;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationResult;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationStatus;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationType;
+import gov.nih.nci.hpc.domain.model.HpcMigrationTaskFiles;
 import gov.nih.nci.hpc.domain.datatransfer.HpcFileLocation;
 import gov.nih.nci.hpc.domain.model.*;
 import gov.nih.nci.hpc.exception.HpcException;
 
+import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 
@@ -259,6 +261,64 @@ public interface HpcDataMigrationService {
      * @throws HpcException on service failure.
      */
     public HpcDataMigrationTaskStatus getMigrationTaskStatus(String taskId, HpcDataMigrationType taskType)
+            throws HpcException;
+
+    /**
+     * Query a page of top-level migration tasks for the dashboard.
+     * 
+     * @param active If true, only active tasks will be returned. If false, only completed tasks will be returned.
+     * @param userId User ID of tasks to return. If null, all tasks will be returned.
+     * @param type type of tasks to return. If null, all tasks will be returned.
+     * @param statusOrResult status or result of tasks to return. If null, all tasks will be returned.
+     * @param configurationId Configuration ID of tasks to return. If null, all tasks will be returned.
+     * @param createdFrom Date range of tasks to return. If both createdFrom and createdTo are null, all tasks will be returned.
+     * @param createdTo Date range of tasks to return. If both createdFrom and createdTo are null, all tasks will be returned.
+     * @param offset Offset of results to return. If offset is 0, results will be returned from the beginning.
+     * @param limit Limit of results to return. If limit is 0, all results will be returned.
+     * @return List of migration task status objects matching the dashboard filters.
+     * @throws HpcException
+     */
+    public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo, int offset,
+            int limit) throws HpcException;
+
+    /**
+     * Count top-level migration tasks matching the dashboard filters.
+     * 
+     * @param active If true, only active tasks will be returned. If false, only completed tasks will be returned.
+     * @param userId User ID of tasks to return. If null, all tasks will be returned.
+     * @param type type of tasks to return. If null, all tasks will be returned.
+     * @param statusOrResult status or result of tasks to return. If null, all tasks will be returned.
+     * @param configurationId Configuration ID of tasks to return. If null, all tasks will be returned.
+     * @param createdFrom Date range of tasks to return. If both createdFrom and createdTo are null, all tasks will be returned.
+     * @param createdTo Date range of tasks to return. If both createdFrom and createdTo are null, all tasks will be returned.
+     * @return count of migration tasks matching the dashboard filters.
+     * @throws HpcException
+     */
+    public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+            String configurationId, Calendar createdFrom, Calendar createdTo) throws HpcException;
+
+    /** 
+     * Get a specific migration task for the details page.
+     * 
+     * @param taskId task ID of the migration task to get
+     * @param userId user ID of the migration task to get
+     * @return
+     * @throws HpcException
+     */
+    public HpcDataMigrationTaskStatus getDashboardMigrationTask(String taskId, String userId) throws HpcException;
+
+    /** 
+     * Gets a list of files for a specific migration task for the details page.
+     * 
+     * @param taskId task ID of the migration task to get files for
+     * @param userId user ID of the migration task to get files for
+     * @param offset offset of results to return. If offset is 0, results will be returned from the beginning.
+     * @param limit limit of results to return. If limit is 0, all results will be returned.
+     * @return
+     * @throws HpcException
+     */
+    public HpcMigrationTaskFiles getDashboardMigrationTaskFiles(String taskId, String userId, int offset, int limit)
             throws HpcException;
 
     /**

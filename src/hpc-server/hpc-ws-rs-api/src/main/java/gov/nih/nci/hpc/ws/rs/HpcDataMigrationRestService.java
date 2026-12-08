@@ -11,6 +11,7 @@
 package gov.nih.nci.hpc.ws.rs;
 
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -29,6 +30,44 @@ import gov.nih.nci.hpc.dto.datamigration.HpcMigrationRequestDTO;
  */
 @Path("/")
 public interface HpcDataMigrationRestService {
+	/**
+	 * Get a paged summary of migration tasks.
+	 * 
+	 * @param page the page number (0-based)
+	 * @param pageSize the page size
+	 * @param scope the scope to filter by (optional)
+	 * @param userId user ID to filter by (optional)
+	 * @param type type to filter by (optional)
+	 * @param statusOrResult status or result to filter by (optional)
+	 * @param configurationId configuration ID to filter by (optional)
+	 * @param createdFrom created from date to filter by (optional)
+	 * @param createdTo created to date to filter by (optional)
+	 * @return
+	 */
+	@GET
+	@Path("/migrationTasks")
+	@Produces("application/json; charset=UTF-8, application/xml; charset=UTF-8")
+	public Response getMigrationTaskSummary(@QueryParam("page") Integer page,
+			@QueryParam("pageSize") Integer pageSize, @QueryParam("scope") String scope,
+			@QueryParam("userId") String userId, @QueryParam("type") String type,
+			@QueryParam("statusOrResult") String statusOrResult, @QueryParam("configurationId") String configurationId,
+			@QueryParam("createdFrom") String createdFrom, @QueryParam("createdTo") String createdTo);
+
+	/** 
+	 * Get migration task status, successful migrated bytes, and a paged file list.
+	 * 
+	 * @param taskId the migration task ID.
+	 * @param page the page number (0-based)
+	 * @param pageSize the page size
+	 * @param scope scope to filter by (optional)
+	 * @return
+	 */
+	@GET
+	@Path("/migrationTasks/{taskId}")
+	@Produces("application/json; charset=UTF-8, application/xml; charset=UTF-8")
+	public Response getMigrationTaskDetail(@PathParam("taskId") String taskId, @QueryParam("page") Integer page,
+			@QueryParam("pageSize") Integer pageSize, @QueryParam("scope") String scope);
+
 	/**
 	 * Migrate a data object to another archive.
 	 *

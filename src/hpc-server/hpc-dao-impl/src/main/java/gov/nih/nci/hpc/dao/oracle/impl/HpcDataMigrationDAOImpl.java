@@ -27,6 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -43,6 +44,8 @@ import gov.nih.nci.hpc.domain.datatransfer.HpcFileLocation;
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
 import gov.nih.nci.hpc.domain.model.HpcDataMigrationTask;
 import gov.nih.nci.hpc.domain.model.HpcDataMigrationTaskResult;
+import gov.nih.nci.hpc.domain.model.HpcDataMigrationTaskStatus;
+import gov.nih.nci.hpc.domain.model.HpcMigrationTaskFiles;
 import gov.nih.nci.hpc.domain.model.HpcStagedMetadataAttribute;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystem;
 import gov.nih.nci.hpc.exception.HpcException;
@@ -59,6 +62,7 @@ import org.springframework.jdbc.core.support.SqlLobValue;
 import org.springframework.jdbc.support.lob.DefaultLobHandler;
 import org.springframework.jdbc.support.lob.LobHandler;
 
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.*;
 
@@ -131,6 +135,50 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 	private static final String GET_DATA_MIGRATION_TASK_RESULTS_SQL = "select * from HPC_DATA_MIGRATION_TASK_RESULT where PARENT_ID = ? and RESULT = ?";
 
 	private static final String GET_COLLECTION_MIGRATION_RESULT_COUNT_SQL = "select RESULT, count(RESULT) as COUNT from HPC_DATA_MIGRATION_TASK_RESULT where PARENT_ID = ? group by RESULT";
+
+	private static final String DASHBOARD_FILE_TYPES = "('DATA_OBJECT', 'DATA_OBJECT_METADATA_UPDATE')";
+
+	private static final String DASHBOARD_TASK_COLUMNS = """
+			TASK.ID, TASK.PARENT_ID, TASK.USER_ID, TASK.PATH, TASK.CONFIGURATION_ID,
+			TASK.FROM_S3_ARCHIVE_CONFIGURATION_ID, TASK.TO_S3_ARCHIVE_CONFIGURATION_ID, TASK.TYPE,
+			TASK.CREATED, TASK.SERVER_ID, TASK.ALIGN_ARCHIVE_PATH, TASK.RETRY_TASK_ID, TASK.RETRY_USER_ID,
+			""";
+
+	private static final String DASHBOARD_PAGE_SIZES_SQL = """
+			), file_sizes as (
+				select CHILD.PARENT_ID, CHILD.DATA_SIZE
+				from paged_tasks TASK join HPC_DATA_MIGRATION_TASK_RESULT CHILD on CHILD.PARENT_ID = TASK.ID
+				where TASK.TYPE not in %1$s and CHILD.TYPE in %1$s%2$s
+				union all
+				select CHILD.PARENT_ID, CHILD.DATA_SIZE
+				from paged_tasks TASK join HPC_DATA_MIGRATION_TASK CHILD on CHILD.PARENT_ID = TASK.ID
+				where TASK.TYPE not in %1$s and CHILD.TYPE in %1$s%2$s
+				and not exists (select 1 from HPC_DATA_MIGRATION_TASK_RESULT RESULT where RESULT.ID = CHILD.ID)
+			)
+			select %3$s
+				case when TASK.TYPE in %1$s then TASK.DATA_SIZE else totals.TOTAL_SIZE end as DATA_SIZE
+			from paged_tasks TASK left join (
+				select PARENT_ID, sum(DATA_SIZE) as TOTAL_SIZE from file_sizes group by PARENT_ID
+			) totals on totals.PARENT_ID = TASK.ID
+			order by TASK.CREATED desc, TASK.ID desc
+			""";
+
+	private static final String DASHBOARD_FILE_PAGE_SQL = """
+			select file_page.*, totals.TOTAL_COUNT, totals.TOTAL_MIGRATED_BYTES
+			from (
+				select count(*) as TOTAL_COUNT,
+					case when count(case when TYPE = 'DATA_OBJECT' and RESULT = 'COMPLETED'
+						and DATA_SIZE is null then 1 end) = 0
+					then coalesce(sum(case when TYPE = 'DATA_OBJECT' and RESULT = 'COMPLETED' then DATA_SIZE end), 0)
+					end as TOTAL_MIGRATED_BYTES
+				from files
+			) totals
+			left join (
+				select * from files order by CREATED desc nulls last, ID
+				offset ? rows fetch next ? rows only
+			) file_page on 1 = 1
+			order by file_page.CREATED desc nulls last, file_page.ID
+			""";
 
 	private static final String SET_MIGRATION_TASK_IN_PROCESS_SQL = "update HPC_DATA_MIGRATION_TASK set IN_PROCESS = ? where ID = ? and IN_PROCESS != ?";
 
@@ -248,9 +296,12 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 		created.setTime(rs.getTimestamp("CREATED"));
 		dataMigrationTaskResult.setCreated(created);
 
-		Calendar completed = Calendar.getInstance();
-		created.setTime(rs.getTimestamp("COMPLETED"));
-		dataMigrationTaskResult.setCompleted(completed);
+		java.sql.Timestamp completedTimestamp = rs.getTimestamp("COMPLETED");
+		if (completedTimestamp != null) {
+			Calendar completed = Calendar.getInstance();
+			completed.setTime(completedTimestamp);
+			dataMigrationTaskResult.setCompleted(completed);
+		}
 
 		dataMigrationTaskResult.getDataObjectPaths().addAll(fromPathsString(rs.getString("DATA_OBJECT_PATHS")));
 		dataMigrationTaskResult.getCollectionPaths().addAll(fromPathsString(rs.getString("COLLECTION_PATHS")));
@@ -262,6 +313,67 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 
 		return dataMigrationTaskResult;
 	};
+
+	private RowMapper<HpcDataMigrationTaskStatus> dashboardMigrationTaskRowMapper(boolean active) {
+		return (rs, rowNum) -> {
+			HpcDataMigrationTaskStatus taskStatus = new HpcDataMigrationTaskStatus();
+			if (active) {
+				HpcDataMigrationTask task = new HpcDataMigrationTask();
+				task.setId(rs.getString("ID"));
+				task.setParentId(rs.getString("PARENT_ID"));
+				task.setUserId(rs.getString("USER_ID"));
+				task.setPath(rs.getString("PATH"));
+				task.setConfigurationId(rs.getString("CONFIGURATION_ID"));
+				task.setFromS3ArchiveConfigurationId(rs.getString("FROM_S3_ARCHIVE_CONFIGURATION_ID"));
+				task.setToS3ArchiveConfigurationId(rs.getString("TO_S3_ARCHIVE_CONFIGURATION_ID"));
+				task.setType(HpcDataMigrationType.fromValue(rs.getString("TYPE")));
+				task.setStatus(HpcDataMigrationStatus.fromValue(rs.getString("STATUS")));
+				task.setInProcess(rs.getBoolean("IN_PROCESS"));
+				task.setServerId(rs.getString("SERVER_ID"));
+				task.setAlignArchivePath(rs.getBoolean("ALIGN_ARCHIVE_PATH"));
+				task.setPercentComplete(rs.getInt("PERCENT_COMPLETE"));
+				long size = rs.getLong("DATA_SIZE");
+				task.setSize(rs.wasNull() ? null : size);
+				task.setRetryTaskId(rs.getString("RETRY_TASK_ID"));
+				task.setRetryUserId(rs.getString("RETRY_USER_ID"));
+				task.setCreated(dashboardTimestamp(rs.getTimestamp("CREATED")));
+				taskStatus.setInProgress(true);
+				taskStatus.setTask(task);
+			} else {
+				HpcDataMigrationTaskResult result = new HpcDataMigrationTaskResult();
+				result.setId(rs.getString("ID"));
+				result.setParentId(rs.getString("PARENT_ID"));
+				result.setUserId(rs.getString("USER_ID"));
+				result.setPath(rs.getString("PATH"));
+				result.setConfigurationId(rs.getString("CONFIGURATION_ID"));
+				result.setFromS3ArchiveConfigurationId(rs.getString("FROM_S3_ARCHIVE_CONFIGURATION_ID"));
+				result.setToS3ArchiveConfigurationId(rs.getString("TO_S3_ARCHIVE_CONFIGURATION_ID"));
+				result.setType(HpcDataMigrationType.fromValue(rs.getString("TYPE")));
+				result.setResult(HpcDataMigrationResult.fromValue(rs.getString("RESULT")));
+				result.setMessage(rs.getString("MESSAGE"));
+				result.setServerId(rs.getString("SERVER_ID"));
+				result.setAlignArchivePath(rs.getBoolean("ALIGN_ARCHIVE_PATH"));
+				long size = rs.getLong("DATA_SIZE");
+				result.setSize(rs.wasNull() ? null : size);
+				result.setRetryTaskId(rs.getString("RETRY_TASK_ID"));
+				result.setRetryUserId(rs.getString("RETRY_USER_ID"));
+				result.setCreated(dashboardTimestamp(rs.getTimestamp("CREATED")));
+				result.setCompleted(dashboardTimestamp(rs.getTimestamp("COMPLETED")));
+				taskStatus.setInProgress(false);
+				taskStatus.setResult(result);
+			}
+			return taskStatus;
+		};
+	}
+
+	private Calendar dashboardTimestamp(Timestamp timestamp) {
+		if (timestamp == null) {
+			return null;
+		}
+		Calendar calendar = Calendar.getInstance();
+		calendar.setTime(timestamp);
+		return calendar;
+	}
 
 	// Mapper to get a specific result count of items in a collection migration
 	// task.
@@ -299,6 +411,147 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 	// ---------------------------------------------------------------------//
 	// HpcDataMigrationDAO Interface Implementation
 	// ---------------------------------------------------------------------//
+
+	@Override
+	public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+			String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo, int offset,
+			int limit) throws HpcException {
+		if (offset < 0 || limit < 1) {
+			throw new HpcException("Invalid dashboard page offset or limit", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		try {
+			List<Object> parameters = new ArrayList<>();
+			String columns = DASHBOARD_TASK_COLUMNS + (active ? "TASK.STATUS, TASK.IN_PROCESS, TASK.PERCENT_COMPLETE, "
+					: "TASK.RESULT, TASK.COMPLETED, TASK.MESSAGE, ");
+			StringBuilder sql = new StringBuilder("with paged_tasks as (select ").append(columns)
+					.append("TASK.DATA_SIZE from ").append(active ? "HPC_DATA_MIGRATION_TASK" : "HPC_DATA_MIGRATION_TASK_RESULT")
+					.append(" TASK where TASK.PARENT_ID is null");
+			if (active) {
+				sql.append(" and not exists (select 1 from HPC_DATA_MIGRATION_TASK_RESULT RESULT where RESULT.ID = TASK.ID)");
+			}
+			appendDashboardTaskFilters(sql, parameters, active, userId, type, statusOrResult, configurationId,
+					createdFrom, createdTo);
+			sql.append(" order by TASK.CREATED desc, TASK.ID desc offset ? rows fetch next ? rows only");
+			sql.append(DASHBOARD_PAGE_SIZES_SQL.formatted(DASHBOARD_FILE_TYPES,
+					userId != null ? " and CHILD.USER_ID = TASK.USER_ID" : "", columns));
+			parameters.add(offset);
+			parameters.add(limit);
+			return jdbcTemplate.query(sql.toString(), dashboardMigrationTaskRowMapper(active), parameters.toArray());
+		} catch (DataAccessException e) {
+			throw new HpcException("Failed to query dashboard migration tasks: " + e.getMessage(),
+					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE, e);
+		}
+	}
+
+	@Override
+	public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+			String configurationId, Timestamp createdFrom, Timestamp createdTo) throws HpcException {
+		try {
+			List<Object> parameters = new ArrayList<>();
+			StringBuilder sql = new StringBuilder(active
+					? "select count(*) from HPC_DATA_MIGRATION_TASK TASK where TASK.PARENT_ID is null "
+							+ "and not exists (select 1 from HPC_DATA_MIGRATION_TASK_RESULT RESULT "
+							+ "where RESULT.ID = TASK.ID)"
+					: "select count(*) from HPC_DATA_MIGRATION_TASK_RESULT TASK where TASK.PARENT_ID is null");
+			appendDashboardTaskFilters(sql, parameters, active, userId, type, statusOrResult, configurationId,
+					createdFrom, createdTo);
+			Integer count = jdbcTemplate.queryForObject(sql.toString(), Integer.class, parameters.toArray());
+			return count != null ? count : 0;
+		} catch (DataAccessException e) {
+			throw new HpcException("Failed to count dashboard migration tasks: " + e.getMessage(),
+					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE, e);
+		}
+	}
+
+	@Override
+	public HpcDataMigrationTaskStatus getDashboardMigrationTask(String taskId, String userId) throws HpcException {
+		String predicate = "TASK.ID = ? and TASK.PARENT_ID is null";
+		try {
+			return jdbcTemplate.queryForObject(dashboardDetailRows(predicate, userId),
+					(rs, rowNum) -> dashboardMigrationTaskRowMapper(rs.getBoolean("ACTIVE")).mapRow(rs, rowNum),
+					dashboardDetailParameters(taskId, userId).toArray());
+		} catch (EmptyResultDataAccessException e) {
+			return null;
+		} catch (DataAccessException e) {
+			throw new HpcException("Failed to query migration task details", HpcErrorType.DATABASE_ERROR,
+					HpcIntegratedSystem.ORACLE, e);
+		}
+	}
+
+	@Override
+	public HpcMigrationTaskFiles getDashboardMigrationTaskFiles(String taskId, String userId, int offset, int limit)
+			throws HpcException {
+		String predicate = "TASK.PARENT_ID = ? and TASK.TYPE in " + DASHBOARD_FILE_TYPES;
+		String sql = "with files as (" + dashboardDetailRows(predicate, userId) + ")\n" + DASHBOARD_FILE_PAGE_SQL;
+		List<Object> parameters = dashboardDetailParameters(taskId, userId);
+		parameters.add(offset);
+		parameters.add(limit);
+		try {
+			HpcMigrationTaskFiles files = new HpcMigrationTaskFiles();
+			jdbcTemplate.query(sql, rs -> {
+				files.setTotalCount(rs.getInt("TOTAL_COUNT"));
+				long totalSize = rs.getLong("TOTAL_MIGRATED_BYTES");
+				files.setTotalMigratedBytes(rs.wasNull() ? null : totalSize);
+				if (rs.getString("ID") != null) {
+					files.getFiles().add(dashboardMigrationTaskRowMapper(rs.getBoolean("ACTIVE")).mapRow(rs, 0));
+				}
+			}, parameters.toArray());
+			return files;
+		} catch (DataAccessException e) {
+			throw new HpcException("Failed to query migration task files", HpcErrorType.DATABASE_ERROR,
+					HpcIntegratedSystem.ORACLE, e);
+		}
+	}
+
+	private String dashboardDetailRows(String predicate, String userId) {
+		String where = " where " + predicate + (userId != null ? " and TASK.USER_ID = ?" : "");
+		return "select " + DASHBOARD_TASK_COLUMNS
+				+ "TASK.DATA_SIZE, 0 as ACTIVE, null as STATUS, TASK.RESULT, TASK.COMPLETED, TASK.MESSAGE, "
+				+ "null as IN_PROCESS, null as PERCENT_COMPLETE from HPC_DATA_MIGRATION_TASK_RESULT TASK" + where
+				+ " union all select " + DASHBOARD_TASK_COLUMNS
+				+ "TASK.DATA_SIZE, 1, TASK.STATUS, null, null, null, TASK.IN_PROCESS, TASK.PERCENT_COMPLETE "
+				+ "from HPC_DATA_MIGRATION_TASK TASK" + where
+				+ " and not exists (select 1 from HPC_DATA_MIGRATION_TASK_RESULT RESULT where RESULT.ID = TASK.ID)";
+	}
+
+	private List<Object> dashboardDetailParameters(String taskId, String userId) {
+		List<Object> parameters = new ArrayList<>();
+		for (int arm = 0; arm < 2; arm++) {
+			parameters.add(taskId);
+			if (userId != null) {
+				parameters.add(userId);
+			}
+		}
+		return parameters;
+	}
+
+	private void appendDashboardTaskFilters(StringBuilder sql, List<Object> parameters, boolean active, String userId,
+			String type, String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo) {
+		if (userId != null) {
+			sql.append(" and TASK.USER_ID = ?");
+			parameters.add(userId);
+		}
+		if (type != null) {
+			sql.append(" and TASK.TYPE = ?");
+			parameters.add(type);
+		}
+		if (statusOrResult != null) {
+			sql.append(active ? " and TASK.STATUS = ?" : " and TASK.RESULT = ?");
+			parameters.add(statusOrResult);
+		}
+		if (configurationId != null) {
+			sql.append(" and TASK.CONFIGURATION_ID = ?");
+			parameters.add(configurationId);
+		}
+		if (createdFrom != null) {
+			sql.append(" and TASK.CREATED >= ?");
+			parameters.add(createdFrom);
+		}
+		if (createdTo != null) {
+			sql.append(" and TASK.CREATED < ?");
+			parameters.add(createdTo);
+		}
+	}
 
 	@Override
 	public void upsertDataMigrationTask(HpcDataMigrationTask dataMigrationTask) throws HpcException {

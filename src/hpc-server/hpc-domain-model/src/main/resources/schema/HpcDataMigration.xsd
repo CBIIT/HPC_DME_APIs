@@ -112,6 +112,20 @@
 		</xsd:complexType>
 	</xsd:element>
 
+	<xsd:complexType name="HpcMigrationTaskFiles">
+		<xsd:sequence>
+			<xsd:element ref="hpc-domain-model:HpcDataMigrationTaskStatus" minOccurs="0" maxOccurs="unbounded">
+				<xsd:annotation>
+					<xsd:appinfo>
+						<jxb:property name="files" />
+					</xsd:appinfo>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="totalCount" type="xsd:int" />
+			<xsd:element name="totalMigratedBytes" type="xsd:long" minOccurs="0" />
+		</xsd:sequence>
+	</xsd:complexType>
+
 	<xsd:complexType name="HpcStagedMetadataAttribute">
 		<xsd:sequence>
 			<xsd:element name="path" type="xsd:string"/>
