@@ -801,7 +801,6 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			throw new HpcException("External download path does not exist or is not a file: " + path,
 					HpcErrorType.INVALID_REQUEST_INPUT);
 		}
-
 		downloadResponse = downloadDataObject(path, downloadRequest, true);
 
 		return downloadResponse;
@@ -996,6 +995,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		}
 		Long externalCollectionSize = 0L;
 		try {
+			getArchivePathFromExternalPath(path);
 			externalCollectionSize += getExternalCollectionListSize(List.of(path));
 		} catch (HpcException e) {
 			throw e;
@@ -1074,6 +1074,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		if (!downloadRequest.getCollectionPaths().isEmpty()) {
 			try {
 				s3ArchiveConfiguration = validateExternalCollectionPaths(downloadRequest.getCollectionPaths());
+				getArchivePathFromExternalPath(downloadRequest.getCollectionPaths().get(0));
 				totalListSize += getExternalCollectionListSize(downloadRequest.getCollectionPaths());
 			} catch (Exception e) {
 				throw e;

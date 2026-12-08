@@ -906,6 +906,7 @@ class HpcDataManagementBusServiceImplTest {
 
         when(dataManagementService.getS3ArchiveConfigurationForExternalPath("/external/path")).thenReturn(s3Config);
         when(dataManagementService.getDataManagementConfiguration("dm-config-1")).thenReturn(dmConfig);
+        stubArchiveCollectionReadPermission("/irods-root");
         when(dataTransferService.downloadCollection(eq("/external/path"), isNull(), isNull(), isNull(), isNull(),
             isNull(), isNull(), eq("test-user"), eq("dm-config-1"), eq(false), eq(false), eq(true), eq(55L)))
             .thenReturn(task);
@@ -934,6 +935,7 @@ class HpcDataManagementBusServiceImplTest {
 
         when(dataManagementService.getS3ArchiveConfigurationForExternalPath("/external/path")).thenReturn(s3Config);
         when(dataManagementService.getDataManagementConfiguration("dm-config-2")).thenReturn(dmConfig);
+        stubArchiveCollectionReadPermission("/irods-root");
         when(dataTransferService.downloadCollection(eq("/external/path"), isNull(), isNull(), isNull(), isNull(),
             isNull(), isNull(), eq("test-user"), eq("dm-config-2"), eq(true), eq(false), eq(true), eq(55L)))
             .thenThrow(new HpcException("transfer unavailable", HpcErrorType.UNEXPECTED_ERROR));
@@ -949,8 +951,11 @@ class HpcDataManagementBusServiceImplTest {
     void testDownloadCollectionFromExternalSource_RejectsEmptyCollection() throws HpcException {
         String path = "/external/path";
         stubExistingExternalDirectory();
+        HpcDataTransferConfiguration s3Config = new HpcDataTransferConfiguration();
+        s3Config.setDataManagementConfigurationId("dm-config");
         when(dataManagementService.getS3ArchiveConfigurationForExternalPath(path))
-                .thenReturn(new HpcDataTransferConfiguration());
+                .thenReturn(s3Config);
+        stubExternalPathArchiveAccess();
         HpcCalculateTotalSizeEntry entry = new HpcCalculateTotalSizeEntry();
         entry.setPath(path);
         entry.setObjectCount(0L);
@@ -1162,9 +1167,13 @@ class HpcDataManagementBusServiceImplTest {
         when(securityService.getRequestInvoker().getUserRole()).thenReturn(HpcUserRole.SYSTEM_ADMIN);
         when(dataManagementService.getDataManagementConfiguration("dm-config"))
                 .thenReturn(buildDataManagementConfiguration("/base"));
+        stubArchiveCollectionReadPermission("/base");
+    }
+
+    private void stubArchiveCollectionReadPermission(String basePath) throws HpcException {
         var permission = mock(HpcSubjectPermission.class);
         when(permission.getPermission()).thenReturn(HpcPermission.READ);
-        when(dataManagementService.getCollectionPermission("/base")).thenReturn(permission);
+        when(dataManagementService.getCollectionPermission(basePath)).thenReturn(permission);
     }
 
     private void stubSystemAccountCallback() throws HpcException {
