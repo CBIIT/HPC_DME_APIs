@@ -656,6 +656,7 @@ class HpcDataManagementBusServiceImplTest {
     void testDownloadExternal_Success() throws Exception {
         HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
         setPrivateField("downloadArchiveLinkBasePath", "/tmp/archive");
+        stubSystemAccountCallback();
 
         HpcDataTransferConfiguration s3Config = buildExternalArchiveConfiguration(
                 "s3-config-1", "dm-config-1", "/external", "bucket-1", "archive-object/tenant");
@@ -753,6 +754,7 @@ class HpcDataManagementBusServiceImplTest {
     void testDownloadExternal_FailureCleansUpTemporaryArchiveLink() throws Exception {
         HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
         setPrivateField("downloadArchiveLinkBasePath", "/tmp/archive");
+        stubSystemAccountCallback();
 
         HpcDataTransferConfiguration s3Config = buildExternalArchiveConfiguration(
                 "s3-config-2", "dm-config-2", "/external", "bucket-2", "archive-object2");
@@ -762,7 +764,8 @@ class HpcDataManagementBusServiceImplTest {
         when(dataManagementService.getS3ArchiveConfigurationForExternalPath("/external/file.txt")).thenReturn(s3Config);
         when(dataManagementService.getDataManagementConfiguration("dm-config-2")).thenReturn(dmConfig);
         when(dataManagementService.getDataObject("/irods-root/file.txt")).thenReturn(null);
-        when(dataManagementService.getDataObject("/tmp/archive/external/file.txt")).thenReturn(null);
+        var tempLink = mock(gov.nih.nci.hpc.domain.datamanagement.HpcDataObject.class);
+        when(dataManagementService.getDataObject("/tmp/archive/external/file.txt")).thenReturn(null, tempLink);
 
         var user = mock(gov.nih.nci.hpc.domain.model.HpcUser.class);
         var account = mock(gov.nih.nci.hpc.domain.user.HpcNciAccount.class);
@@ -814,9 +817,6 @@ class HpcDataManagementBusServiceImplTest {
                 any(),
                 eq(true))).thenThrow(new HpcException("download failed", HpcErrorType.UNEXPECTED_ERROR));
 
-        gov.nih.nci.hpc.domain.datamanagement.HpcDataObject tempLink = mock(gov.nih.nci.hpc.domain.datamanagement.HpcDataObject.class);
-        when(dataManagementService.getDataObject("/tmp/archive/external/file.txt")).thenReturn(tempLink);
-
         HpcMetadataEntries metadataEntries = new HpcMetadataEntries();
         metadataEntries.getSelfMetadataEntries().clear();
         when(metadataService.getDataObjectMetadataEntries("/tmp/archive/external/file.txt", false)).thenReturn(metadataEntries);
@@ -826,7 +826,7 @@ class HpcDataManagementBusServiceImplTest {
         HpcException exception = assertThrows(HpcException.class,
                 () -> invokeDownloadExternal("/external/file.txt", request));
 
-        assertTrue(exception.getMessage().contains("Failed the Registration/Download step for external download"));
+        assertTrue(exception.getMessage().contains("Failed the Registration/Download step for external download: download failed"));
         verify(dataTransferService).deleteTemporaryArchiveLink("/tmp/archive/external/file.txt", "dm-config-2", "s3-config-2");
     }
 
@@ -1165,6 +1165,14 @@ class HpcDataManagementBusServiceImplTest {
         var permission = mock(HpcSubjectPermission.class);
         when(permission.getPermission()).thenReturn(HpcPermission.READ);
         when(dataManagementService.getCollectionPermission("/base")).thenReturn(permission);
+    }
+
+    private void stubSystemAccountCallback() throws HpcException {
+        doAnswer(invocation -> {
+            HpcSystemAccountFunctionNoReturn callback = invocation.getArgument(1);
+            callback.execute();
+            return null;
+        }).when(securityService).executeAsSystemAccount(any(), any(HpcSystemAccountFunctionNoReturn.class));
     }
 
     private HpcDataObjectDownloadResponseDTO invokeDownloadExternal(String path, HpcDownloadRequestDTO request) throws Exception {

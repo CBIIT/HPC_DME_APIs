@@ -5205,6 +5205,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		try {
 			synchronized (externalArchivePathLock) {
 				// Registration Step
+				final HpcSystemGeneratedMetadata[] metadataHolder = new HpcSystemGeneratedMetadata[1];
 				try {
 					securityService.executeAsSystemAccount(Optional.empty(), () -> {
 						final boolean temporaryArchiveLinkDoesNotExist = dataManagementService.getDataObject(downloadArchiveLinkPath) == null;
@@ -5212,17 +5213,18 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 							String s3Path = archiveObjectId + relativeFilePath;
 							registerArchiveLinkForExternalDownload(downloadArchiveLinkPath, s3ArchiveConfiguration, s3Path, bucket, userId);
 						}
+						metadataHolder[0] = validateDataObjectDownloadRequest(downloadArchiveLinkPath,
+								downloadRequest.getGoogleDriveDownloadDestination() != null
+										|| downloadRequest.getGoogleCloudStorageDownloadDestination() != null
+										|| downloadRequest.getAsperaDownloadDestination() != null
+										|| downloadRequest.getBoxDownloadDestination() != null,
+								false);
 					});
 				} catch (HpcException e) {
 					logger.error("Failed the Registration step to download data object from external source: " + e.getMessage(), e);
 					throw new HpcException("Failed the Registration step for external download: " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
 				}
-				HpcSystemGeneratedMetadata metadata = validateDataObjectDownloadRequest(downloadArchiveLinkPath,
-						downloadRequest.getGoogleDriveDownloadDestination() != null
-								|| downloadRequest.getGoogleCloudStorageDownloadDestination() != null
-								|| downloadRequest.getAsperaDownloadDestination() != null
-								|| downloadRequest.getBoxDownloadDestination() != null,
-						false);
+				HpcSystemGeneratedMetadata metadata = metadataHolder[0];
 				// Download the data object.
 				HpcDataObjectDownloadResponse downloadResponse = dataTransferService.downloadDataObject(path,
 						metadata.getArchiveLocation(), downloadRequest.getGlobusDownloadDestination(),
