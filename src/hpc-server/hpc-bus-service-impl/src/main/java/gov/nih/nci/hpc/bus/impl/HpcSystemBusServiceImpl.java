@@ -2867,14 +2867,6 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
 					HpcCollectionDownloadTaskItem downloadItem = downloadExternalCollectionDataObject(
 							downloadTask.getPath(), item, downloadTask);
-					/*HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
-							downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
-							downloadTask.getGoogleDriveDownloadDestination(),
-							downloadTask.getGoogleCloudStorageDownloadDestination(),
-							downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
-							downloadTask.getAppendPathToDownloadDestination(),
-							downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
-							downloadTask.getId(), downloadTask.getExternalArchiveFlag()); */
 					downloadItems.add(downloadItem);
 				}
 			}
@@ -2889,14 +2881,8 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			for (String collectionPath : collectionPathToItemsMap.keySet()) {
 				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
 				for (HpcDataObjectRegistrationItemDTO item : collectionPathToItemsMap.get(collectionPath)) {
-					HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
-							downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
-							downloadTask.getGoogleDriveDownloadDestination(),
-							downloadTask.getGoogleCloudStorageDownloadDestination(),
-							downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
-							downloadTask.getAppendPathToDownloadDestination(),
-							downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
-							downloadTask.getId(), downloadTask.getExternalArchiveFlag());
+					HpcCollectionDownloadTaskItem downloadItem = downloadExternalCollectionDataObject(
+							collectionPath, item, downloadTask);
 					items.add(downloadItem);
 				}
 				// Update the collection path on the items.
