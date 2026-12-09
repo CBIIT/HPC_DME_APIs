@@ -216,7 +216,7 @@ class HpcSystemBusServiceImplTest {
         assertEquals(6, item.getTask().getPercentComplete());
     }
 
-/*    @Test
+    @Test
     void testProcessExternalDownloadTaskCreatesDownloadItemsForReturnedFiles() throws Exception {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("external-task-id", "/external/collection");
         downloadTask.setType(HpcDownloadTaskType.COLLECTION);
@@ -255,7 +255,7 @@ class HpcSystemBusServiceImplTest {
                         .map(request -> request.getS3DownloadDestination().getDestinationLocation().getFileId())
                         .toList());
     }
-*/
+
     @Test
     void testProcessCollectionDownloadTaskCompletesFailedWhenExternalListingFails() throws HpcException {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("external-task-id", "/external/collection");
@@ -277,7 +277,6 @@ class HpcSystemBusServiceImplTest {
             anyBoolean(), any(), anyBoolean());
     }
 
-    /* 
     @Test
     void testProcessExternalCollectionListListsAllCollectionsBeforeSubmittingDownloads() throws Exception {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("external-list-task-id", "/external");
@@ -300,7 +299,7 @@ class HpcSystemBusServiceImplTest {
         verify(dataManagementBusService).getCollectionFilesFromExternalSource("/external/second", "user-id");
         verify(dataManagementBusService, never()).downloadDataObject(any(), any(), any(), any(), any(),
                 anyBoolean(), any(), anyBoolean());
-    }*/
+    }
 
         @Test
         void testProcessInternalDownloadTaskDownloadsFilesInCollection() throws Exception {
