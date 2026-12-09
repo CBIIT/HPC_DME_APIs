@@ -2859,19 +2859,9 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				downloadTask.getId(), downloadTask.getType());
 
 		List<HpcCollectionDownloadTaskItem> downloadItems = new ArrayList<>();
-		// Initiate a download task for each data object in the collection.
-		// The download task for a single data object in an external archive will first
-		// register
-		// an archive link before initiating the download.
 		if (HpcDownloadTaskType.COLLECTION.equals(downloadTask.getType())) {
-			HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = null;
-			try {
-				registrationResponseDTO = dataManagementBusService
-						.getCollectionFilesFromExternalSource(downloadTask.getPath(), downloadTask.getUserId());
-			} catch (Exception e) {
-				logger.error("Failed to retrieve files from external collection with path: "
-						+ downloadTask.getPath() + ". error: " + e.getMessage(), e);
-			}
+			HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = dataManagementBusService
+					.getCollectionFilesFromExternalSource(downloadTask.getPath(), downloadTask.getUserId());
 			if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
 					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
 				for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
@@ -2888,14 +2878,8 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			}
 		} else if (HpcDownloadTaskType.COLLECTION_LIST.equals(downloadTask.getType())) {
 			for (String collectionPath : downloadTask.getCollectionPaths()) {
-				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = null;
-				try {
-					registrationResponseDTO = dataManagementBusService
-							.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
-				} catch (Exception e) {
-					logger.error("Failed to retrieve files from external collection with path: "
-							+ collectionPath + ". error: " + e.getMessage(), e);
-				}
+				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = dataManagementBusService
+					.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
 				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
 				if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
 					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {

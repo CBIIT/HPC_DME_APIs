@@ -253,7 +253,7 @@ class HpcSystemBusServiceImplTest {
         service.processCollectionDownloadTasks();
 
         verify(dataTransferService).completeCollectionDownloadTask(eq(downloadTask), eq(HpcDownloadResult.FAILED),
-            eq("No data objects found under collection"), any());
+            eq("External source unavailable"), any());
         verify(dataTransferService, never()).updateCollectionDownloadTask(any());
         verify(dataManagementBusService, never()).downloadDataObject(any(), any(), any(), any(), any(),
             anyBoolean(), any(), anyBoolean());

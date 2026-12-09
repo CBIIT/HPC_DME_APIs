@@ -996,6 +996,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		Long externalCollectionSize = 0L;
 		try {
 			getArchivePathFromExternalPath(path);
+			// Compute size of the external collection. If there are no objects in the collection, an exception will be thrown
 			externalCollectionSize += getExternalCollectionListSize(List.of(path));
 		} catch (HpcException e) {
 			throw e;
@@ -1075,6 +1076,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			try {
 				s3ArchiveConfiguration = validateExternalCollectionPaths(downloadRequest.getCollectionPaths());
 				getArchivePathFromExternalPath(downloadRequest.getCollectionPaths().get(0));
+				// Compute size of all the external collections. If there are no objects in a collection, an exception will be thrown
 				totalListSize += getExternalCollectionListSize(downloadRequest.getCollectionPaths());
 			} catch (Exception e) {
 				throw e;
