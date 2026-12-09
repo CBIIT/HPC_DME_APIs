@@ -2884,7 +2884,6 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				registrationResponses.add(dataManagementBusService
 						.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId()));
 			}
-
 			for (int collectionIndex = 0; collectionIndex < collectionPaths.size(); collectionIndex++) {
 				String collectionPath = collectionPaths.get(collectionIndex);
 				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO =
@@ -2893,8 +2892,16 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
 					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
 					for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
-						HpcCollectionDownloadTaskItem downloadItem = downloadExternalCollectionDataObject(
-								collectionPath, item, downloadTask);
+						//HpcCollectionDownloadTaskItem downloadItem = downloadExternalCollectionDataObject(
+						//		collectionPath, item, downloadTask);
+						HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
+								downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
+								downloadTask.getGoogleDriveDownloadDestination(),
+								downloadTask.getGoogleCloudStorageDownloadDestination(),
+								downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
+								downloadTask.getAppendPathToDownloadDestination(),
+								downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
+								downloadTask.getId(), downloadTask.getExternalArchiveFlag());
 						items.add(downloadItem);
 					}
 					// Update the collection path on the items.
