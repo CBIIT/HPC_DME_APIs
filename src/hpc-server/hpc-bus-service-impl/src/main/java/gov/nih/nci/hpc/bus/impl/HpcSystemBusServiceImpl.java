@@ -2877,23 +2877,13 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				}
 			}
 		} else if (HpcDownloadTaskType.COLLECTION_LIST.equals(downloadTask.getType())) {
-			List<String> collectionPaths = new ArrayList<>(downloadTask.getCollectionPaths());
-			List<HpcBulkDataObjectRegistrationResponseDTO> registrationResponses =
-					new ArrayList<>(collectionPaths.size());
-			for (String collectionPath : collectionPaths) {
-				registrationResponses.add(dataManagementBusService
-						.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId()));
-			}
-			for (int collectionIndex = 0; collectionIndex < collectionPaths.size(); collectionIndex++) {
-				String collectionPath = collectionPaths.get(collectionIndex);
-				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO =
-						registrationResponses.get(collectionIndex);
+			for (String collectionPath : downloadTask.getCollectionPaths()) {
+				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = dataManagementBusService
+					.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
 				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
 				if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
 					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
 					for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
-						//HpcCollectionDownloadTaskItem downloadItem = downloadExternalCollectionDataObject(
-						//		collectionPath, item, downloadTask);
 						HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
 								downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
 								downloadTask.getGoogleDriveDownloadDestination(),
