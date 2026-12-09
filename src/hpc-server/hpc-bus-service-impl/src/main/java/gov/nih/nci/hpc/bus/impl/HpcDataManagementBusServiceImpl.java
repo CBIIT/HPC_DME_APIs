@@ -795,7 +795,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		} catch (HpcException e) {
 			throw e;
 		}
-
+		getArchivePathFromExternalPath(path);
 		HpcPathAttributes pathAttributes = getExternalPathAttributes(path, s3ArchiveConfiguration, false);
 		if ((!pathAttributes.getExists() || !pathAttributes.getIsFile())) {
 			throw new HpcException("External download path does not exist or is not a file: " + path,

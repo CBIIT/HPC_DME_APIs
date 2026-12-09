@@ -611,7 +611,9 @@ class HpcDataManagementBusServiceImplTest {
         HpcDownloadRequestDTO request = new HpcDownloadRequestDTO();
         HpcDataTransferConfiguration configuration = new HpcDataTransferConfiguration();
         configuration.setUseS3Listing(false);
+        configuration.setDataManagementConfigurationId("dm-config");
         when(dataManagementService.getS3ArchiveConfigurationForExternalPath(path)).thenReturn(configuration);
+        stubExternalPathArchiveAccess();
         HpcPathAttributes attributes = new HpcPathAttributes();
         attributes.setExists(exists);
         attributes.setIsDirectory(exists);
@@ -636,6 +638,7 @@ class HpcDataManagementBusServiceImplTest {
                 "s3-config", "dm-config", "/external", "bucket-a", "archive-object");
         configuration.setUseS3Listing(true);
         when(dataManagementService.getS3ArchiveConfigurationForExternalPath(path)).thenReturn(configuration);
+        stubExternalPathArchiveAccess();
         HpcPathAttributes attributes = new HpcPathAttributes();
         attributes.setExists(true);
         attributes.setIsFile(true);
