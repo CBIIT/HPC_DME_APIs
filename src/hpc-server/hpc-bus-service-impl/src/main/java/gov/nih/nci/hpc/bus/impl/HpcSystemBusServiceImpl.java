@@ -2865,14 +2865,16 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
 					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
 				for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
-					HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
+					HpcCollectionDownloadTaskItem downloadItem = downloadExternalCollectionDataObject(
+							downloadTask.getPath(), item, downloadTask);
+					/*HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
 							downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
 							downloadTask.getGoogleDriveDownloadDestination(),
 							downloadTask.getGoogleCloudStorageDownloadDestination(),
 							downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
 							downloadTask.getAppendPathToDownloadDestination(),
 							downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
-							downloadTask.getId(), downloadTask.getExternalArchiveFlag());
+							downloadTask.getId(), downloadTask.getExternalArchiveFlag()); */
 					downloadItems.add(downloadItem);
 				}
 			}
@@ -2901,28 +2903,6 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				items.forEach(item -> item.setCollectionPath(collectionPath));
 				downloadItems.addAll(items);
 			}
-			/*for (String collectionPath : downloadTask.getCollectionPaths()) {
-				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = dataManagementBusService
-					.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
-				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
-				if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
-					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
-					for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
-						HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
-								downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
-								downloadTask.getGoogleDriveDownloadDestination(),
-								downloadTask.getGoogleCloudStorageDownloadDestination(),
-								downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
-								downloadTask.getAppendPathToDownloadDestination(),
-								downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
-								downloadTask.getId(), downloadTask.getExternalArchiveFlag());
-						items.add(downloadItem);
-					}
-					// Update the collection path on the items.
-					items.forEach(item -> item.setCollectionPath(collectionPath));
-					downloadItems.addAll(items);
-				}
-			}*/
 		} else if (HpcDownloadTaskType.DATA_OBJECT_LIST.equals(downloadTask.getType())) {
 			for (String item : downloadTask.getDataObjectPaths()) {
 				HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item,
@@ -2952,8 +2932,15 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 		boolean appendCollectionNameToDownloadDestination =
 				downloadTask.getAppendCollectionNameToDownloadDestination();
 
-		if (!appendPathToDownloadDestination && !appendCollectionNameToDownloadDestination) {
+		if (!appendPathToDownloadDestination) {
 			String relativeDirectoryPath = getRelativeExternalCollectionDirectory(collectionPath, item.getPath());
+			if (appendCollectionNameToDownloadDestination) {
+ 				String collectionName = StringUtils.substringAfterLast(StringUtils.stripEnd(collectionPath, "/"), "/");
+ 				if (!collectionName.isEmpty()) {
+ 					relativeDirectoryPath = "/" + collectionName + relativeDirectoryPath;
+ 				}
+ 				appendCollectionNameToDownloadDestination = false;
+ 			}			
 			if (!relativeDirectoryPath.isEmpty()) {
 				globusDownloadDestination = calculateGlobusDownloadDestination(globusDownloadDestination,
 						relativeDirectoryPath, true, false, false, null);
