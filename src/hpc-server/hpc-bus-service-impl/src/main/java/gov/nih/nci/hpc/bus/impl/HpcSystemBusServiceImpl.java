@@ -2865,33 +2865,30 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
 					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
 				for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
-					HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
-							downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
-							downloadTask.getGoogleDriveDownloadDestination(),
-							downloadTask.getGoogleCloudStorageDownloadDestination(),
-							downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
-							downloadTask.getAppendPathToDownloadDestination(),
-							downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
-							downloadTask.getId(), downloadTask.getExternalArchiveFlag());
+					HpcCollectionDownloadTaskItem downloadItem = downloadExternalCollectionDataObject(
+							downloadTask.getPath(), item, downloadTask);
 					downloadItems.add(downloadItem);
 				}
 			}
 		} else if (HpcDownloadTaskType.COLLECTION_LIST.equals(downloadTask.getType())) {
-			for (String collectionPath : downloadTask.getCollectionPaths()) {
-				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = dataManagementBusService
-					.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
+			List<String> collectionPaths = new ArrayList<>(downloadTask.getCollectionPaths());
+			List<HpcBulkDataObjectRegistrationResponseDTO> registrationResponses =
+					new ArrayList<>(collectionPaths.size());
+			for (String collectionPath : collectionPaths) {
+				registrationResponses.add(dataManagementBusService
+						.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId()));
+			}
+
+			for (int collectionIndex = 0; collectionIndex < collectionPaths.size(); collectionIndex++) {
+				String collectionPath = collectionPaths.get(collectionIndex);
+				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO =
+						registrationResponses.get(collectionIndex);
 				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
 				if (registrationResponseDTO != null && registrationResponseDTO.getDataObjectRegistrationItems() != null
 					&& !registrationResponseDTO.getDataObjectRegistrationItems().isEmpty()) {
 					for (HpcDataObjectRegistrationItemDTO item : registrationResponseDTO.getDataObjectRegistrationItems()) {
-						HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
-								downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
-								downloadTask.getGoogleDriveDownloadDestination(),
-								downloadTask.getGoogleCloudStorageDownloadDestination(),
-								downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
-								downloadTask.getAppendPathToDownloadDestination(),
-								downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
-								downloadTask.getId(), downloadTask.getExternalArchiveFlag());
+						HpcCollectionDownloadTaskItem downloadItem = downloadExternalCollectionDataObject(
+								collectionPath, item, downloadTask);
 						items.add(downloadItem);
 					}
 					// Update the collection path on the items.
@@ -2913,6 +2910,57 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			}
 		}
 		return downloadItems;
+	}
+
+	private HpcCollectionDownloadTaskItem downloadExternalCollectionDataObject(String collectionPath,
+			HpcDataObjectRegistrationItemDTO item, HpcCollectionDownloadTask downloadTask) throws HpcException {
+		HpcGlobusDownloadDestination globusDownloadDestination = downloadTask.getGlobusDownloadDestination();
+		HpcS3DownloadDestination s3DownloadDestination = downloadTask.getS3DownloadDestination();
+		HpcGoogleDownloadDestination googleDriveDownloadDestination = downloadTask.getGoogleDriveDownloadDestination();
+		HpcGoogleDownloadDestination googleCloudStorageDownloadDestination =
+				downloadTask.getGoogleCloudStorageDownloadDestination();
+		HpcAsperaDownloadDestination asperaDownloadDestination = downloadTask.getAsperaDownloadDestination();
+		HpcBoxDownloadDestination boxDownloadDestination = downloadTask.getBoxDownloadDestination();
+		boolean appendPathToDownloadDestination = downloadTask.getAppendPathToDownloadDestination();
+		boolean appendCollectionNameToDownloadDestination =
+				downloadTask.getAppendCollectionNameToDownloadDestination();
+
+		if (!appendPathToDownloadDestination && !appendCollectionNameToDownloadDestination) {
+			String relativeDirectoryPath = getRelativeExternalCollectionDirectory(collectionPath, item.getPath());
+			if (!relativeDirectoryPath.isEmpty()) {
+				globusDownloadDestination = calculateGlobusDownloadDestination(globusDownloadDestination,
+						relativeDirectoryPath, true, false, false, null);
+				s3DownloadDestination = calculateS3DownloadDestination(s3DownloadDestination,
+						relativeDirectoryPath, true, false, false, null);
+				googleDriveDownloadDestination = calculateGoogleDriveDownloadDestination(
+						googleDriveDownloadDestination, relativeDirectoryPath, true, false, false, null);
+				googleCloudStorageDownloadDestination = calculateGoogleCloudStorageDownloadDestination(
+						googleCloudStorageDownloadDestination, relativeDirectoryPath, true, false, false, null);
+				asperaDownloadDestination = calculateAsperaDownloadDestination(asperaDownloadDestination,
+						relativeDirectoryPath, true, false, false, null);
+				boxDownloadDestination = calculateBoxDownloadDestination(boxDownloadDestination,
+						relativeDirectoryPath, true, false, false, null);
+			}
+		}
+
+		return downloadDataObject(item.getPath(), globusDownloadDestination, s3DownloadDestination,
+				googleDriveDownloadDestination, googleCloudStorageDownloadDestination, asperaDownloadDestination,
+				boxDownloadDestination, appendPathToDownloadDestination,
+				appendCollectionNameToDownloadDestination, downloadTask.getUserId(), null, downloadTask.getId(),
+				downloadTask.getExternalArchiveFlag());
+	}
+
+	private String getRelativeExternalCollectionDirectory(String collectionPath, String filePath)
+			throws HpcException {
+		String collectionPrefix = StringUtils.stripEnd(collectionPath, "/") + "/";
+		if (!filePath.startsWith(collectionPrefix)) {
+			throw new HpcException("External data object path is not under collection path: " + filePath,
+					HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		String relativeFilePath = filePath.substring(collectionPrefix.length());
+		int lastSeparator = relativeFilePath.lastIndexOf('/');
+		return lastSeparator < 0 ? "" : "/" + relativeFilePath.substring(0, lastSeparator);
 	}
 
 	/**
