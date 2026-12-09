@@ -2877,7 +2877,31 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				}
 			}
 		} else if (HpcDownloadTaskType.COLLECTION_LIST.equals(downloadTask.getType())) {
+			Map<String, List<HpcDataObjectRegistrationItemDTO>> collectionPathToItemsMap = new HashMap<>();
 			for (String collectionPath : downloadTask.getCollectionPaths()) {
+				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = null;
+					registrationResponseDTO = dataManagementBusService
+							.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
+					collectionPathToItemsMap.put(collectionPath, registrationResponseDTO.getDataObjectRegistrationItems());
+			}
+			for (String collectionPath : collectionPathToItemsMap.keySet()) {
+				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
+				for (HpcDataObjectRegistrationItemDTO item : collectionPathToItemsMap.get(collectionPath)) {
+					HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item.getPath(),
+							downloadTask.getGlobusDownloadDestination(), downloadTask.getS3DownloadDestination(),
+							downloadTask.getGoogleDriveDownloadDestination(),
+							downloadTask.getGoogleCloudStorageDownloadDestination(),
+							downloadTask.getAsperaDownloadDestination(), downloadTask.getBoxDownloadDestination(),
+							downloadTask.getAppendPathToDownloadDestination(),
+							downloadTask.getAppendCollectionNameToDownloadDestination(), downloadTask.getUserId(), null,
+							downloadTask.getId(), downloadTask.getExternalArchiveFlag());
+					items.add(downloadItem);
+				}
+				// Update the collection path on the items.
+				items.forEach(item -> item.setCollectionPath(collectionPath));
+				downloadItems.addAll(items);
+			}
+			/*for (String collectionPath : downloadTask.getCollectionPaths()) {
 				HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = dataManagementBusService
 					.getCollectionFilesFromExternalSource(collectionPath, downloadTask.getUserId());
 				List<HpcCollectionDownloadTaskItem> items = new ArrayList<>();
@@ -2898,7 +2922,7 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 					items.forEach(item -> item.setCollectionPath(collectionPath));
 					downloadItems.addAll(items);
 				}
-			}
+			}*/
 		} else if (HpcDownloadTaskType.DATA_OBJECT_LIST.equals(downloadTask.getType())) {
 			for (String item : downloadTask.getDataObjectPaths()) {
 				HpcCollectionDownloadTaskItem downloadItem = downloadDataObject(item,
