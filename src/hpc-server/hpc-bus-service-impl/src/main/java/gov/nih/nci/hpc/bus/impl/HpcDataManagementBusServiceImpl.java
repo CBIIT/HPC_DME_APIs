@@ -1075,6 +1075,9 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		if (!downloadRequest.getCollectionPaths().isEmpty()) {
 			try {
 				downloadRequest.getCollectionPaths().replaceAll(gov.nih.nci.hpc.util.HpcUtil::toNormalizedPath);
+				List<String> distinctCollectionPaths = downloadRequest.getCollectionPaths().stream().distinct().toList();
+				downloadRequest.getCollectionPaths().clear();
+				downloadRequest.getCollectionPaths().addAll(distinctCollectionPaths);
 				s3ArchiveConfiguration = validateExternalCollectionPaths(downloadRequest.getCollectionPaths());
 				getArchivePathFromExternalPath(downloadRequest.getCollectionPaths().get(0));
 				// Compute size of all the external collections. If there are no objects in a collection, an exception will be thrown
@@ -1095,6 +1098,9 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			// Validate the S3 archive configuration for each collection path
 			try {
 				downloadRequest.getDataObjectPaths().replaceAll(gov.nih.nci.hpc.util.HpcUtil::toNormalizedPath);
+				List<String> distinctDataObjectPaths = downloadRequest.getDataObjectPaths().stream().distinct().toList();
+				downloadRequest.getDataObjectPaths().clear();
+				downloadRequest.getDataObjectPaths().addAll(distinctDataObjectPaths);
 				s3ArchiveConfiguration = validateExternalDataObjectPaths(downloadRequest.getDataObjectPaths());
 				getArchivePathFromExternalPath(downloadRequest.getDataObjectPaths().get(0));
 			} catch (Exception e) {
