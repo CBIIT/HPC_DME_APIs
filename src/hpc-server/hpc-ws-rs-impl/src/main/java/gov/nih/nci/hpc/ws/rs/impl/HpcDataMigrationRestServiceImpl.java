@@ -103,25 +103,6 @@ public class HpcDataMigrationRestServiceImpl extends HpcRestServiceImpl implemen
 		}
 	}
 
-	private Calendar parseDate(String value) throws HpcException {
-		if (value == null || value.isBlank()) {
-			return null;
-		}
-		try {
-			Instant instant;
-			try {
-				instant = OffsetDateTime.parse(value).toInstant();
-			} catch (DateTimeParseException e) {
-				instant = LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC);
-			}
-			Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC));
-			calendar.setTimeInMillis(instant.toEpochMilli());
-			return calendar;
-		} catch (DateTimeParseException e) {
-			throw new HpcException("Invalid migration task date: " + value, HpcErrorType.INVALID_REQUEST_INPUT, e);
-		}
-	}
-
 	@Override
 	public Response migrateDataObject(String path, HpcMigrationRequestDTO migrationRequest) {
 		HpcMigrationResponseDTO migrationResponse = null;
@@ -227,5 +208,33 @@ public class HpcDataMigrationRestServiceImpl extends HpcRestServiceImpl implemen
 		}
 
 		return okResponse(migrationResponse, false);
+	}
+
+	/**
+	 * Parse a date string into a Calendar object. The method first attempts to parse the string as an OffsetDateTime. 
+	 * If that fails, it tries to parse it as a LocalDate and sets the time to the start of the day in UTC. 
+	 * If both parsing attempts fail, it throws an HpcException indicating that the input is invalid.
+	 * 
+	 * @param value
+	 * @return A Calendar object representing the parsed date, or null if the input is null or blank.
+	 * @throws HpcException
+	 */
+	private Calendar parseDate(String value) throws HpcException {
+	  if (value == null || value.isBlank()) {
+	    return null;
+	  }
+	  try {
+	    Instant instant;
+	    try {
+	      instant = OffsetDateTime.parse(value).toInstant();
+	    } catch (DateTimeParseException e) {
+	      instant = LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC);
+	    }
+	    Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC));
+	    calendar.setTimeInMillis(instant.toEpochMilli());
+	    return calendar;
+	  } catch (DateTimeParseException e) {
+	    throw new HpcException("Invalid migration task date: " + value, HpcErrorType.INVALID_REQUEST_INPUT, e);
+	  }
 	}
 }

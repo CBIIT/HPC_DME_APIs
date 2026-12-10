@@ -30,6 +30,29 @@ thead input {
 .migration-error {
 	color: #a94442;
 }
+
+#migrationFilterToggle {
+	cursor: pointer;
+	color: inherit;
+	text-decoration: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 34px;
+	line-height: 1;
+}
+
+#migrationFilterToggle .fa-chevron-down {
+	display: inline-block;
+	width: 1em;
+	line-height: 1;
+	text-align: center;
+	transition: transform 0.2s;
+}
+
+#migrationFilterToggle.collapsed .fa-chevron-down {
+	transform: rotate(-90deg);
+}
 </style>
 </head>
 <body>
@@ -70,6 +93,70 @@ thead input {
 										<input type="checkbox" id="allcheckbox" th:checked="${scope == 'all'}" onclick="displayAll()" />
 										<span class="slider round"></span>
 									</label>
+								</div>
+							</div>
+
+							<div class="panel panel-default" style="margin: 10px; clear: both;">
+								<div class="panel-heading">
+									<a id="migrationFilterToggle" class="collapsed" data-toggle="collapse" href="#migrationFilters"
+										aria-expanded="false" aria-controls="migrationFilters">
+										<i class="fa fa-chevron-down"></i> <strong>Search Filters</strong>
+										<span class="badge" th:if="${!filters.isEmpty()}" th:text="${filters.size()} + ' applied'"></span>
+									</a>
+								</div>
+								<div id="migrationFilters" class="panel-collapse collapse">
+									<div class="panel-body">
+										<form id="migrationFilterForm" method="get" th:action="@{/migrationtasks}">
+											<input type="hidden" name="scope" th:value="${scope}" />
+											<input type="hidden" name="pageSize" th:value="${pageSize}" />
+											<input type="hidden" name="page" value="1" />
+											<div class="row">
+												<div class="form-group col-md-3" th:if="${admin and scope == 'all'}">
+													<label for="filterUserId">User ID</label>
+													<input type="text" id="filterUserId" name="userId" class="form-control" maxlength="100"
+														th:value="${filters['userId']}" />
+												</div>
+												<div class="form-group col-md-3">
+													<label for="filterType">Type</label>
+													<select id="filterType" name="type" class="form-control">
+														<option value="">All</option>
+														<option th:each="option : ${typeOptions}" th:value="${option.key}" th:text="${option.value}"
+															th:selected="${option.key == filters['type']}"></option>
+													</select>
+												</div>
+												<div class="form-group col-md-3">
+													<label for="filterStatus">Status / Result</label>
+													<select id="filterStatus" name="statusOrResult" class="form-control">
+														<option value="">All</option>
+														<option th:each="option : ${statusOptions}" th:value="${option}" th:text="${option}"
+															th:selected="${option == filters['statusOrResult']}"></option>
+													</select>
+												</div>
+												<div class="form-group col-md-3" th:if="${admin}">
+													<label for="filterConfigurationId">Archive Configuration ID</label>
+													<input type="text" id="filterConfigurationId" name="configurationId" class="form-control"
+														maxlength="100" th:value="${filters['configurationId']}" />
+												</div>
+											</div>
+											<div class="row">
+												<div class="form-group col-md-3">
+													<label for="filterCreatedFrom">Created From</label>
+													<input type="date" id="filterCreatedFrom" name="createdFrom" class="form-control"
+														th:value="${filters['createdFrom']}" />
+												</div>
+												<div class="form-group col-md-3">
+													<label for="filterCreatedTo">Created To</label>
+													<input type="date" id="filterCreatedTo" name="createdTo" class="form-control"
+														th:value="${filters['createdTo']}" />
+												</div>
+												<div class="form-group col-md-6" style="padding-top: 25px;">
+													<button type="submit" class="btn btn-md btn-primary">Search</button>&nbsp;
+													<a class="btn btn-md btn-default"
+														th:href="@{/migrationtasks(scope=${scope},page=1,pageSize=${pageSize})}">Clear</a>
+												</div>
+											</div>
+										</form>
+									</div>
 								</div>
 							</div>
 
@@ -152,13 +239,13 @@ thead input {
 	<div th:remove="all">
 		<th:block th:fragment="pager">
 			<a class="btn btn-md btn-primary" th:classappend="${page <= 1} ? 'disabled'"
-				th:href="@{/migrationtasks(page=1,pageSize=${pageSize},scope=${scope})}">First</a>&nbsp;
+				th:href="@{/migrationtasks(page=1,pageSize=${pageSize},scope=${scope})} + ${filterQuery}">First</a>&nbsp;
 			<a class="btn btn-md btn-primary" th:classappend="${page <= 1} ? 'disabled'"
-				th:href="@{/migrationtasks(page=${page - 1},pageSize=${pageSize},scope=${scope})}">Previous</a>&nbsp;
+				th:href="@{/migrationtasks(page=${page - 1},pageSize=${pageSize},scope=${scope})} + ${filterQuery}">Previous</a>&nbsp;
 			<a class="btn btn-md btn-primary" th:classappend="${page >= totalPages} ? 'disabled'"
-				th:href="@{/migrationtasks(page=${page + 1},pageSize=${pageSize},scope=${scope})}">Next</a>&nbsp;
+				th:href="@{/migrationtasks(page=${page + 1},pageSize=${pageSize},scope=${scope})} + ${filterQuery}">Next</a>&nbsp;
 			<a class="btn btn-md btn-primary" th:classappend="${page >= totalPages} ? 'disabled'"
-				th:href="@{/migrationtasks(page=${totalPages},pageSize=${pageSize},scope=${scope})}">Last</a>&nbsp;
+				th:href="@{/migrationtasks(page=${totalPages},pageSize=${pageSize},scope=${scope})} + ${filterQuery}">Last</a>&nbsp;
 		</th:block>
 	</div>
 
@@ -177,15 +264,16 @@ thead input {
 /*<![CDATA[*/
 	var migrationScope = /*[[${scope}]]*/ 'mine';
 	var migrationPageSize = /*[[${pageSize}]]*/ 200;
+	var migrationFilterQuery = /*[[${filterQuery}]]*/ '';
 
 	function displayAll() {
 		var checkBox = document.getElementById("allcheckbox");
 		var scope = checkBox && checkBox.checked ? "all" : "mine";
-		window.location.href = "/migrationtasks?scope=" + scope + "&page=1&pageSize=" + migrationPageSize;
+		window.location.href = "/migrationtasks?scope=" + scope + "&page=1&pageSize=" + migrationPageSize + migrationFilterQuery;
 	}
 
 	function changePageSize(pageSize) {
-		window.location.href = "/migrationtasks?scope=" + migrationScope + "&page=1&pageSize=" + pageSize;
+		window.location.href = "/migrationtasks?scope=" + migrationScope + "&page=1&pageSize=" + pageSize + migrationFilterQuery;
 	}
 
 	$(document).ready(function() {

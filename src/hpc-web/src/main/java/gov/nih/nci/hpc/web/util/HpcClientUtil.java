@@ -43,6 +43,7 @@ import gov.nih.nci.hpc.dto.datamanagement.HpcDownloadRetryRequestDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDownloadRequestDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcListObjectsResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDownloadSummaryDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationResponseDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskDetailDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskSummaryDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcEntityPermissionsDTO;
@@ -1878,6 +1879,34 @@ public class HpcClientUtil {
       return Optional.of(detail);
     } catch (IllegalStateException | IOException e) {
       throw new HpcWebException("Failed to read migration task detail", e);
+    }
+  }
+
+  public static HpcMigrationResponseDTO retryMigrationTask(String token, String serviceURL, String hpcCertPath,
+      String hpcCertPassword) {
+    WebClient client = HpcClientUtil.getWebClient(serviceURL, hpcCertPath, hpcCertPassword);
+    client.header("Authorization", "Bearer " + token);
+    client.accept("application/json");
+    try (Response response = client.invoke("POST", null)) {
+      if (response.getStatus() == 200 || response.getStatus() == 201) {
+        HpcMigrationResponseDTO migrationResponse = readMigrationTaskResponse(response, HpcMigrationResponseDTO.class);
+        if (migrationResponse == null || migrationResponse.getTaskId() == null) {
+          throw new HpcWebException("Migration retry response is missing the task ID");
+        }
+        return migrationResponse;
+      }
+      String message = "HTTP " + response.getStatus();
+      try {
+        HpcExceptionDTO exception = readMigrationTaskResponse(response, HpcExceptionDTO.class);
+        if (exception != null && exception.getMessage() != null) {
+          message = exception.getMessage();
+        }
+      } catch (IOException | RuntimeException e) {
+        logger.debug("Unable to parse migration retry error response", e);
+      }
+      throw new HpcWebException(message);
+    } catch (IllegalStateException | IOException e) {
+      throw new HpcWebException("Failed to read migration retry response", e);
     }
   }
 

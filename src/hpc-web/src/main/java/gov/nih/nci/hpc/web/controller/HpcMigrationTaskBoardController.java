@@ -1,6 +1,10 @@
 package gov.nih.nci.hpc.web.controller;
 
+import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationResult;
+import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationStatus;
+import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationType;
 import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskSummaryDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskSummaryRowDTO;
 import gov.nih.nci.hpc.dto.security.HpcUserDTO;
 import gov.nih.nci.hpc.web.HpcWebException;
 import gov.nih.nci.hpc.web.util.HpcClientUtil;
@@ -13,21 +17,38 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.util.UriComponentsBuilder;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import jakarta.servlet.http.HttpSession;
 
 @Controller
 public class HpcMigrationTaskBoardController extends AbstractHpcController {
     private static final Logger LOGGER = LoggerFactory.getLogger(HpcMigrationTaskBoardController.class);
+    private static final String BOARD_FILTER_QUERY = "migrationBoardFilterQuery";
 
     @Value("${gov.nih.nci.hpc.server.migration.tasks}")
     private String migrationTasksURL;
 
+    @Value("${gov.nih.nci.hpc.server}")
+    private String serverURL;
+
     @GetMapping("/migrationtasks")
     public String home(@RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "200") int pageSize, @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String userId, @RequestParam(required = false) String type,
+            @RequestParam(required = false) String statusOrResult,
+            @RequestParam(required = false) String configurationId,
+            @RequestParam(required = false) String createdFrom, @RequestParam(required = false) String createdTo,
             HttpSession session, Model model) {
         String authToken = (String) session.getAttribute("hpcUserToken");
         HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");
@@ -40,10 +61,34 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         }
         pageSize = normalizePageSize(pageSize);
         String effectiveScope = effectiveScope(admin, scope);
+        Map<String, String> filters = new LinkedHashMap<>();
+        if (admin && "all".equals(effectiveScope)) {
+            putFilter(filters, "userId", userId);
+        }
+        if (typeOptions().containsKey(type)) {
+            filters.put("type", type);
+        }
+        if (statusOptions().contains(statusOrResult)) {
+            filters.put("statusOrResult", statusOrResult);
+        }
+        if (admin) {
+            putFilter(filters, "configurationId", configurationId);
+        }
+        LocalDate fromDate = parseDate(createdFrom);
+        LocalDate toDate = parseDate(createdTo);
+        if (fromDate != null) {
+            filters.put("createdFrom", fromDate.toString());
+        }
+        if (toDate != null) {
+            filters.put("createdTo", toDate.toString());
+        }
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            model.addAttribute("errorMessage", "Created From must be on or before Created To.");
+        }
         HpcMigrationTaskSummaryDTO summary = null;
         try {
-            if (!migrationTasksURL.isBlank()) {
-                String serviceURL = buildServiceURL(page, pageSize, effectiveScope);
+            if (!migrationTasksURL.isBlank() && !model.containsAttribute("errorMessage")) {
+                String serviceURL = buildServiceURL(page, pageSize, effectiveScope, filters, fromDate, toDate);
                 summary = HpcClientUtil.getMigrationTaskSummary(authToken, serviceURL, sslCertPath,
                         sslCertPassword);
             }
@@ -63,6 +108,12 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         model.addAttribute("totalPages", totalPages);
         model.addAttribute("admin", admin);
         model.addAttribute("scope", effectiveScope);
+        model.addAttribute("filters", filters);
+        String filterQuery = filterQuery(filters);
+        model.addAttribute("filterQuery", filterQuery);
+        session.setAttribute(BOARD_FILTER_QUERY, filterQuery);
+        model.addAttribute("typeOptions", typeOptions());
+        model.addAttribute("statusOptions", statusOptions());
         return "migrationtaskboard";
     }
 
@@ -82,6 +133,8 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         model.addAttribute("scope", effectiveScope);
         model.addAttribute("boardPage", Math.max(1, boardPage));
         model.addAttribute("pageSize", pageSize);
+        Object boardFilterQuery = session.getAttribute(BOARD_FILTER_QUERY);
+        model.addAttribute("boardFilterQuery", boardFilterQuery instanceof String query ? query : "");
 
         if (taskId.isBlank() || taskId.length() > 50) {
             model.addAttribute("errorMessage", "Invalid migration task ID.");
@@ -102,6 +155,7 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
                 var detail = response.get();
                 model.addAttribute("detail", detail);
                 model.addAttribute("task", detail.getTask());
+                model.addAttribute("retryable", admin && isRetryable(detail.getTask()));
                 model.addAttribute("totalPages",
                         Math.max(1, (int) Math.ceil((double) detail.getTotalCount() / detail.getPageSize())));
                 Long bytes = detail.getTotalMigratedBytes();
@@ -115,6 +169,68 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         return "migrationtaskdetail";
     }
 
+    @PostMapping("/migrationtask/retry")
+    public String retry(@RequestParam String taskId, @RequestParam String type,
+            @RequestParam(defaultValue = "true") boolean failedItemsOnly,
+            @RequestParam(defaultValue = "1") int boardPage, @RequestParam(defaultValue = "200") int pageSize,
+            @RequestParam(required = false) String scope, HttpSession session,
+            RedirectAttributes redirectAttributes) {
+        String authToken = (String) session.getAttribute("hpcUserToken");
+        HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");
+        if (authToken == null || user == null) {
+            return "redirect:/";
+        }
+        boolean admin = HpcIdentityUtil.isUserSystemAdmin(session);
+        String effectiveScope = effectiveScope(admin, scope);
+        pageSize = normalizePageSize(pageSize);
+        boardPage = Math.max(1, boardPage);
+        redirectAttributes.addAttribute("scope", effectiveScope);
+        redirectAttributes.addAttribute("boardPage", boardPage);
+        redirectAttributes.addAttribute("pageSize", pageSize);
+        if (taskId.isBlank() || taskId.length() > 50) {
+            redirectAttributes.addFlashAttribute("retryError", "Invalid migration task ID.");
+            return "redirect:/migrationtasks";
+        }
+        redirectAttributes.addAttribute("taskId", taskId);
+        if (!admin) {
+            redirectAttributes.addFlashAttribute("retryError", "Only system administrators can retry migration tasks.");
+            return "redirect:/migrationtask";
+        }
+
+        String retryPath = switch (type) {
+            case "DATA_OBJECT" -> "/dataObject/migrate/{taskId}/retry";
+            case "COLLECTION" -> "/collection/migrate/{taskId}/retry";
+            case "DATA_OBJECT_LIST", "COLLECTION_LIST" -> "/migrate/{taskId}/retry";
+            default -> null;
+        };
+        if (retryPath == null) {
+            redirectAttributes.addFlashAttribute("retryError", "Retry is not supported for this migration task type.");
+            return "redirect:/migrationtask";
+        }
+        try {
+            UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(serverURL).path(retryPath);
+            // retryDataObjectMigrationTask has no failedItemsOnly flag: a single data object is its only item.
+            if (!"DATA_OBJECT".equals(type)) {
+                builder.queryParam("failedItemsOnly", failedItemsOnly);
+            }
+            String serviceURL = builder.encode().buildAndExpand(taskId).toUriString();
+            var response = HpcClientUtil.retryMigrationTask(authToken, serviceURL, sslCertPath, sslCertPassword);
+            redirectAttributes.addFlashAttribute("retryTaskId", response.getTaskId());
+            redirectAttributes.addFlashAttribute("retryFailedItemsOnly", failedItemsOnly);
+        } catch (HpcWebException | ProcessingException | IllegalArgumentException e) {
+            LOGGER.error("Failed to retry migration task {} for user {}", taskId, user.getUserId(), e);
+            redirectAttributes.addFlashAttribute("retryError", "Retry migration request is not successful: "
+                    + (e.getMessage() != null ? e.getMessage() : "unexpected error"));
+        }
+        return "redirect:/migrationtask";
+    }
+
+    private static boolean isRetryable(HpcMigrationTaskSummaryRowDTO task) {
+        return !task.getActive() && task.getResult() != null
+                && !HpcDataMigrationResult.COMPLETED.value().equals(task.getResult())
+                && List.of("DATA_OBJECT", "COLLECTION", "DATA_OBJECT_LIST", "COLLECTION_LIST").contains(task.getType());
+    }
+
     private int normalizePageSize(int pageSize) {
         return switch (pageSize) {
             case 200, 500, 1000, 2000 -> pageSize;
@@ -126,11 +242,71 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         return admin && !"mine".equals(scope) ? "all" : "mine";
     }
 
-    private String buildServiceURL(int page, int pageSize, String scope) {
-        return UriComponentsBuilder.fromHttpUrl(migrationTasksURL)
+    private String buildServiceURL(int page, int pageSize, String scope, Map<String, String> filters,
+            LocalDate fromDate, LocalDate toDate) {
+        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(migrationTasksURL)
                 .queryParam("page", page)
                 .queryParam("pageSize", pageSize)
-                .queryParam("scope", scope)
-                .build().encode().toUriString();
+                .queryParam("scope", scope);
+        filters.forEach((name, value) -> {
+            if (!name.startsWith("created")) {
+                builder.queryParam(name, value);
+            }
+        });
+        if (fromDate != null) {
+            builder.queryParam("createdFrom", fromDate.toString());
+        }
+        // The server treats createdTo as exclusive; the UI date is inclusive.
+        if (toDate != null) {
+            builder.queryParam("createdTo", toDate.plusDays(1).toString());
+        }
+        return builder.build().encode().toUriString();
+    }
+
+    private static void putFilter(Map<String, String> filters, String name, String value) {
+        if (value != null && !value.isBlank() && value.trim().length() <= 100) {
+            filters.put(name, value.trim());
+        }
+    }
+
+    private static LocalDate parseDate(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    private static String filterQuery(Map<String, String> filters) {
+        UriComponentsBuilder builder = UriComponentsBuilder.newInstance();
+        filters.forEach(builder::queryParam);
+        String query = builder.build().encode().getQuery();
+        return query == null ? "" : "&" + query;
+    }
+
+    private static Map<String, String> typeOptions() {
+        Map<String, String> options = new LinkedHashMap<>();
+        options.put(HpcDataMigrationType.DATA_OBJECT.value(), "Data Object");
+        options.put(HpcDataMigrationType.DATA_OBJECT_LIST.value(), "Data Object List");
+        options.put(HpcDataMigrationType.COLLECTION.value(), "Collection");
+        options.put(HpcDataMigrationType.COLLECTION_LIST.value(), "Collection List");
+        options.put(HpcDataMigrationType.BULK_AUTO_TIERING.value(), "Auto-Tiering");
+        options.put(HpcDataMigrationType.BULK_METADATA_UPDATE.value(), "Bulk Metadata Update");
+        options.put(HpcDataMigrationType.DATA_OBJECT_METADATA_UPDATE.value(), "Data Object Metadata Update");
+        return options;
+    }
+
+    private static List<String> statusOptions() {
+        List<String> options = new ArrayList<>();
+        for (HpcDataMigrationStatus status : HpcDataMigrationStatus.values()) {
+            options.add(status.value());
+        }
+        for (HpcDataMigrationResult result : HpcDataMigrationResult.values()) {
+            options.add(result.value());
+        }
+        return options;
     }
 }

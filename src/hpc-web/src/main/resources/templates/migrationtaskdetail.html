@@ -18,11 +18,43 @@
 	<section id="main-content">
 		<section class="wrapper">
 			<h4><i class="fa fa-gear" aria-hidden="true"></i> Migration Task Details</h4>
-			<p><a th:href="@{/migrationtasks(scope=${scope},page=${boardPage},pageSize=${pageSize})}">Back to Migration Tasks</a></p>
+			<p><a th:href="@{/migrationtasks(scope=${scope},page=${boardPage},pageSize=${pageSize})} + ${boardFilterQuery}">Back to Migration Tasks</a></p>
 			<div class="alert alert-danger" role="alert" th:if="${errorMessage}" th:text="${errorMessage}"></div>
+			<div class="alert alert-danger" role="alert" th:if="${retryError}">
+				<a class="close" data-dismiss="alert">&times;</a> <span th:text="${retryError}"></span>
+			</div>
+			<div class="alert alert-info" role="alert" th:if="${retryTaskId}">
+				<a class="close" data-dismiss="alert">&times;</a>
+				<span th:text="${retryFailedItemsOnly ? 'Retry failed items migration request successful.' : 'Retry full migration request successful.'}"></span>
+				Task Id: <a th:href="@{/migrationtask(taskId=${retryTaskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize})}" th:text="${retryTaskId}"></a>
+			</div>
 			<div class="panel panel-default" th:if="${detail != null}">
 				<div class="panel-heading">
 					<h2><i class="fa fa-list-alt red" aria-hidden="true"></i><strong>Task Summary</strong></h2>
+					<div class="pull-right migration-retry" th:if="${retryable}">
+						<form th:action="@{/migrationtask/retry}" method="POST" style="display:inline;"
+							onsubmit="return confirmMigrationRetry(this, 'Retry the failed items of this migration task?');">
+							<input type="hidden" name="taskId" th:value="${task.taskId}" />
+							<input type="hidden" name="type" th:value="${task.type}" />
+							<input type="hidden" name="failedItemsOnly" value="true" />
+							<input type="hidden" name="scope" th:value="${scope}" />
+							<input type="hidden" name="boardPage" th:value="${boardPage}" />
+							<input type="hidden" name="pageSize" th:value="${pageSize}" />
+							<button type="submit" class="btn btn-link btn-sm" title="Retry failed items" aria-label="Retry failed items">
+								<i class="fa fa-repeat" aria-hidden="true"></i></button>
+						</form>
+						<form th:action="@{/migrationtask/retry}" method="POST" style="display:inline;"
+							onsubmit="return confirmMigrationRetry(this, 'Rerun the full migration for this task?');">
+							<input type="hidden" name="taskId" th:value="${task.taskId}" />
+							<input type="hidden" name="type" th:value="${task.type}" />
+							<input type="hidden" name="failedItemsOnly" value="false" />
+							<input type="hidden" name="scope" th:value="${scope}" />
+							<input type="hidden" name="boardPage" th:value="${boardPage}" />
+							<input type="hidden" name="pageSize" th:value="${pageSize}" />
+							<button type="submit" class="btn btn-link btn-sm" title="Retry full migration" aria-label="Retry full migration">
+								<i class="fa fa-refresh" aria-hidden="true"></i></button>
+						</form>
+					</div>
 				</div>
 				<div class="panel-body">
 					<dl class="dl-horizontal">
@@ -53,7 +85,7 @@
 					</p>
 					<p class="text-muted" th:if="${detail.totalCount > 0 and #lists.isEmpty(detail.files)}">No files on this page.</p>
 					<div class="table-responsive" th:unless="${#lists.isEmpty(detail.files)}">
-						<table class="table table-bordered table-striped">
+						<table class="table table-bordered table-striped" style="table-layout: fixed; width: 100%;">
 							<thead>
 								<tr>
 									<th scope="col">File Path</th>
@@ -65,7 +97,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								<tr th:each="file : ${detail.files}">
+								<tr th:each="file : ${detail.files}" style="word-wrap: break-word; overflow-wrap: anywhere;">
 									<td th:text="${file.path}"></td>
 									<td th:insert="~{migrationarchive :: archive(${file.sourceConfigurationId}, ${file.sourceBucket}, ${file.sourceObjectId}, ${file.sourceStorageClass}, ${file.sourcePosixPath})}"></td>
 									<td th:insert="~{migrationarchive :: archive(${file.targetConfigurationId}, ${file.targetBucket}, ${file.targetObjectId}, ${file.targetStorageClass}, ${file.targetPosixPath})}"></td>
@@ -98,6 +130,14 @@
 <script th:src="@{/js/bootstrap/3.3.7/bootstrap.min.js}"></script>
 <script th:src="@{/js/scripts.js}"></script>
 <script>
+	function confirmMigrationRetry(form, question) {
+		if (!confirm(question)) {
+			return false;
+		}
+		$('.migration-retry button').prop('disabled', true);
+		return true;
+	}
+
 	$(function() {
 		$('#sub-menu-manage').addClass('active');
 	});
