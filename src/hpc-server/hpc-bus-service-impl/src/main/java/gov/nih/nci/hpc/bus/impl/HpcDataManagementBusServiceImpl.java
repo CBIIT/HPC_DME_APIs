@@ -1745,6 +1745,10 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			String s3Path = registrationItem.getArchiveLinkSource().getSourceLocation().getFileId();
 			String relativeFilePath = s3Path.substring(archiveObjectId.length());
 			String downloadPath = s3ArchiveConfiguration.getPosixPath() + relativeFilePath;
+			if (!downloadPath.startsWith(StringUtils.stripEnd(path, "/") + "/")) {
+				iterator.remove();
+				continue;
+			}
 			registrationItem.setPath(downloadPath);
 		}
 		return registrationResponseDTO;
