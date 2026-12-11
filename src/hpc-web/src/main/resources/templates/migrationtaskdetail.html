@@ -20,6 +20,7 @@
 			<h4><i class="fa fa-gear" aria-hidden="true"></i> Migration Task Details</h4>
 			<p><a th:href="@{/migrationtasks(scope=${scope},page=${boardPage},pageSize=${pageSize})} + ${boardFilterQuery}">Back to Migration Tasks</a></p>
 			<div class="alert alert-danger" role="alert" th:if="${errorMessage}" th:text="${errorMessage}"></div>
+			<div class="alert alert-danger" role="alert" th:if="${exportError != null and errorMessage == null}" th:text="${exportError}"></div>
 			<div class="alert alert-danger" role="alert" th:if="${retryError}">
 				<a class="close" data-dismiss="alert">&times;</a> <span th:text="${retryError}"></span>
 			</div>
@@ -78,7 +79,13 @@
 					</dl>
 					<p class="text-danger" th:if="${task.errorMessage}" th:text="${task.errorMessage}"></p>
 				</div>
-				<div class="panel-heading"><h2><strong>Files</strong></h2></div>
+				<div class="panel-heading clearfix">
+					<h2><strong>Files</strong></h2>
+					<a id="migrationTaskExport" class="btn btn-default btn-sm pull-right"
+						th:href="@{/migrationtask/export(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},summaryFilter=${summaryFilter})}">
+						<i class="fa fa-file-excel-o" aria-hidden="true"></i> Export Excel
+					</a>
+				</div>
 				<div class="panel-body">
 					<p class="text-muted" th:if="${detail.totalCount == 0}">No file records found for this task.</p>
 					<p th:if="${detail.totalCount > 0}">
@@ -142,6 +149,17 @@
 
 	$(function() {
 		$('#sub-menu-manage').addClass('active');
+		$('#migrationTaskExport').on('click', function(event) {
+			var link = $(this);
+			if (link.hasClass('disabled')) {
+				event.preventDefault();
+				return;
+			}
+			link.addClass('disabled').attr('aria-disabled', 'true');
+			setTimeout(function() {
+				link.removeClass('disabled').removeAttr('aria-disabled');
+			}, 5000);
+		});
 	});
 </script>
 </body>

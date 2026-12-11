@@ -51,6 +51,72 @@ class HpcMigrationTaskBoardControllerTest {
     private volatile String lastRetry;
 
     @Test
+    void exportsTaskWorkbookAndRedirectsWithoutSendingPartialFilesOnFailure() throws Exception {
+        HttpServer api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        api.createContext("/tasks", this::serveExportTask);
+        api.start();
+        try {
+            var controller = new HpcMigrationTaskBoardController();
+            ReflectionTestUtils.setField(controller, "migrationTasksURL",
+                    "http://127.0.0.1:" + api.getAddress().getPort() + "/tasks");
+            var resolver = new ClassLoaderTemplateResolver();
+            resolver.setPrefix("templates/");
+            resolver.setSuffix(".html");
+            resolver.setTemplateMode("HTML");
+            var engine = new SpringTemplateEngine();
+            engine.setTemplateResolver(resolver);
+            var views = new ThymeleafViewResolver();
+            views.setTemplateEngine(engine);
+            var mvc = MockMvcBuilders.standaloneSetup(controller).setViewResolvers(views).build();
+            var session = new MockHttpSession();
+            var user = new HpcUserDTO();
+            user.setUserId("owner");
+            user.setUserRole("USER");
+            session.setAttribute("hpcUser", user);
+            session.setAttribute("hpcUserToken", "fixture");
+
+            var download = mvc.perform(get("/migrationtask/export").session(session)
+                    .param("taskId", "export").param("scope", "all")
+                    .param("boardPage", "3").param("pageSize", "500").param("summaryFilter", "failed"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse();
+            assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    download.getContentType());
+            assertEquals("attachment; filename=\"migration-task-export.xlsx\"",
+                    download.getHeader("Content-Disposition"));
+            assertEquals("no-store", download.getHeader("Cache-Control"));
+            byte[] workbook = download.getContentAsByteArray();
+            assertTrue(workbook.length > 4);
+            assertEquals('P', (char) workbook[0]);
+            assertEquals('K', (char) workbook[1]);
+            assertTrue(lastQuery.contains("page=1&pageSize=2000&scope=mine"), lastQuery);
+
+            mvc.perform(get("/migrationtask/export").session(session)
+                    .param("taskId", "missing").param("boardPage", "3").param("pageSize", "500"))
+                    .andExpect(status().isFound())
+                    .andExpect(flash().attribute("exportError", "Migration task not found."));
+
+            var failedExport = mvc.perform(get("/migrationtask/export").session(session)
+                    .param("taskId", "failure").param("boardPage", "3").param("pageSize", "500"))
+                    .andExpect(status().isFound())
+                    .andExpect(flash().attribute("exportError",
+                            "Migration task export is temporarily unavailable."))
+                    .andReturn().getResponse();
+            assertEquals(0, failedExport.getContentAsByteArray().length);
+
+            mvc.perform(get("/migrationtask/export").param("taskId", "export"))
+                    .andExpect(status().isFound())
+                    .andExpect(redirectedUrl("/"));
+
+            mvc.perform(get("/migrationtask/export").session(session).param("taskId", ""))
+                    .andExpect(status().isFound())
+                    .andExpect(flash().attribute("exportError", "Invalid migration task ID."));
+        } finally {
+            api.stop(0);
+        }
+    }
+
+    @Test
     void retriesFailedItemsOrFullMigrationForAdmins() throws Exception {
         HttpServer api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         api.createContext("/tasks", this::serveTask);
@@ -142,6 +208,48 @@ class HpcMigrationTaskBoardControllerTest {
         }
     }
 
+    private void serveExportTask(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            String query = exchange.getRequestURI().getRawQuery();
+            lastQuery = query;
+            if (!"Bearer fixture".equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                    || query == null || !query.contains("scope=mine")) {
+                exchange.sendResponseHeaders(401, -1);
+                return;
+            }
+            String taskId = exchange.getRequestURI().getPath().substring("/tasks/".length());
+            if ("missing".equals(taskId)) {
+                exchange.sendResponseHeaders(404, -1);
+                return;
+            }
+            if ("failure".equals(taskId) && query.contains("page=2")) {
+                exchange.sendResponseHeaders(503, -1);
+                return;
+            }
+            String body = "failure".equals(taskId) ? fullExportPage() : """
+                    {"task":{"taskId":"export","type":"COLLECTION","result":"COMPLETED","active":false},
+                    "files":[{"taskId":"file-1","path":"/one.txt","result":"FAILED","active":false,
+                    "errorMessage":"transfer failed","size":42}],"page":1,"pageSize":2000,"totalCount":1,
+                    "totalMigratedBytes":42}
+                    """;
+            writeJsonResponse(exchange, body);
+        }
+    }
+
+    private static String fullExportPage() {
+        StringBuilder json = new StringBuilder("{\"task\":{\"taskId\":\"failure\",\"type\":\"COLLECTION\","
+                + "\"status\":\"IN_PROGRESS\",\"active\":true},\"files\":[");
+        for (int i = 0; i < 2000; i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append("{\"taskId\":\"file-").append(i)
+                    .append("\",\"path\":\"/file-").append(i)
+                    .append("\",\"status\":\"IN_PROGRESS\",\"active\":true}");
+        }
+        return json.append("],\"page\":1,\"pageSize\":2000,\"totalCount\":2001}").toString();
+    }
+
     @Test
     void rendersTaskLinkDetailAndPagingInTheUsersScope() throws Exception {
         HttpServer api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -196,6 +304,8 @@ class HpcMigrationTaskBoardControllerTest {
                     .andExpect(content().string(containsString("title=\"to-config\"")))
                     .andExpect(content().string(containsString("<span>dme-target</span>")))
                     .andExpect(content().string(containsString("<span>/dme/a.txt</span>")))
+                    .andExpect(content().string(containsString(
+                            "/dme/migrationtask/export?taskId=bulk&amp;scope=mine&amp;boardPage=2&amp;pageSize=200")))
                     .andExpect(content().string(containsString(
                             "/dme/migrationtask?taskId=bulk&amp;scope=mine&amp;boardPage=2&amp;pageSize=200&amp;page=2")))
                     .andExpect(content().string(containsString("/dme/migrationtasks?scope=mine&amp;page=2&amp;pageSize=200")));
@@ -293,6 +403,9 @@ class HpcMigrationTaskBoardControllerTest {
             mvc.perform(get("/dme/migrationtask?taskId=waiting&scope=mine&boardPage=2&pageSize=200"
                     + "&summaryFilter=long-running").contextPath("/dme").session(session))
                     .andExpect(status().isOk())
+                    .andExpect(content().string(containsString(
+                            "/dme/migrationtask/export?taskId=waiting&amp;scope=mine&amp;boardPage=2&amp;pageSize=200"
+                                    + "&amp;summaryFilter=long-running")))
                     .andExpect(content().string(containsString(
                             "/dme/migrationtasks?scope=mine&amp;page=2&amp;pageSize=200&amp;summaryFilter=long-running")));
         } finally {

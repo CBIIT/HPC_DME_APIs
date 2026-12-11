@@ -9,19 +9,25 @@ import gov.nih.nci.hpc.dto.security.HpcUserDTO;
 import gov.nih.nci.hpc.web.HpcWebException;
 import gov.nih.nci.hpc.web.util.HpcClientUtil;
 import gov.nih.nci.hpc.web.util.HpcIdentityUtil;
+import gov.nih.nci.hpc.web.util.HpcMigrationTaskExcelExporter;
 import gov.nih.nci.hpc.web.util.MiscUtil;
 import jakarta.ws.rs.ProcessingException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -41,6 +47,9 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
 
     @Value("${gov.nih.nci.hpc.server}")
     private String serverURL;
+
+    @Value("${gov.nih.nci.hpc.web.migration.export.maxRows:1048575}")
+    private int migrationExportMaxRows = HpcMigrationTaskExcelExporter.DEFAULT_MAX_ROWS;
 
     @GetMapping("/migrationtasks")
     public String home(@RequestParam(defaultValue = "1") int page,
@@ -184,6 +193,81 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         return "migrationtaskdetail";
     }
 
+    @GetMapping("/migrationtask/export")
+    public ModelAndView export(@RequestParam String taskId, @RequestParam(defaultValue = "1") int boardPage,
+            @RequestParam(defaultValue = "200") int pageSize, @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String summaryFilter, HttpSession session,
+            RedirectAttributes redirectAttributes) {
+        String authToken = (String) session.getAttribute("hpcUserToken");
+        HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");
+        if (authToken == null || user == null) {
+            return new ModelAndView("redirect:/");
+        }
+
+        boolean admin = HpcIdentityUtil.isUserSystemAdmin(session);
+        String effectiveScope = effectiveScope(admin, scope);
+        boardPage = Math.max(1, boardPage);
+        pageSize = normalizePageSize(pageSize);
+        summaryFilter = normalizeSummaryFilter(summaryFilter);
+        if (taskId.isBlank() || taskId.length() > 50) {
+            redirectAttributes.addFlashAttribute("exportError", "Invalid migration task ID.");
+            redirectAttributes.addAttribute("scope", effectiveScope);
+            redirectAttributes.addAttribute("page", boardPage);
+            redirectAttributes.addAttribute("pageSize", pageSize);
+            if (summaryFilter != null) {
+                redirectAttributes.addAttribute("summaryFilter", summaryFilter);
+            }
+            return new ModelAndView("redirect:/migrationtasks");
+        }
+
+        Path exportFile = null;
+        try {
+            exportFile = Files.createTempFile("migration-task-export-", ".xlsx");
+            HpcMigrationTaskExcelExporter exporter = new HpcMigrationTaskExcelExporter();
+            long startTime = System.nanoTime();
+            HpcMigrationTaskExcelExporter.ExportResult exportResult = exporter.writeWorkbook(exportFile,
+                    page -> {
+                        String pageUrl = UriComponentsBuilder.fromHttpUrl(migrationTasksURL)
+                                .pathSegment("{taskId}")
+                                .queryParam("page", page)
+                                .queryParam("pageSize", 2000)
+                                .queryParam("scope", effectiveScope)
+                                .encode().buildAndExpand(taskId).toUriString();
+                        return HpcClientUtil.getMigrationTaskDetail(authToken, pageUrl, sslCertPath, sslCertPassword);
+                    }, user.getUserId(), migrationExportMaxRows);
+            LOGGER.info("Exported migration task {} for user {}: {} of {} files, {} ms",
+                    taskId, user.getUserId(), exportResult.filesExported(), exportResult.totalFiles(),
+                    (System.nanoTime() - startTime) / 1_000_000);
+
+            Path completedFile = exportFile;
+            String filename = "migration-task-" + taskId.replaceAll("[^A-Za-z0-9_-]", "_") + ".xlsx";
+            return new ModelAndView((model, request, response) -> {
+                response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"");
+                response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+                try {
+                    Files.copy(completedFile, response.getOutputStream());
+                    response.flushBuffer();
+                } catch (IOException e) {
+                    LOGGER.error("Failed to send migration task export {} to user {}", taskId, user.getUserId(), e);
+                    throw e;
+                } finally {
+                    deleteExportFile(completedFile);
+                }
+            });
+        } catch (HpcMigrationTaskExcelExporter.TaskNotFoundException e) {
+            deleteExportFile(exportFile);
+            return redirectExportError(redirectAttributes, "/migrationtask", "Migration task not found.",
+                    taskId, effectiveScope, boardPage, pageSize, summaryFilter);
+        } catch (HpcWebException | ProcessingException | IllegalArgumentException | IOException e) {
+            deleteExportFile(exportFile);
+            LOGGER.error("Failed to export migration task {} for user {}", taskId, user.getUserId(), e);
+            return redirectExportError(redirectAttributes, "/migrationtask",
+                    "Migration task export is temporarily unavailable.",
+                    taskId, effectiveScope, boardPage, pageSize, summaryFilter);
+        }
+    }
+
     @PostMapping("/migrationtask/retry")
     public String retry(@RequestParam String taskId, @RequestParam String type,
             @RequestParam(defaultValue = "true") boolean failedItemsOnly,
@@ -260,6 +344,30 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
 
     private String effectiveScope(boolean admin, String scope) {
         return admin && !"mine".equals(scope) ? "all" : "mine";
+    }
+
+    private ModelAndView redirectExportError(RedirectAttributes redirectAttributes, String path, String message,
+            String taskId, String scope, int boardPage, int pageSize, String summaryFilter) {
+        redirectAttributes.addFlashAttribute("exportError", message);
+        redirectAttributes.addAttribute("taskId", taskId);
+        redirectAttributes.addAttribute("scope", scope);
+        redirectAttributes.addAttribute("boardPage", boardPage);
+        redirectAttributes.addAttribute("pageSize", pageSize);
+        if (summaryFilter != null) {
+            redirectAttributes.addAttribute("summaryFilter", summaryFilter);
+        }
+        return new ModelAndView("redirect:" + path);
+    }
+
+    private static void deleteExportFile(Path exportFile) {
+        if (exportFile == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(exportFile);
+        } catch (IOException e) {
+            LOGGER.warn("Failed to delete temporary migration task export file {}", exportFile, e);
+        }
     }
 
     private String buildServiceURL(int page, int pageSize, String scope, Map<String, String> filters,

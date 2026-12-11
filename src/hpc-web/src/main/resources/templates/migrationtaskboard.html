@@ -188,6 +188,7 @@ thead input {
 							</div>
 
 							<div class="alert alert-danger" role="alert" th:if="${errorMessage}" th:text="${errorMessage}"></div>
+							<div class="alert alert-danger" role="alert" th:if="${exportError}" th:text="${exportError}"></div>
 
 							<div class="row" role="group" aria-label="Migration task summary"
 								th:if="${summaryCounts != null}">
