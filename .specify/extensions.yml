@@ -1,0 +1,58 @@
+installed:
+- bug
+- reconcile
+- verify-tasks
+settings:
+  auto_execute_hooks: true
+hooks:
+  after_plan:
+  - extension: hpc-design-doc
+    command: hpc-design-doc
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Ask the user whether to generate or update the Word design document in
+      doc/development/ for this feature; generate it only if they answer Yes.
+    description: Optional Word design document generated from spec.md and plan.md
+      (asks first)
+    condition: null
+  after_implement:
+  - extension: verify-tasks
+    command: speckit.verify-tasks.run
+    enabled: true
+    optional: true
+    priority: 10
+    prompt: Run verify-tasks in a fresh session to check for phantom completions
+    description: Post-implementation phantom completion detector
+    condition: null
+  - extension: reconcile
+    command: speckit.reconcile.run
+    enabled: true
+    optional: true
+    priority: 20
+    prompt: Did implementation surface a discovery the team accepts, or a gap the
+      artifacts should record? Re-run with a feature path and a description of what
+      drifted, e.g. specs/001-feature the screen shipped but is unreachable.
+    description: Amend the feature's spec, plan, and tasks from a gap report
+    condition: null
+  after_converge:
+  - extension: verify-tasks
+    command: speckit.verify-tasks.run
+    enabled: true
+    optional: true
+    priority: 10
+    prompt: Converged? Run verify-tasks in a fresh session as the final gate before
+      opening a PR
+    description: Post-convergence phantom completion detector
+    condition: null
+  - extension: reconcile
+    command: speckit.reconcile.run
+    enabled: true
+    optional: true
+    priority: 20
+    prompt: Did convergence surface a discovery the team accepts that the artifacts
+      do not record yet? Re-run this command with a feature path and a description
+      of what drifted, e.g. specs/001-feature the endpoint shipped but the plan never
+      declared it.
+    description: Amend the feature's spec, plan, and tasks from a gap report
+    condition: null
