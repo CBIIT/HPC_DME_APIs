@@ -20,6 +20,8 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -645,7 +647,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 				downloadRequest.getAsperaDownloadDestination(), downloadRequest.getBoxDownloadDestination(),
 				securityService.getRequestInvoker().getNciAccount().getUserId(), metadata.getConfigurationId(),
 				downloadRequest.getAppendPathToDownloadDestination(),
-				downloadRequest.getAppendCollectionNameToDownloadDestination(), false);
+				downloadRequest.getAppendCollectionNameToDownloadDestination(), false, null);
 
 		// Create and return a DTO with the request receipt.
 		HpcCollectionDownloadResponseDTO responseDTO = new HpcCollectionDownloadResponseDTO();
@@ -714,7 +716,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 					downloadRequest.getAsperaDownloadDestination(), downloadRequest.getBoxDownloadDestination(),
 					securityService.getRequestInvoker().getNciAccount().getUserId(), configurationId,
 					downloadRequest.getAppendPathToDownloadDestination(),
-					downloadRequest.getAppendCollectionNameToDownloadDestination());
+					downloadRequest.getAppendCollectionNameToDownloadDestination(), false, null);
 		} else {
 			// Submit a request to download a list of collections.
 
@@ -758,7 +760,7 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 					downloadRequest.getAsperaDownloadDestination(), downloadRequest.getBoxDownloadDestination(),
 					securityService.getRequestInvoker().getNciAccount().getUserId(), configurationId,
 					downloadRequest.getAppendPathToDownloadDestination(),
-					downloadRequest.getAppendCollectionNameToDownloadDestination());
+					downloadRequest.getAppendCollectionNameToDownloadDestination(), false, null);
 		}
 
 		// Create and return a DTO with the request receipt.
@@ -791,10 +793,14 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 				throw new HpcException("No matching S3 archive configuration found for external download path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
 			}
 		} catch (HpcException e) {
-			logger.error("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
+			throw e;
 		}
-
+		getArchivePathFromExternalPath(path);
+		HpcPathAttributes pathAttributes = getExternalPathAttributes(path, s3ArchiveConfiguration, false);
+		if ((!pathAttributes.getExists() || !pathAttributes.getIsFile())) {
+			throw new HpcException("External download path does not exist or is not a file: " + path,
+					HpcErrorType.INVALID_REQUEST_INPUT);
+		}
 		downloadResponse = downloadDataObject(path, downloadRequest, true);
 
 		return downloadResponse;
@@ -967,6 +973,10 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			throw new HpcException("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 
+		if (!validateExternalCollectionPath(path, s3ArchiveConfiguration)) {
+			throw new HpcException("Invalid external collection path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
 		if (downloadRequest.getAppendPathToDownloadDestination() == null) {
 			// Default to false - i.e. don't use the absolute data object path in the
 			// download destination.
@@ -983,6 +993,14 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 				&& downloadRequest.getAppendCollectionNameToDownloadDestination()) {
 			throw new HpcException("Both append indicators are set: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
 		}
+		Long externalCollectionSize = 0L;
+		try {
+			getArchivePathFromExternalPath(path);
+			// Compute size of the external collection. If there are no objects in the collection, an exception will be thrown
+			externalCollectionSize += getExternalCollectionListSize(List.of(path));
+		} catch (HpcException e) {
+			throw e;
+		}
 
 		HpcDataManagementConfiguration dataManagementConfiguration = dataManagementService.getDataManagementConfiguration(s3ArchiveConfiguration.getDataManagementConfigurationId());
 
@@ -995,19 +1013,127 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 					downloadRequest.getGoogleCloudStorageDownloadDestination(),
 					downloadRequest.getAsperaDownloadDestination(), downloadRequest.getBoxDownloadDestination(), securityService.getRequestInvoker().getNciAccount().getUserId(), dataManagementConfiguration.getId(),
 					downloadRequest.getAppendPathToDownloadDestination(),
-					downloadRequest.getAppendCollectionNameToDownloadDestination(), true);
+					downloadRequest.getAppendCollectionNameToDownloadDestination(), true, externalCollectionSize);
 
-		// Create and return a DTO with the request receipt.
-		responseDTO = new HpcCollectionDownloadResponseDTO();
-		responseDTO.setTaskId(collectionDownloadTask.getId());
-		responseDTO.setDestinationLocation(getDestinationLocation(collectionDownloadTask));
+			// Create and return a DTO with the request receipt.
+			responseDTO = new HpcCollectionDownloadResponseDTO();
+			responseDTO.setTaskId(collectionDownloadTask.getId());
+			responseDTO.setDestinationLocation(getDestinationLocation(collectionDownloadTask));
 
-		return responseDTO;
+			return responseDTO;
 
 		} catch (HpcException e) {
 			logger.error("Failed to create download task for external download path: " + path + '.' + e.getMessage(), e);
 			throw new HpcException("Failed to create download task for external download for path: " + path  + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
 		}
+	}
+
+	@Override
+	public HpcBulkDataObjectDownloadResponseDTO downloadDataObjectsOrCollectionsFromExternalSource(
+			HpcBulkDataObjectDownloadRequestDTO downloadRequest) throws HpcException {
+
+		// Input validation.
+		if (downloadRequest == null) {
+			throw new HpcException("Null download request", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		// Validate that the downloadArchiveLinkBasePath property is configured, as it is required for saving the temporary archive links for external downloads.
+		if (StringUtils.isEmpty(downloadArchiveLinkBasePath)) {
+			logger.warn("Download archive link base path is not configured as property: hpc.bus.downloadArchiveLinkBasePath");
+			throw new HpcException("Download archive link base path is not configured as property: hpc.bus.downloadArchiveLinkBasePath", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		if (downloadRequest.getDataObjectPaths().isEmpty() && downloadRequest.getCollectionPaths().isEmpty()) {
+			throw new HpcException("No data object or collection paths", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		if (!downloadRequest.getDataObjectPaths().isEmpty() && !downloadRequest.getCollectionPaths().isEmpty()) {
+			throw new HpcException("Both data object and collection paths provided",
+					HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		if (downloadRequest.getAppendPathToDownloadDestination() == null) {
+			// Default to true - i.e. use the absolute data object path in the download
+			// destination.
+			downloadRequest.setAppendPathToDownloadDestination(true);
+		}
+		if (downloadRequest.getAppendCollectionNameToDownloadDestination() == null) {
+			// Default to false - i.e. do not append the collection name to the download destination.
+			downloadRequest.setAppendCollectionNameToDownloadDestination(false);
+		}
+		if (downloadRequest.getAppendPathToDownloadDestination() == Boolean.TRUE
+				&& downloadRequest.getAppendCollectionNameToDownloadDestination() == Boolean.TRUE) {
+			throw new HpcException("Both append indicators are set", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		HpcDataTransferConfiguration s3ArchiveConfiguration = null;
+		HpcPathAttributes pathAttributes = null;
+		HpcDataManagementConfiguration dataManagementConfiguration = null;
+		HpcCollectionDownloadTask collectionDownloadTask = null;
+		List<String> errors = new ArrayList<>();
+		Long totalListSize = 0L;
+
+		// Download collection list in external archive
+		if (!downloadRequest.getCollectionPaths().isEmpty()) {
+			try {
+				downloadRequest.getCollectionPaths().replaceAll(gov.nih.nci.hpc.util.HpcUtil::toNormalizedPath);
+				List<String> distinctCollectionPaths = downloadRequest.getCollectionPaths().stream().distinct().toList();
+				downloadRequest.getCollectionPaths().clear();
+				downloadRequest.getCollectionPaths().addAll(distinctCollectionPaths);
+				s3ArchiveConfiguration = validateExternalCollectionPaths(downloadRequest.getCollectionPaths());
+				getArchivePathFromExternalPath(downloadRequest.getCollectionPaths().get(0));
+				// Compute size of all the external collections. If there are no objects in a collection, an exception will be thrown
+				totalListSize += getExternalCollectionListSize(downloadRequest.getCollectionPaths());
+			} catch (Exception e) {
+				throw e;
+			}
+			collectionDownloadTask = dataTransferService.downloadCollections(downloadRequest.getCollectionPaths(),
+			downloadRequest.getGlobusDownloadDestination(), downloadRequest.getS3DownloadDestination(),
+			downloadRequest.getGoogleDriveDownloadDestination(),
+			downloadRequest.getGoogleCloudStorageDownloadDestination(),
+			downloadRequest.getAsperaDownloadDestination(), downloadRequest.getBoxDownloadDestination(),
+			securityService.getRequestInvoker().getNciAccount().getUserId(), s3ArchiveConfiguration.getDataManagementConfigurationId(),
+			downloadRequest.getAppendPathToDownloadDestination(),
+			downloadRequest.getAppendCollectionNameToDownloadDestination(), true, totalListSize);
+		} else {
+			// Download data object list in external archive
+			// Validate the S3 archive configuration for each collection path
+			try {
+				downloadRequest.getDataObjectPaths().replaceAll(gov.nih.nci.hpc.util.HpcUtil::toNormalizedPath);
+				List<String> distinctDataObjectPaths = downloadRequest.getDataObjectPaths().stream().distinct().toList();
+				downloadRequest.getDataObjectPaths().clear();
+				downloadRequest.getDataObjectPaths().addAll(distinctDataObjectPaths);
+				s3ArchiveConfiguration = validateExternalDataObjectPaths(downloadRequest.getDataObjectPaths());
+				getArchivePathFromExternalPath(downloadRequest.getDataObjectPaths().get(0));
+			} catch (Exception e) {
+				throw e;
+			}
+			// Validate the external each external data object path
+			for (String dataObjectPath : downloadRequest.getDataObjectPaths()) {
+				pathAttributes = getExternalPathAttributes(dataObjectPath, s3ArchiveConfiguration, true);
+				if ((!pathAttributes.getExists() || !pathAttributes.getIsFile())) {
+					errors.add(dataObjectPath);
+				} else {
+					totalListSize += pathAttributes.getSize();
+				}
+			}
+			if (!errors.isEmpty()) {
+				String errorMessage = "Invalid external dataObject file path(s): " + StringUtils.join(errors, ", ");
+				throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
+			}
+			collectionDownloadTask = dataTransferService.downloadDataObjects(downloadRequest.getDataObjectPaths(),
+			downloadRequest.getGlobusDownloadDestination(), downloadRequest.getS3DownloadDestination(),
+			downloadRequest.getGoogleDriveDownloadDestination(),
+			downloadRequest.getGoogleCloudStorageDownloadDestination(),
+			downloadRequest.getAsperaDownloadDestination(), downloadRequest.getBoxDownloadDestination(),
+			securityService.getRequestInvoker().getNciAccount().getUserId(), s3ArchiveConfiguration.getDataManagementConfigurationId(),
+			downloadRequest.getAppendPathToDownloadDestination(),
+			downloadRequest.getAppendCollectionNameToDownloadDestination(), true, totalListSize);
+		}
+
+		HpcBulkDataObjectDownloadResponseDTO responseDTO = new HpcBulkDataObjectDownloadResponseDTO();
+		responseDTO.setTaskId(collectionDownloadTask.getId());
+		responseDTO.setDestinationLocation(getDestinationLocation(collectionDownloadTask));
+		return responseDTO;
+
 	}
 
 	@Override
@@ -1598,66 +1724,41 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		return responseDTO;
 	}
 
-	public HpcBulkDataObjectRegistrationResponseDTO getFilesFromExternalSource(HpcCollectionDownloadTask downloadTask) throws HpcException{
-		logger.info("Getting the list of S3 file in the external Collection with download task id {}, path {} ", downloadTask.getId(), downloadTask.getPath());
-		HpcDataTransferConfiguration s3ArchiveConfiguration = null;
-		String path = downloadTask.getPath();
-		String userId = downloadTask.getUserId();
+	public HpcBulkDataObjectRegistrationResponseDTO getCollectionFilesFromExternalSource(String path, String userId) throws HpcException{
+		logger.info("Retrieving the list of S3 files at collection path {} in an external archive.", path);
 
 		// Find the matching S3 data transfer configuration for the external path
-		try {
-			s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(path);
-			if(s3ArchiveConfiguration == null) {
-				logger.warn("No matching S3 archive configuration found for external download path: " + path);
-				throw new HpcException("No matching S3 archive configuration found for external download path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
-			}
-		} catch (HpcException e) {
-			logger.error("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
-		}
-
+		HpcDataTransferConfiguration s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(path);
 		HpcDataManagementConfiguration dataManagementConfiguration = dataManagementService.getDataManagementConfiguration(s3ArchiveConfiguration.getDataManagementConfigurationId());
 		String basePath = dataManagementConfiguration.getBasePath();
 		String posixPath = s3ArchiveConfiguration.getPosixPath();
 		String bucket = s3ArchiveConfiguration.getBaseArchiveDestination().getFileLocation().getFileContainerId();
 		String archiveObjectId = s3ArchiveConfiguration.getBaseArchiveDestination().getFileLocation().getFileId();
-		String relativePath = path.substring(posixPath.length());
-		if(StringUtils.isEmpty(relativePath)) {
-			logger.warn("Path after POSIX prefix is empty for path: " + path);
-			throw new HpcException("Path after POSIX prefix is empty for path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
-		}
-		String s3CollectionPath =  archiveObjectId + relativePath;
+
 		// Build the DirectoryScanRegistrationItem
 		HpcBulkDataObjectRegistrationRequestDTO registrationBulkRequestDTO = new HpcBulkDataObjectRegistrationRequestDTO();
+		String relativePath = path.substring(posixPath.length());
+		String s3CollectionPath =  archiveObjectId + relativePath;
 		registrationBulkRequestDTO = buildDirectoryScanRegistrationItem(registrationBulkRequestDTO, s3CollectionPath, s3ArchiveConfiguration.getId(), basePath , bucket);
+
 		// Set the registration request to dry run mode. We do not want to actually register the data objects at this stage.
 		// We only want the list of files in S3 for the external collection download.
 		registrationBulkRequestDTO.setDryRun(true);
 		HpcBulkDataObjectRegistrationResponseDTO registrationResponseDTO = null;
-		try{
-			registrationResponseDTO = registerDataObjects(registrationBulkRequestDTO, userId);
-		} catch (HpcException e) {
-			logger.error("Failed to obtain the list of files in S3 for the external collection download path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Failed to obtain the list of files in S3 for the external collection download path: " + path + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
-		}
-		try {
-			// The registration items contain the S3 paths. We need to update them with the correct download paths based on the POSIX path.
-			Iterator<HpcDataObjectRegistrationItemDTO> iterator = registrationResponseDTO.getDataObjectRegistrationItems().iterator();
-			while (iterator.hasNext()) {
-				HpcDataObjectRegistrationItemDTO registrationItem = (HpcDataObjectRegistrationItemDTO) iterator.next();
-				String s3Path = registrationItem.getArchiveLinkSource().getSourceLocation().getFileId();
-				if (!s3Path.startsWith(archiveObjectId)) {
-					throw new HpcException("Scanned S3 path does not start with the configured archive object prefix: " + s3Path, HpcErrorType.INVALID_REQUEST_INPUT);
-				}
-				String relativeFilePath = s3Path.substring(archiveObjectId.length());
-				String downloadPath = s3ArchiveConfiguration.getPosixPath() + relativeFilePath;
-				registrationItem.setPath(downloadPath);
+		registrationResponseDTO = registerDataObjects(registrationBulkRequestDTO, userId);
+		// The registration items contain the S3 paths. We need to update them with the correct download paths based on the POSIX path.
+		Iterator<HpcDataObjectRegistrationItemDTO> iterator = registrationResponseDTO.getDataObjectRegistrationItems().iterator();
+		while (iterator.hasNext()) {
+			HpcDataObjectRegistrationItemDTO registrationItem = (HpcDataObjectRegistrationItemDTO) iterator.next();
+			String s3Path = registrationItem.getArchiveLinkSource().getSourceLocation().getFileId();
+			String relativeFilePath = s3Path.substring(archiveObjectId.length());
+			String downloadPath = s3ArchiveConfiguration.getPosixPath() + relativeFilePath;
+			if (!downloadPath.startsWith(StringUtils.stripEnd(path, "/") + "/")) {
+				iterator.remove();
+				continue;
 			}
-		} catch (Exception e) {
-			logger.error("Failed to update registration items with correct download paths for path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Failed to update registration items with correct download paths for path: " + path, HpcErrorType.INVALID_REQUEST_INPUT, e);
+			registrationItem.setPath(downloadPath);
 		}
-
 		return registrationResponseDTO;
 	}
 
@@ -5084,43 +5185,15 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		if (downloadRequest == null) {
 			throw new HpcException("Null download request", HpcErrorType.INVALID_REQUEST_INPUT);
 		}
-		// Validate that the downloadArchiveLinkBasePath property is configured, as it is required for saving the temporary archive links for external downloads.
-		if (StringUtils.isEmpty(downloadArchiveLinkBasePath)) {
-			logger.warn("Download archive link base path is not configured as property: hpc.bus.downloadArchiveLinkBasePath");
-			throw new HpcException("Download archive link base path is not configured as property: hpc.bus.downloadArchiveLinkBasePath", HpcErrorType.INVALID_REQUEST_INPUT);
-		}
 		HpcDataObjectDownloadResponseDTO downloadResponseDTO = new HpcDataObjectDownloadResponseDTO();
-		HpcDataTransferConfiguration s3ArchiveConfiguration = null;
-		String downloadArchiveLinkPath = null;
-		String relativeFilePath = null;
+		HpcDataTransferConfiguration s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(path);
 
-		// Find the matching S3 data transfer configuration for the external path
-		try {
-			s3ArchiveConfiguration = dataManagementService.getS3ArchiveConfigurationForExternalPath(path);
-			if(s3ArchiveConfiguration == null) {
-				logger.warn("No matching S3 archive configuration found for external download path: " + path);
-				throw new HpcException("No matching S3 archive configuration found for external download path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
-			}
-		} catch (HpcException e) {
-			logger.error("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), e);
-			throw new HpcException("Invalid S3 configuration for external download for path: " + path + ". " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
-		}
 		HpcDataManagementConfiguration dataManagementConfiguration = dataManagementService.getDataManagementConfiguration(s3ArchiveConfiguration.getDataManagementConfigurationId());
 		String basePath = dataManagementConfiguration.getBasePath();
 		String posixPath = s3ArchiveConfiguration.getPosixPath();
 		String bucket = s3ArchiveConfiguration.getBaseArchiveDestination().getFileLocation().getFileContainerId();
 		String archiveObjectId = s3ArchiveConfiguration.getBaseArchiveDestination().getFileLocation().getFileId();
-
-		try {
-			relativeFilePath = path.substring(posixPath.length());
-			if(StringUtils.isEmpty(relativeFilePath)) {
-				logger.warn("Path after POSIX prefix is empty for path: " + path);
-				throw new HpcException("Path after POSIX prefix is empty for path: " + path, HpcErrorType.INVALID_REQUEST_INPUT);
-			}
-		} catch (HpcException e) {
-			logger.error("Failed Path validation for external download: " + e.getMessage(), e);
-			throw new HpcException("Failed path validation for external download: " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
-		}
+		String relativeFilePath = StringUtils.substringAfter(path, s3ArchiveConfiguration.getPosixPath());
 
 		// Check if a permanent archive link already exists for this file path in irods
 		String permanentArchiveLinkPath = basePath + relativeFilePath;
@@ -5129,28 +5202,32 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		}
 
 		// Build temporary archive link path for external download
-		downloadArchiveLinkPath = downloadArchiveLinkBasePath + path;
+		String downloadArchiveLinkPath = downloadArchiveLinkBasePath + path;
 		// Serialize registration, task creation and failure cleanup per temporaryArchivelinkPath.
 		Object externalArchivePathLock = HpcExternalArchiveLinkLockManager.getPathLock(downloadArchiveLinkPath);
 		try {
 			synchronized (externalArchivePathLock) {
 				// Registration Step
+				final HpcSystemGeneratedMetadata[] metadataHolder = new HpcSystemGeneratedMetadata[1];
 				try {
-					boolean temporaryArchiveLinkDoesNotExist = dataManagementService.getDataObject(downloadArchiveLinkPath) == null;
-					if(temporaryArchiveLinkDoesNotExist) {
-						String s3Path = archiveObjectId + relativeFilePath;
-						registerArchiveLinkForExternalDownload(downloadArchiveLinkPath, s3ArchiveConfiguration, s3Path, bucket, userId);
-					}
+					securityService.executeAsSystemAccount(Optional.empty(), () -> {
+						final boolean temporaryArchiveLinkDoesNotExist = dataManagementService.getDataObject(downloadArchiveLinkPath) == null;
+						if(temporaryArchiveLinkDoesNotExist) {
+							String s3Path = archiveObjectId + relativeFilePath;
+							registerArchiveLinkForExternalDownload(downloadArchiveLinkPath, s3ArchiveConfiguration, s3Path, bucket, userId);
+						}
+						metadataHolder[0] = validateDataObjectDownloadRequest(downloadArchiveLinkPath,
+								downloadRequest.getGoogleDriveDownloadDestination() != null
+										|| downloadRequest.getGoogleCloudStorageDownloadDestination() != null
+										|| downloadRequest.getAsperaDownloadDestination() != null
+										|| downloadRequest.getBoxDownloadDestination() != null,
+								false);
+					});
 				} catch (HpcException e) {
 					logger.error("Failed the Registration step to download data object from external source: " + e.getMessage(), e);
 					throw new HpcException("Failed the Registration step for external download: " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
 				}
-				HpcSystemGeneratedMetadata metadata = validateDataObjectDownloadRequest(downloadArchiveLinkPath,
-						downloadRequest.getGoogleDriveDownloadDestination() != null
-								|| downloadRequest.getGoogleCloudStorageDownloadDestination() != null
-								|| downloadRequest.getAsperaDownloadDestination() != null
-								|| downloadRequest.getBoxDownloadDestination() != null,
-						false);
+				HpcSystemGeneratedMetadata metadata = metadataHolder[0];
 				// Download the data object.
 				HpcDataObjectDownloadResponse downloadResponse = dataTransferService.downloadDataObject(path,
 						metadata.getArchiveLocation(), downloadRequest.getGlobusDownloadDestination(),
@@ -5171,12 +5248,14 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 
 		} catch (HpcException e) {
 			logger.error("Failed to create download task for external download path: " + path + " with temporary archive link: " + downloadArchiveLinkPath + ". " + e.getMessage(), e);
-			boolean archiveLinkDeleted = deleteExternalArchiveLink(downloadArchiveLinkPath);
-			if (archiveLinkDeleted) {
-				logger.info("Deleted the temporary archive link for path: " + downloadArchiveLinkPath);
-			} else {
-				logger.info("Temporary archive link deletion skipped for path: " + downloadArchiveLinkPath + " since other active download tasks exist for the same path");
-			}
+			securityService.executeAsSystemAccount(Optional.empty(), () -> {
+				boolean archiveLinkDeleted = deleteExternalArchiveLink(downloadArchiveLinkPath);
+				if (archiveLinkDeleted) {
+					logger.info("Deleted the temporary archive link for path: " + downloadArchiveLinkPath);
+				} else {
+					logger.info("Temporary archive link deletion skipped for path: " + downloadArchiveLinkPath + " since other active download tasks exist for the same path");
+				}
+			});
 			throw new HpcException("Failed the Registration/Download step for external download: " + e.getMessage(), HpcErrorType.INVALID_REQUEST_INPUT);
 		} finally {
 			HpcExternalArchiveLinkLockManager.deletePathLock(downloadArchiveLinkPath);
@@ -5723,4 +5802,132 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 		
 		return archivePath;
 	}
+
+	/**
+	 * Validates external collection paths and ensures they each path has a valid S3 archive configuration and all use the same S3 archive configuration.
+	 * Each path must resolve to an existing external collection.
+	 *
+	 * @param collectionPaths external collection paths to validate
+	 * @return the shared S3 archive configuration for the paths
+	 * @throws HpcException if a path has no matching configuration, the paths use different
+	 *         configurations, or a path does not identify an existing external collection
+	 */
+	private HpcDataTransferConfiguration validateExternalCollectionPaths(Collection<String> collectionPaths) throws HpcException {
+		HpcDataTransferConfiguration s3ArchiveConfiguration = null;
+		boolean s3ConfigMismatch = false;
+		List<String> errors = new ArrayList<>();
+
+		for (String collectionPath : collectionPaths) {
+			HpcDataTransferConfiguration s3ConfigurationForCollection =
+					dataManagementService.getS3ArchiveConfigurationForExternalPath(collectionPath);
+
+			if (s3ConfigurationForCollection == null) {
+				errors.add(collectionPath);
+				continue;
+			}
+
+			if (s3ArchiveConfiguration == null) {
+				s3ArchiveConfiguration = s3ConfigurationForCollection;
+			} else if (!s3ArchiveConfiguration.getId().equals(s3ConfigurationForCollection.getId())) {
+				s3ConfigMismatch = true;
+			}
+		}
+		if (!errors.isEmpty()) {
+			String errorMessage = "Matching S3 archive configuration not found OR complete path not specified for the external download path(s): " + StringUtils.join(errors, ", ");
+			throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		if (s3ConfigMismatch) {
+			throw new HpcException("S3ArchiveConfigurationIds for all external collection paths are not the same for download", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		// Validate the external collection path for each collection path
+		for (String collectionPath : collectionPaths) {
+			if (!validateExternalCollectionPath(collectionPath, s3ArchiveConfiguration)) {
+				errors.add(collectionPath);
+			}
+		}
+		if (!errors.isEmpty()) {
+			String errorMessage = "Non-existent collection(s), invalid external collection path(s): " + StringUtils.join(errors, ", ");
+			throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		return s3ArchiveConfiguration;
+	}
+
+	/**
+	 * Resolves the S3 archive configuration for each external data-object path and ensures
+	 * all paths use the same configuration.
+	 *
+	 * @param dataObjectPaths external data-object paths to validate
+	 * @return the shared S3 archive configuration for the paths
+	 * @throws HpcException if a path has no matching configuration or the paths use different
+	 *         configurations
+	 */
+	private HpcDataTransferConfiguration validateExternalDataObjectPaths(Collection<String> dataObjectPaths) throws HpcException {
+		HpcDataTransferConfiguration s3ArchiveConfiguration = null;
+		boolean s3ConfigMismatch = false;
+		List<String> errors = new ArrayList<>();
+
+		for (String dataObjectPath : dataObjectPaths) {
+			HpcDataTransferConfiguration s3ConfigurationForDataObject =
+					dataManagementService.getS3ArchiveConfigurationForExternalPath(dataObjectPath);
+
+			if (s3ConfigurationForDataObject == null) {
+				errors.add(dataObjectPath);
+				continue;
+			}
+
+			if (s3ArchiveConfiguration == null) {
+				s3ArchiveConfiguration = s3ConfigurationForDataObject;
+			} else if (!s3ArchiveConfiguration.getId().equals(s3ConfigurationForDataObject.getId())) {
+				s3ConfigMismatch = true;
+			}
+		}
+		if (!errors.isEmpty()) {
+			String errorMessage = "Matching S3 archive configuration not found OR complete path not specified for the external download path(s): " + StringUtils.join(errors, ", ");
+			throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		if (s3ConfigMismatch) {
+			throw new HpcException("S3 archive configuration ids are mismatched for all external data object paths for download", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		return s3ArchiveConfiguration;
+	}
+
+	/**
+	 * Calculates the combined size of the specified collection paths, excluding archived data.
+	 *
+	 * @param collectionPaths collection paths whose sizes should be totaled
+	 * @return the combined size of the collections
+	 * @throws HpcException if the total-size calculation fails
+	 */
+	private Long getExternalCollectionListSize(Collection<String> collectionPaths) throws HpcException {
+		long totalSize = 0;
+		HpcCalculateTotalSizeRequestDTO calculateTotalSizeRequest = new HpcCalculateTotalSizeRequestDTO();
+		calculateTotalSizeRequest.getPaths().addAll(collectionPaths);
+		calculateTotalSizeRequest.setIncludeArchived(Boolean.FALSE);
+		HpcCalculateTotalSizeResponseDTO calculateTotalSizeResponse = calculateTotalSize(calculateTotalSizeRequest);
+		for(int i = 0; i < calculateTotalSizeResponse.getCalculateTotalSizeResponse().size(); i++) {
+			if(calculateTotalSizeResponse.getCalculateTotalSizeResponse().get(i).getObjectCount() == 0) {
+				throw new HpcException("Collection path " + calculateTotalSizeResponse.getCalculateTotalSizeResponse().get(i).getPath() + " contains no objects.", HpcErrorType.INVALID_REQUEST_INPUT);
+			}
+			totalSize +=  calculateTotalSizeResponse.getCalculateTotalSizeResponse().get(i).getSize();
+		}
+		return totalSize;
+	}
+
+	/**
+	 * Validates that the specified collection path exists and is a directory in the external storage.
+	 *
+	 * @param collectionPath the collection path to validate
+	 * @param s3ArchiveConfiguration the S3 archive configuration to use for validation
+	 * @return true if the collection path exists and is a directory, false otherwise
+	 * @throws HpcException if the validation fails
+	 */
+	private boolean validateExternalCollectionPath(String collectionPath, HpcDataTransferConfiguration s3ArchiveConfiguration) throws HpcException {
+			HpcPathAttributes pathAttributes = getExternalPathAttributes(collectionPath, s3ArchiveConfiguration, true);
+			return pathAttributes.getExists() && pathAttributes.getIsDirectory();
+	}
+
 }
