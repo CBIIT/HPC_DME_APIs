@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -31,12 +32,14 @@ import gov.nih.nci.hpc.domain.datatransfer.HpcDataTransferUploadStatus;
 import gov.nih.nci.hpc.domain.datatransfer.HpcDownloadResult;
 import gov.nih.nci.hpc.domain.datatransfer.HpcDownloadTaskType;
 import gov.nih.nci.hpc.domain.datatransfer.HpcFileLocation;
+import gov.nih.nci.hpc.domain.datatransfer.HpcS3DownloadDestination;
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
 import gov.nih.nci.hpc.domain.model.HpcBulkDataObjectRegistrationItem;
 import gov.nih.nci.hpc.domain.model.HpcSystemGeneratedMetadata;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDataObjectDownloadResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcBulkDataObjectRegistrationResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDataObjectRegistrationItemDTO;
+import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDownloadRequestDTO;
 import gov.nih.nci.hpc.exception.HpcException;
 import gov.nih.nci.hpc.service.HpcDataManagementSecurityService;
 import gov.nih.nci.hpc.service.HpcDataManagementService;
@@ -216,11 +219,22 @@ class HpcSystemBusServiceImplTest {
     @Test
     void testProcessExternalDownloadTaskCreatesDownloadItemsForReturnedFiles() throws Exception {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("external-task-id", "/external/collection");
+        downloadTask.setType(HpcDownloadTaskType.COLLECTION);
         downloadTask.setExternalArchiveFlag(true);
+        downloadTask.setAppendPathToDownloadDestination(false);
+        downloadTask.setAppendCollectionNameToDownloadDestination(false);
+        HpcS3DownloadDestination s3Destination = new HpcS3DownloadDestination();
+        HpcFileLocation destinationLocation = new HpcFileLocation();
+        destinationLocation.setFileContainerId("destination-bucket");
+        destinationLocation.setFileId("downloads");
+        s3Destination.setDestinationLocation(destinationLocation);
+        downloadTask.setS3DownloadDestination(s3Destination);
         HpcBulkDataObjectRegistrationResponseDTO registrationResponse = new HpcBulkDataObjectRegistrationResponseDTO();
-        registrationResponse.getDataObjectRegistrationItems().add(registrationItem("/external/file-one"));
-        registrationResponse.getDataObjectRegistrationItems().add(registrationItem("/external/file-two"));
-        when(dataManagementBusService.getFilesFromExternalSource(downloadTask)).thenReturn(registrationResponse);
+        registrationResponse.getDataObjectRegistrationItems().add(
+                registrationItem("/external/collection/sub1/result.txt"));
+        registrationResponse.getDataObjectRegistrationItems().add(
+                registrationItem("/external/collection/sub2/result.txt"));
+        when(dataManagementBusService.getCollectionFilesFromExternalSource(downloadTask.getPath(), downloadTask.getUserId())).thenReturn(registrationResponse);
 
         HpcDataObjectDownloadResponseDTO downloadResponse = new HpcDataObjectDownloadResponseDTO();
         downloadResponse.setTaskId("download-task-id");
@@ -230,27 +244,61 @@ class HpcSystemBusServiceImplTest {
         List<HpcCollectionDownloadTaskItem> items = invokeProcessExternalDownloadTask(downloadTask);
 
         assertEquals(2, items.size());
-        assertEquals("/external/file-one", items.get(0).getPath());
-        assertEquals("/external/file-two", items.get(1).getPath());
+        assertEquals("/external/collection/sub1/result.txt", items.get(0).getPath());
+        assertEquals("/external/collection/sub2/result.txt", items.get(1).getPath());
         assertEquals("download-task-id", items.get(0).getDataObjectDownloadTaskId());
-        verify(dataManagementBusService, times(2)).downloadDataObject(anyString(), any(), isNull(),
+        ArgumentCaptor<HpcDownloadRequestDTO> requestCaptor = ArgumentCaptor.forClass(HpcDownloadRequestDTO.class);
+        verify(dataManagementBusService, times(2)).downloadDataObject(anyString(), requestCaptor.capture(), isNull(),
             eq(downloadTask.getUserId()), isNull(), eq(false), eq(downloadTask.getId()), eq(true));
+        assertEquals(List.of("downloads/sub1/result.txt", "downloads/sub2/result.txt"),
+                requestCaptor.getAllValues().stream()
+                        .map(request -> request.getS3DownloadDestination().getDestinationLocation().getFileId())
+                        .toList());
     }
 
     @Test
-    void testProcessExternalDownloadTaskCompletesFailedWhenListingFilesFails() throws Exception {
+    void testProcessCollectionDownloadTaskCompletesFailedWhenExternalListingFails() throws HpcException {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("external-task-id", "/external/collection");
         downloadTask.setType(HpcDownloadTaskType.COLLECTION);
-        when(dataManagementBusService.getFilesFromExternalSource(downloadTask))
+        downloadTask.setExternalArchiveFlag(true);
+        when(dataTransferService.getCollectionDownloadTasks(HpcCollectionDownloadTaskStatus.RECEIVED, false))
+            .thenReturn(List.of(downloadTask));
+        when(dataManagementBusService.getCollectionFilesFromExternalSource(downloadTask.getPath(), downloadTask.getUserId()))
             .thenThrow(new HpcException("External source unavailable", HpcErrorType.DATA_TRANSFER_ERROR));
+        service.collectionDownloadTaskExecutor = Runnable::run;
+        executeAsSystemAccount();
 
-        List<HpcCollectionDownloadTaskItem> items = invokeProcessExternalDownloadTask(downloadTask);
+        service.processCollectionDownloadTasks();
 
-        assertTrue(items.isEmpty());
         verify(dataTransferService).completeCollectionDownloadTask(eq(downloadTask), eq(HpcDownloadResult.FAILED),
             eq("External source unavailable"), any());
-        verify(dataManagementBusService, never()).downloadDataObject(anyString(), any(), any(), any(), any(),
+        verify(dataTransferService, never()).updateCollectionDownloadTask(any());
+        verify(dataManagementBusService, never()).downloadDataObject(any(), any(), any(), any(), any(),
             anyBoolean(), any(), anyBoolean());
+    }
+
+    @Test
+    void testProcessExternalCollectionListListsAllCollectionsBeforeSubmittingDownloads() throws Exception {
+        HpcCollectionDownloadTask downloadTask = collectionDownloadTask("external-list-task-id", "/external");
+        downloadTask.setType(HpcDownloadTaskType.COLLECTION_LIST);
+        downloadTask.setExternalArchiveFlag(true);
+        downloadTask.getCollectionPaths().addAll(List.of("/external/first", "/external/second"));
+
+        HpcBulkDataObjectRegistrationResponseDTO firstResponse = new HpcBulkDataObjectRegistrationResponseDTO();
+        firstResponse.getDataObjectRegistrationItems().add(registrationItem("/external/first/file.txt"));
+        when(dataManagementBusService.getCollectionFilesFromExternalSource("/external/first", "user-id"))
+                .thenReturn(firstResponse);
+        when(dataManagementBusService.getCollectionFilesFromExternalSource("/external/second", "user-id"))
+                .thenThrow(new HpcException("Second collection unavailable", HpcErrorType.DATA_TRANSFER_ERROR));
+
+        InvocationTargetException exception = assertThrows(InvocationTargetException.class,
+                () -> invokeProcessExternalDownloadTask(downloadTask));
+
+        assertEquals("Second collection unavailable", exception.getCause().getMessage());
+        verify(dataManagementBusService).getCollectionFilesFromExternalSource("/external/first", "user-id");
+        verify(dataManagementBusService).getCollectionFilesFromExternalSource("/external/second", "user-id");
+        verify(dataManagementBusService, never()).downloadDataObject(any(), any(), any(), any(), any(),
+                anyBoolean(), any(), anyBoolean());
     }
 
         @Test
