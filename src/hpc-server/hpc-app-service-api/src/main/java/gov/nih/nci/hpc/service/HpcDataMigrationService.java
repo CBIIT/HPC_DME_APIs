@@ -283,6 +283,27 @@ public interface HpcDataMigrationService {
             int limit) throws HpcException;
 
     /**
+     * Query a page of top-level migration tasks for the dashboard, with additional filters.
+     * 
+     * @param active If true, only active tasks will be returned. If false, only completed tasks will be returned.
+     * @param userId User ID of tasks to return. If null, all tasks will be returned.
+     * @param type type of tasks to return. If null, all tasks will be returned.
+     * @param statusOrResult status or result of tasks to return. If null, all tasks will be returned.
+     * @param configurationId Configuration ID of tasks to return. If null, all tasks will be returned.
+     * @param createdFrom Date range of tasks to return. If both createdFrom and createdTo are null, all tasks will be returned.
+     * @param createdTo Date range of tasks to return. If both createdFrom and createdTo are null, all tasks will be returned.
+     * @param summaryFilter Summary filter to apply to the tasks. If null, all tasks will be returned.
+     * @param longRunningBefore Filter for tasks that have been running longer than the specified date. If null, all tasks will be returned.
+     * @param offset Offset of results to return. If offset is 0, results will be returned from the beginning.
+     * @param limit Limit of results to return. If limit is 0, all results will be returned.
+     * @return List of migration task status objects matching the dashboard filters.
+     * @throws HpcException
+     */
+    public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+            String summaryFilter, Calendar longRunningBefore, int offset, int limit) throws HpcException;
+
+    /**
      * Count top-level migration tasks matching the dashboard filters.
      * 
      * @param active If true, only active tasks will be returned. If false, only completed tasks will be returned.
@@ -297,6 +318,42 @@ public interface HpcDataMigrationService {
      */
     public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
             String configurationId, Calendar createdFrom, Calendar createdTo) throws HpcException;
+
+    /**
+     * Count top-level migration tasks matching the dashboard filters, with additional filters.
+     * 
+     * @param active If true, only active tasks will be returned. If false, only completed tasks will be returned.
+     * @param userId User ID of tasks to return. If null, all tasks will be returned.
+     * @param type type of tasks to return. If null, all tasks will be returned.
+     * @param statusOrResult status or result of tasks to return. If null, all tasks will be returned.
+     * @param configurationId Configuration ID of tasks to return. If null, all tasks will be returned.
+     * @param createdFrom Date range of tasks to return. If both createdFrom and createdTo are null, all tasks will be returned.
+     * @param createdTo Date range of tasks to return. If both createdFrom and createdTo are null, all tasks will be returned.
+     * @param summaryFilter Summary filter to apply to the tasks. If null, all tasks will be returned.
+     * @param longRunningBefore Filter for tasks that have been running longer than the specified date. If null, all tasks will be returned.
+     * @return count of migration tasks matching the dashboard filters.
+     * @throws HpcException
+     */
+    public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+            String configurationId, Calendar createdFrom, Calendar createdTo, String summaryFilter,
+            Calendar longRunningBefore) throws HpcException;
+
+    /**
+     * Get a summary of top-level migration tasks matching the dashboard filters.
+     * 
+     * @param userId the user ID to filter by. If null, all tasks will be returned.
+     * @param type the type of tasks to filter by. If null, all tasks will be returned.
+     * @param statusOrResult the status or result of tasks to filter by. If null, all tasks will be returned.
+     * @param configurationId the configuration ID of tasks to filter by. If null, all tasks will be returned.
+     * @param createdFrom the created from date to filter by. If null, all tasks will be returned.
+     * @param createdTo the created to date to filter by. If null, all tasks will be returned.
+     * @param longRunningBefore the date to filter for tasks that have been running longer than the specified date. If null, all tasks will be returned.
+     * @return a map of task status/result to count of tasks matching the dashboard filters.
+     * @throws HpcException
+     */
+    public Map<String, Integer> getDashboardMigrationTaskSummaryCounts(String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+            Calendar longRunningBefore) throws HpcException;
 
     /** 
      * Get a specific migration task for the details page.

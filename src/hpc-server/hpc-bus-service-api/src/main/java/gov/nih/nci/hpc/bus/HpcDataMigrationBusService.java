@@ -38,12 +38,13 @@ public interface HpcDataMigrationBusService {
 	 * @param configurationId configuration ID to filter by (optional)
 	 * @param createdFrom created from date to filter by (optional)
 	 * @param createdTo created to date to filter by (optional)
+	 * @param summaryFilter summary filter (optional); when null, only active and completed counts are computed
 	 * @return HpcMigrationTaskSummaryDTO containing the summary of migration tasks.
 	 * @throws HpcException on service failure or invalid parameters.
 	 */
 	public HpcMigrationTaskSummaryDTO getMigrationTaskSummary(int page, int pageSize, String scope, String userId,
-			String type, String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo)
-			throws HpcException;
+			String type, String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+			String summaryFilter) throws HpcException;
 
 	/** 
 	 * Get a visible top-level task and a page of its files; return null when the task isn't visible or doesn't exist.

@@ -21,18 +21,28 @@ import gov.nih.nci.hpc.service.HpcSecurityService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.mockito.Spy;
 
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 class HpcDataMigrationDashboardTest {
@@ -73,11 +83,126 @@ class HpcDataMigrationDashboardTest {
                 .thenReturn(Collections.emptyList());
 
         var summary = busService.getMigrationTaskSummary(1, 200, "all", "someone-else", null, null, "other-config",
-                null, null);
+                null, null, null);
 
         assertEquals(0, summary.getTotalCount());
         verify(dataMigrationService).countDashboardMigrationTasks(true, "owner", null, null, null, null, null);
         verify(dataMigrationService).countDashboardMigrationTasks(false, "owner", null, null, null, null, null);
+    }
+
+    @Test
+    void summaryCountsAndFlagsOpenTasksWithinTheAuthenticatedUserScope() throws HpcException {
+        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.USER, "owner"));
+        when(dataMigrationService.getDashboardMigrationTaskSummaryCounts(eq("owner"), eq("COLLECTION"), isNull(),
+                isNull(), isNull(), isNull(), any(Calendar.class)))
+                .thenReturn(Map.of("completed", 8, "failed", 5, "long-running", 3));
+        when(dataMigrationService.countDashboardMigrationTasks(true, "owner", "COLLECTION", null, null, null, null))
+                .thenReturn(4);
+        when(dataMigrationService.countDashboardMigrationTasks(false, "owner", "COLLECTION", null, null, null, null))
+                .thenReturn(1);
+
+        Calendar now = Calendar.getInstance();
+        Calendar olderThan24Hours = calendarAt(now.getTimeInMillis() - 24L * 60 * 60 * 1000 - 1000);
+        Calendar youngerThan24Hours = calendarAt(now.getTimeInMillis() - 24L * 60 * 60 * 1000 + 60_000);
+        List<HpcDataMigrationTaskStatus> openTasks = List.of(
+                activeTask("received", HpcDataMigrationStatus.RECEIVED, olderThan24Hours),
+                activeTask("auto-tiering", HpcDataMigrationStatus.AUTO_TIERING_RECEIVED, olderThan24Hours),
+                activeTask("in-progress", HpcDataMigrationStatus.IN_PROGRESS, olderThan24Hours),
+                activeTask("recent", HpcDataMigrationStatus.RECEIVED, youngerThan24Hours));
+        when(dataMigrationService.getDashboardMigrationTasks(eq(true), eq("owner"), eq("COLLECTION"), isNull(),
+                isNull(), isNull(), isNull(), eq("all"), any(Calendar.class), eq(0), eq(200)))
+                .thenReturn(openTasks);
+        HpcDataMigrationTaskResult completedResult = new HpcDataMigrationTaskResult();
+        completedResult.setId("completed");
+        completedResult.setResult(HpcDataMigrationResult.COMPLETED_IGNORED_ITEMS);
+        HpcDataMigrationTaskStatus completedStatus = new HpcDataMigrationTaskStatus();
+        completedStatus.setInProgress(false);
+        completedStatus.setResult(completedResult);
+        when(dataMigrationService.getDashboardMigrationTasks(eq(false), eq("owner"), eq("COLLECTION"), isNull(),
+                isNull(), isNull(), isNull(), eq("all"), any(Calendar.class), eq(0), eq(196)))
+                .thenReturn(List.of(completedStatus));
+
+        var summary = busService.getMigrationTaskSummary(1, 200, "all", "another-user", "COLLECTION", null,
+                "another-config", null, null, "all");
+
+        assertEquals(5, summary.getTotalCount());
+        assertEquals(8, summary.getSummaryCounts().getCompletedCount());
+        assertEquals(5, summary.getSummaryCounts().getFailedCount());
+        assertEquals(3, summary.getSummaryCounts().getLongRunningCount());
+        assertTrue(summary.getTasks().get(0).getLongRunning());
+        assertTrue(summary.getTasks().get(1).getLongRunning());
+        assertTrue(summary.getTasks().get(2).getLongRunning());
+        assertEquals("RECEIVED", summary.getTasks().get(0).getStatus());
+        assertEquals("AUTO_TIERING_RECEIVED", summary.getTasks().get(1).getStatus());
+        assertEquals("IN_PROGRESS", summary.getTasks().get(2).getStatus());
+        assertEquals(Boolean.FALSE, summary.getTasks().get(3).getLongRunning());
+        assertEquals(Boolean.FALSE, summary.getTasks().get(4).getLongRunning());
+        ArgumentCaptor<Calendar> countCutoff = ArgumentCaptor.forClass(Calendar.class);
+        ArgumentCaptor<Calendar> pageCutoff = ArgumentCaptor.forClass(Calendar.class);
+        verify(dataMigrationService).getDashboardMigrationTaskSummaryCounts(eq("owner"), eq("COLLECTION"),
+                isNull(), isNull(), isNull(), isNull(), countCutoff.capture());
+        verify(dataMigrationService).getDashboardMigrationTasks(eq(true), eq("owner"), eq("COLLECTION"), isNull(),
+                isNull(), isNull(), isNull(), eq("all"), pageCutoff.capture(), eq(0), eq(200));
+        assertEquals(countCutoff.getValue().getTimeInMillis(), pageCutoff.getValue().getTimeInMillis());
+    }
+
+    @Test
+    void selectedCategoryUsesItsScopeCountAndKeepsAllSummaryCounts() throws HpcException {
+        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
+        when(dataMigrationService.getDashboardMigrationTaskSummaryCounts(isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), any(Calendar.class)))
+                .thenReturn(Map.of("completed", 7, "failed", 2, "long-running", 4));
+        when(dataMigrationService.getDashboardMigrationTasks(eq(false), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), eq("completed"), any(Calendar.class), eq(0), eq(200)))
+                .thenReturn(List.of(
+                        completedFile("completed-1", HpcDataMigrationType.COLLECTION,
+                                HpcDataMigrationResult.COMPLETED, null),
+                        completedFile("completed-2", HpcDataMigrationType.COLLECTION,
+                                HpcDataMigrationResult.COMPLETED_IGNORED_ITEMS, null)));
+        when(dataMigrationService.getDashboardMigrationTasks(eq(false), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), eq("failed"), any(Calendar.class), eq(0), eq(200)))
+                .thenReturn(List.of(completedFile("failed-1", HpcDataMigrationType.COLLECTION,
+                        HpcDataMigrationResult.FAILED, null),
+                        completedFile("failed-2", HpcDataMigrationType.COLLECTION,
+                                HpcDataMigrationResult.FAILED, null)));
+        Calendar longRunningCreated = calendarAt(
+                System.currentTimeMillis() - 24L * 60 * 60 * 1000 - 1000);
+        when(dataMigrationService.getDashboardMigrationTasks(eq(true), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), eq("long-running"), any(Calendar.class), eq(0), eq(200)))
+                .thenReturn(List.of(
+                        activeTask("waiting", HpcDataMigrationStatus.RECEIVED, longRunningCreated),
+                        activeTask("queued", HpcDataMigrationStatus.AUTO_TIERING_RECEIVED, longRunningCreated),
+                        activeTask("running", HpcDataMigrationStatus.IN_PROGRESS, longRunningCreated)));
+
+        var completed = busService.getMigrationTaskSummary(
+                1, 200, "all", null, null, null, null, null, null, "completed");
+        var failed = busService.getMigrationTaskSummary(1, 200, "all", null, null, null, null, null, null, "failed");
+        var longRunning = busService.getMigrationTaskSummary(
+                1, 200, "all", null, null, null, null, null, null, "long-running");
+
+        assertEquals(7, completed.getTotalCount());
+        assertEquals(7, completed.getSummaryCounts().getCompletedCount());
+        assertEquals(2, completed.getTasks().size());
+        assertEquals(2, failed.getTotalCount());
+        assertEquals(7, failed.getSummaryCounts().getCompletedCount());
+        assertEquals(2, failed.getSummaryCounts().getFailedCount());
+        assertEquals(4, failed.getSummaryCounts().getLongRunningCount());
+        assertEquals(4, longRunning.getTotalCount());
+        assertEquals(7, longRunning.getSummaryCounts().getCompletedCount());
+        assertEquals(2, longRunning.getSummaryCounts().getFailedCount());
+        assertEquals(4, longRunning.getSummaryCounts().getLongRunningCount());
+        verify(dataMigrationService, never()).countDashboardMigrationTasks(anyBoolean(), any(), any(), any(),
+                any(), any(), any());
+    }
+
+    @Test
+    void unsupportedSummaryFilterIsRejectedAsInvalidRequest() {
+        HpcException exception = assertThrows(HpcException.class,
+                () -> busService.getMigrationTaskSummary(1, 200, "mine", null, null, null, null, null, null,
+                        "unsupported"));
+
+        assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, exception.getErrorType());
+        verifyNoMoreInteractions(dataMigrationService, securityService);
     }
 
     @Test
@@ -88,7 +213,7 @@ class HpcDataMigrationDashboardTest {
         when(dataMigrationService.countDashboardMigrationTasks(false, "admin", null, null, null, null, null))
                 .thenReturn(0);
 
-        var summary = busService.getMigrationTaskSummary(1, 200, "mine", "another-user", null, null, null, null, null);
+        var summary = busService.getMigrationTaskSummary(1, 200, "mine", "another-user", null, null, null, null, null, null);
 
         assertEquals(0, summary.getTotalCount());
         verify(dataMigrationService).countDashboardMigrationTasks(true, "admin", null, null, null, null, null);
@@ -129,7 +254,7 @@ class HpcDataMigrationDashboardTest {
         when(dataMigrationService.getDashboardMigrationTasks(true, "owner", null, null, null, null, null, 0, 200))
                 .thenReturn(List.of(taskStatus));
 
-        var summary = busService.getMigrationTaskSummary(1, 200, "mine", null, null, null, null, null, null);
+        var summary = busService.getMigrationTaskSummary(1, 200, "mine", null, null, null, null, null, null, null);
 
         var row = summary.getTasks().get(0);
         assertEquals("Move / Rename", row.getTypeLabel());
@@ -219,6 +344,25 @@ class HpcDataMigrationDashboardTest {
         status.setInProgress(false);
         status.setResult(file);
         return status;
+    }
+
+    private HpcDataMigrationTaskStatus activeTask(String id, HpcDataMigrationStatus migrationStatus,
+            Calendar created) {
+        HpcDataMigrationTask task = new HpcDataMigrationTask();
+        task.setId(id);
+        task.setStatus(migrationStatus);
+        task.setType(HpcDataMigrationType.COLLECTION);
+        task.setCreated(created);
+        HpcDataMigrationTaskStatus status = new HpcDataMigrationTaskStatus();
+        status.setInProgress(true);
+        status.setTask(task);
+        return status;
+    }
+
+    private Calendar calendarAt(long epochMillis) {
+        Calendar calendar = Calendar.getInstance();
+        calendar.setTimeInMillis(epochMillis);
+        return calendar;
     }
 
     private HpcRequestInvoker invoker(HpcUserRole role, String userId) {

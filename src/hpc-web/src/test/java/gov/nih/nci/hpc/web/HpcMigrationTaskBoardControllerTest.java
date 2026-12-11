@@ -229,10 +229,11 @@ class HpcMigrationTaskBoardControllerTest {
             assertTrue(lastQuery.contains("type=COLLECTION&statusOrResult=FAILED&createdFrom=2026-01-01"
                     + "&createdTo=2026-02-01"), lastQuery);
             assertFalse(lastQuery.contains("configurationId") || lastQuery.contains("userId"), lastQuery);
-            mvc.perform(get("/migrationtask?taskId=move&scope=mine&boardPage=2").session(session))
+            mvc.perform(get("/migrationtask?taskId=move&scope=mine&boardPage=2&summaryFilter=all").session(session))
                     .andExpect(content().string(containsString(
                             "href=\"/migrationtasks?scope=mine&amp;page=2&amp;pageSize=200&amp;type=COLLECTION"
-                                    + "&amp;statusOrResult=FAILED&amp;createdFrom=2026-01-01&amp;createdTo=2026-01-31\"")));
+                                    + "&amp;statusOrResult=FAILED&amp;createdFrom=2026-01-01&amp;createdTo=2026-01-31"
+                                    + "&amp;summaryFilter=all\"")));
 
             mvc.perform(get("/migrationtasks?type=BOGUS&createdFrom=2026-02-01&createdTo=2026-01-01")
                     .session(session))
@@ -240,6 +241,248 @@ class HpcMigrationTaskBoardControllerTest {
         } finally {
             api.stop(0);
         }
+    }
+
+    @Test
+    void summaryFilterIsPaginatedAndRestoredFromTaskDetails() throws Exception {
+        HttpServer api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        api.createContext("/tasks", this::serveSummaryTask);
+        api.start();
+        try {
+            var controller = new HpcMigrationTaskBoardController();
+            ReflectionTestUtils.setField(controller, "migrationTasksURL",
+                    "http://127.0.0.1:" + api.getAddress().getPort() + "/tasks");
+            var resolver = new ClassLoaderTemplateResolver();
+            resolver.setPrefix("templates/");
+            resolver.setSuffix(".html");
+            resolver.setTemplateMode("HTML");
+            var engine = new SpringTemplateEngine();
+            engine.setTemplateResolver(resolver);
+            var views = new ThymeleafViewResolver();
+            views.setTemplateEngine(engine);
+            var mvc = MockMvcBuilders.standaloneSetup(controller).setViewResolvers(views).build();
+            var session = new MockHttpSession();
+            var user = new HpcUserDTO();
+            user.setUserId("owner");
+            user.setUserRole("USER");
+            session.setAttribute("hpcUser", user);
+            session.setAttribute("hpcUserToken", "fixture");
+
+            var boardResponse = mvc.perform(get("/dme/migrationtasks").contextPath("/dme").session(session)
+                    .param("page", "2").param("pageSize", "200").param("summaryFilter", "long-running"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            String boardQuery = lastQuery;
+            assertTrue(boardQuery.contains("page=2&pageSize=200&scope=mine&summaryFilter=long-running"), boardQuery);
+            assertTrue(boardResponse.contains("Current page <span>2</span> of <span>3</span>"));
+            assertTrue(boardResponse.contains("aria-pressed=\"true\""));
+            assertTrue(boardResponse.contains("RECEIVED</span>"));
+            assertTrue(boardResponse.contains("IN_PROGRESS</span>"));
+            assertTrue(boardResponse.contains("aria-label=\"Long-running task\">Long-running</span>"));
+            assertTrue(boardResponse.contains(
+                    "/dme/migrationtasks?page=1&amp;pageSize=200&amp;scope=mine&amp;summaryFilter=completed"));
+            assertTrue(boardResponse.contains(
+                    "/dme/migrationtasks?page=1&amp;pageSize=200&amp;scope=mine&amp;summaryFilter=failed"));
+            assertTrue(boardResponse.contains(
+                    "/dme/migrationtasks?page=1&amp;pageSize=200&amp;scope=mine&amp;summaryFilter=all"));
+            assertTrue(boardResponse.contains(
+                    "/dme/migrationtasks?page=3&amp;pageSize=200&amp;scope=mine&amp;summaryFilter=long-running"));
+            assertTrue(boardResponse.contains(
+                    "/dme/migrationtask?taskId=waiting&amp;scope=mine&amp;boardPage=2&amp;pageSize=200"
+                            + "&amp;summaryFilter=long-running"));
+
+            mvc.perform(get("/dme/migrationtask?taskId=waiting&scope=mine&boardPage=2&pageSize=200"
+                    + "&summaryFilter=long-running").contextPath("/dme").session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString(
+                            "/dme/migrationtasks?scope=mine&amp;page=2&amp;pageSize=200&amp;summaryFilter=long-running")));
+        } finally {
+            api.stop(0);
+        }
+    }
+
+    @Test
+    void summaryTilesShowZeroCountsAndStayHiddenWhenSummaryIsUnavailable() throws Exception {
+        HttpServer api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        api.createContext("/tasks", this::serveSummaryState);
+        api.start();
+        try {
+            var controller = new HpcMigrationTaskBoardController();
+            ReflectionTestUtils.setField(controller, "migrationTasksURL",
+                    "http://127.0.0.1:" + api.getAddress().getPort() + "/tasks");
+            var resolver = new ClassLoaderTemplateResolver();
+            resolver.setPrefix("templates/");
+            resolver.setSuffix(".html");
+            resolver.setTemplateMode("HTML");
+            var engine = new SpringTemplateEngine();
+            engine.setTemplateResolver(resolver);
+            var views = new ThymeleafViewResolver();
+            views.setTemplateEngine(engine);
+            var mvc = MockMvcBuilders.standaloneSetup(controller).setViewResolvers(views).build();
+            var session = new MockHttpSession();
+            var user = new HpcUserDTO();
+            user.setUserId("owner");
+            user.setUserRole("USER");
+            session.setAttribute("hpcUser", user);
+            session.setAttribute("hpcUserToken", "fixture");
+
+            mvc.perform(get("/migrationtasks?summaryFilter=all").session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("migration-summary-tile")))
+                    .andExpect(content().string(containsString(">0</span>")));
+            mvc.perform(get("/migrationtasks?summaryFilter=completed").session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(not(containsString(
+                            "role=\"group\" aria-label=\"Migration task summary\""))));
+        } finally {
+            api.stop(0);
+        }
+    }
+
+    @Test
+    void categoryEndpointFindsLaterFailuresAndReturnsMatchingLongRunningRows() throws Exception {
+        HttpServer api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        api.createContext("/tasks", this::serveCategoryTask);
+        api.start();
+        try {
+            var controller = new HpcMigrationTaskBoardController();
+            ReflectionTestUtils.setField(controller, "migrationTasksURL",
+                    "http://127.0.0.1:" + api.getAddress().getPort() + "/tasks");
+            var resolver = new ClassLoaderTemplateResolver();
+            resolver.setPrefix("templates/");
+            resolver.setSuffix(".html");
+            resolver.setTemplateMode("HTML");
+            var engine = new SpringTemplateEngine();
+            engine.setTemplateResolver(resolver);
+            var views = new ThymeleafViewResolver();
+            views.setTemplateEngine(engine);
+            var mvc = MockMvcBuilders.standaloneSetup(controller).setViewResolvers(views).build();
+            var session = new MockHttpSession();
+            var user = new HpcUserDTO();
+            user.setUserId("owner");
+            user.setUserRole("USER");
+            session.setAttribute("hpcUser", user);
+            session.setAttribute("hpcUserToken", "fixture");
+
+            var allTasks = mvc.perform(get("/migrationtasks?page=1&pageSize=200&summaryFilter=all").session(session))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertTrue(lastQuery.contains("page=1&pageSize=200&scope=mine&summaryFilter=all"), lastQuery);
+            assertTrue(allTasks.contains("Total Records: <span>401</span>"));
+            assertTrue(allTasks.contains(">recent<"));
+            assertFalse(allTasks.contains(">failed-later<"));
+            assertTrue(allTasks.contains(
+                    "/migrationtasks?page=2&amp;pageSize=200&amp;scope=mine&amp;summaryFilter=all"));
+
+            var failures = mvc.perform(get("/migrationtasks?page=1&pageSize=200&summaryFilter=failed").session(session))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertTrue(lastQuery.contains("summaryFilter=failed"), lastQuery);
+            assertTrue(failures.contains("Total Records: <span>3</span>"));
+            assertTrue(failures.contains(">failed-later<"));
+            assertTrue(failures.contains("Completed"));
+            assertTrue(failures.contains(">5</span>"));
+            assertTrue(failures.contains(">3</span>"));
+            assertTrue(failures.contains(">2</span>"));
+
+            var longRunning = mvc.perform(
+                    get("/migrationtasks?page=1&pageSize=200&summaryFilter=long-running").session(session))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertTrue(lastQuery.contains("summaryFilter=long-running"), lastQuery);
+            assertTrue(longRunning.contains("Total Records: <span>2</span>"));
+            assertTrue(longRunning.contains("RECEIVED</span>"));
+            assertTrue(longRunning.contains("IN_PROGRESS</span>"));
+            assertEquals(2, longRunning.split("aria-label=\"Long-running task\">Long-running</span>", -1).length - 1);
+        } finally {
+            api.stop(0);
+        }
+    }
+
+    private void serveSummaryTask(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            lastQuery = exchange.getRequestURI().getRawQuery();
+            if (!"Bearer fixture".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                exchange.sendResponseHeaders(401, -1);
+                return;
+            }
+            String body = switch (exchange.getRequestURI().getPath()) {
+                case "/tasks" -> """
+                        {"tasks":[
+                          {"taskId":"waiting","type":"COLLECTION","status":"RECEIVED","active":true,"longRunning":true},
+                          {"taskId":"running","type":"COLLECTION","status":"IN_PROGRESS","active":true,"longRunning":true}
+                        ],"summaryCounts":{"completedCount":5,"failedCount":3,"longRunningCount":401},
+                        "page":2,"pageSize":200,"totalCount":401}
+                        """;
+                case "/tasks/waiting" -> """
+                        {"task":{"taskId":"waiting","type":"COLLECTION","status":"RECEIVED","active":true},
+                        "files":[],"page":1,"pageSize":200,"totalCount":0}
+                        """;
+                default -> null;
+            };
+            writeJsonResponse(exchange, body);
+        }
+    }
+
+    private void serveSummaryState(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            lastQuery = exchange.getRequestURI().getRawQuery();
+            if (!"Bearer fixture".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                exchange.sendResponseHeaders(401, -1);
+                return;
+            }
+            String body = lastQuery != null && lastQuery.contains("summaryFilter=completed")
+                    ? """
+                            {"tasks":[],"page":1,"pageSize":200,"totalCount":0}
+                            """
+                    : """
+                            {"tasks":[],"summaryCounts":{"completedCount":0,"failedCount":0,"longRunningCount":0},
+                            "page":1,"pageSize":200,"totalCount":0}
+                            """;
+            writeJsonResponse(exchange, body);
+        }
+    }
+
+    private void serveCategoryTask(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            lastQuery = exchange.getRequestURI().getRawQuery();
+            if (!"Bearer fixture".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                exchange.sendResponseHeaders(401, -1);
+                return;
+            }
+            String body = lastQuery != null && lastQuery.contains("summaryFilter=failed")
+                    ? """
+                            {"tasks":[
+                              {"taskId":"failed-later","type":"COLLECTION","result":"FAILED","active":false},
+                              {"taskId":"failed-later-2","type":"COLLECTION","result":"FAILED","active":false},
+                              {"taskId":"failed-later-3","type":"COLLECTION","result":"FAILED","active":false}
+                            ],"summaryCounts":{"completedCount":5,"failedCount":3,"longRunningCount":2},
+                            "page":1,"pageSize":200,"totalCount":3}
+                            """
+                    : lastQuery != null && lastQuery.contains("summaryFilter=long-running")
+                            ? """
+                                    {"tasks":[
+                                      {"taskId":"waiting","type":"COLLECTION","status":"RECEIVED","active":true,
+                                       "longRunning":true},
+                                      {"taskId":"running","type":"COLLECTION","status":"IN_PROGRESS","active":true,
+                                       "longRunning":true}
+                                    ],"summaryCounts":{"completedCount":5,"failedCount":3,"longRunningCount":2},
+                                    "page":1,"pageSize":200,"totalCount":2}
+                                    """
+                            : """
+                                    {"tasks":[{"taskId":"recent","type":"COLLECTION","status":"IN_PROGRESS",
+                                      "active":true}],"summaryCounts":{"completedCount":5,"failedCount":3,
+                                      "longRunningCount":2},"page":1,"pageSize":200,"totalCount":401}
+                                    """;
+            writeJsonResponse(exchange, body);
+        }
+    }
+
+    private void writeJsonResponse(HttpExchange exchange, String body) throws IOException {
+        if (body == null) {
+            exchange.sendResponseHeaders(404, -1);
+            return;
+        }
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(200, bytes.length);
+        exchange.getResponseBody().write(bytes);
     }
 
     private void serveTask(HttpExchange exchange) throws IOException {

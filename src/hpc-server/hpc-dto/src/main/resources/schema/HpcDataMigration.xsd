@@ -86,7 +86,16 @@
 				<xsd:element name="retryTaskId" type="xsd:string" minOccurs="0" />
 				<xsd:element name="retryUserId" type="xsd:string" minOccurs="0" />
 				<xsd:element name="errorMessage" type="xsd:string" minOccurs="0" />
+				<xsd:element name="longRunning" type="xsd:boolean" minOccurs="0" />
 				<xsd:element name="active" type="xsd:boolean" />
+		</xsd:sequence>
+	</xsd:complexType>
+
+	<xsd:complexType name="HpcMigrationTaskSummaryCountsDTO">
+		<xsd:sequence>
+			<xsd:element name="completedCount" type="xsd:int" />
+			<xsd:element name="failedCount" type="xsd:int" />
+			<xsd:element name="longRunningCount" type="xsd:int" />
 		</xsd:sequence>
 	</xsd:complexType>
 
@@ -95,6 +104,8 @@
 			<xsd:sequence>
 				<xsd:element name="tasks" type="hpc-dto-datamigration:HpcMigrationTaskSummaryRowDTO"
 					minOccurs="0" maxOccurs="unbounded" />
+				<xsd:element name="summaryCounts"
+					type="hpc-dto-datamigration:HpcMigrationTaskSummaryCountsDTO" minOccurs="0" />
 				<xsd:element name="page" type="xsd:int" />
 				<xsd:element name="pageSize" type="xsd:int" />
 				<xsd:element name="totalCount" type="xsd:int" />

@@ -416,8 +416,20 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 	public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
 			String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo, int offset,
 			int limit) throws HpcException {
+		return getDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId, createdFrom,
+				createdTo, null, null, offset, limit);
+	}
+
+	@Override
+	public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+			String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo,
+			String summaryFilter, Timestamp longRunningBefore, int offset, int limit) throws HpcException {
 		if (offset < 0 || limit < 1) {
 			throw new HpcException("Invalid dashboard page offset or limit", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		validateDashboardSummaryFilter(summaryFilter, longRunningBefore);
+		if (!dashboardCategoryMatches(active, summaryFilter)) {
+			return List.of();
 		}
 		try {
 			List<Object> parameters = new ArrayList<>();
@@ -431,6 +443,7 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 			}
 			appendDashboardTaskFilters(sql, parameters, active, userId, type, statusOrResult, configurationId,
 					createdFrom, createdTo);
+			appendDashboardCategoryFilter(sql, parameters, active, summaryFilter, longRunningBefore);
 			sql.append(" order by TASK.CREATED desc, TASK.ID desc offset ? rows fetch next ? rows only");
 			sql.append(DASHBOARD_PAGE_SIZES_SQL.formatted(DASHBOARD_FILE_TYPES,
 					userId != null ? " and CHILD.USER_ID = TASK.USER_ID" : "", columns));
@@ -446,6 +459,18 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 	@Override
 	public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
 			String configurationId, Timestamp createdFrom, Timestamp createdTo) throws HpcException {
+		return countDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId, createdFrom,
+				createdTo, null, null);
+	}
+
+	@Override
+	public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+			String configurationId, Timestamp createdFrom, Timestamp createdTo, String summaryFilter,
+			Timestamp longRunningBefore) throws HpcException {
+		validateDashboardSummaryFilter(summaryFilter, longRunningBefore);
+		if (!dashboardCategoryMatches(active, summaryFilter)) {
+			return 0;
+		}
 		try {
 			List<Object> parameters = new ArrayList<>();
 			StringBuilder sql = new StringBuilder(active
@@ -455,10 +480,43 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 					: "select count(*) from HPC_DATA_MIGRATION_TASK_RESULT TASK where TASK.PARENT_ID is null");
 			appendDashboardTaskFilters(sql, parameters, active, userId, type, statusOrResult, configurationId,
 					createdFrom, createdTo);
+			appendDashboardCategoryFilter(sql, parameters, active, summaryFilter, longRunningBefore);
 			Integer count = jdbcTemplate.queryForObject(sql.toString(), Integer.class, parameters.toArray());
 			return count != null ? count : 0;
 		} catch (DataAccessException e) {
 			throw new HpcException("Failed to count dashboard migration tasks: " + e.getMessage(),
+					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE, e);
+		}
+	}
+
+	@Override
+	public Map<String, Integer> getDashboardMigrationTaskSummaryCounts(String userId, String type,
+			String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo,
+			Timestamp longRunningBefore) throws HpcException {
+		validateDashboardSummaryFilter("long-running", longRunningBefore);
+		try {
+			List<Object> parameters = new ArrayList<>();
+			StringBuilder sql = new StringBuilder("select ");
+			appendDashboardSummaryCount(sql, parameters, false, "TASK.RESULT in ('COMPLETED', "
+					+ "'COMPLETED_IGNORED_ITEMS')", "COMPLETED_COUNT", userId, type, statusOrResult,
+					configurationId, createdFrom, createdTo, null);
+			sql.append(", ");
+			appendDashboardSummaryCount(sql, parameters, false, "TASK.RESULT = 'FAILED'", "FAILED_COUNT",
+					userId, type, statusOrResult, configurationId, createdFrom, createdTo, null);
+			sql.append(", ");
+			appendDashboardSummaryCount(sql, parameters, true,
+					"TASK.STATUS in ('RECEIVED', 'AUTO_TIERING_RECEIVED', 'IN_PROGRESS') "
+							+ "and TASK.CREATED <= ?",
+					"LONG_RUNNING_COUNT", userId, type, statusOrResult, configurationId, createdFrom, createdTo,
+					longRunningBefore);
+			sql.append(" from dual");
+
+			return jdbcTemplate.queryForObject(sql.toString(), (rs, rowNum) -> Map.of(
+					"completed", rs.getInt("COMPLETED_COUNT"),
+					"failed", rs.getInt("FAILED_COUNT"),
+					"long-running", rs.getInt("LONG_RUNNING_COUNT")), parameters.toArray());
+		} catch (DataAccessException e) {
+			throw new HpcException("Failed to count dashboard migration task summary: " + e.getMessage(),
 					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE, e);
 		}
 	}
@@ -503,55 +561,7 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 		}
 	}
 
-	private String dashboardDetailRows(String predicate, String userId) {
-		String where = " where " + predicate + (userId != null ? " and TASK.USER_ID = ?" : "");
-		return "select " + DASHBOARD_TASK_COLUMNS
-				+ "TASK.DATA_SIZE, 0 as ACTIVE, null as STATUS, TASK.RESULT, TASK.COMPLETED, TASK.MESSAGE, "
-				+ "null as IN_PROCESS, null as PERCENT_COMPLETE from HPC_DATA_MIGRATION_TASK_RESULT TASK" + where
-				+ " union all select " + DASHBOARD_TASK_COLUMNS
-				+ "TASK.DATA_SIZE, 1, TASK.STATUS, null, null, null, TASK.IN_PROCESS, TASK.PERCENT_COMPLETE "
-				+ "from HPC_DATA_MIGRATION_TASK TASK" + where
-				+ " and not exists (select 1 from HPC_DATA_MIGRATION_TASK_RESULT RESULT where RESULT.ID = TASK.ID)";
-	}
-
-	private List<Object> dashboardDetailParameters(String taskId, String userId) {
-		List<Object> parameters = new ArrayList<>();
-		for (int arm = 0; arm < 2; arm++) {
-			parameters.add(taskId);
-			if (userId != null) {
-				parameters.add(userId);
-			}
-		}
-		return parameters;
-	}
-
-	private void appendDashboardTaskFilters(StringBuilder sql, List<Object> parameters, boolean active, String userId,
-			String type, String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo) {
-		if (userId != null) {
-			sql.append(" and TASK.USER_ID = ?");
-			parameters.add(userId);
-		}
-		if (type != null) {
-			sql.append(" and TASK.TYPE = ?");
-			parameters.add(type);
-		}
-		if (statusOrResult != null) {
-			sql.append(active ? " and TASK.STATUS = ?" : " and TASK.RESULT = ?");
-			parameters.add(statusOrResult);
-		}
-		if (configurationId != null) {
-			sql.append(" and TASK.CONFIGURATION_ID = ?");
-			parameters.add(configurationId);
-		}
-		if (createdFrom != null) {
-			sql.append(" and TASK.CREATED >= ?");
-			parameters.add(createdFrom);
-		}
-		if (createdTo != null) {
-			sql.append(" and TASK.CREATED < ?");
-			parameters.add(createdTo);
-		}
-	}
+	
 
 	@Override
 	public void upsertDataMigrationTask(HpcDataMigrationTask dataMigrationTask) throws HpcException {
@@ -932,4 +942,178 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE, e);
 		}
 	}
+	
+	// ---------------------------------------------------------------------//
+    // Helper Methods
+    // ---------------------------------------------------------------------//
+
+	/**
+	 * Dashboard detail rows query for both active and completed tasks.
+	 * 
+	 * @param predicate the where clause predicate to filter the tasks
+	 * @param userId the user ID to filter the tasks (optional)
+	 * @return
+	 */
+	private String dashboardDetailRows(String predicate, String userId) {
+      String where = " where " + predicate + (userId != null ? " and TASK.USER_ID = ?" : "");
+      return "select " + DASHBOARD_TASK_COLUMNS
+              + "TASK.DATA_SIZE, 0 as ACTIVE, null as STATUS, TASK.RESULT, TASK.COMPLETED, TASK.MESSAGE, "
+              + "null as IN_PROCESS, null as PERCENT_COMPLETE from HPC_DATA_MIGRATION_TASK_RESULT TASK" + where
+              + " union all select " + DASHBOARD_TASK_COLUMNS
+              + "TASK.DATA_SIZE, 1, TASK.STATUS, null, null, null, TASK.IN_PROCESS, TASK.PERCENT_COMPLETE "
+              + "from HPC_DATA_MIGRATION_TASK TASK" + where
+              + " and not exists (select 1 from HPC_DATA_MIGRATION_TASK_RESULT RESULT where RESULT.ID = TASK.ID)";
+  }
+
+  /**
+   *  Dashboard detail query parameters for both active and completed tasks.
+   *  
+   * @param taskId the task ID to filter the tasks
+   * @param userId the user ID to filter the tasks (optional)
+   * @return
+   */
+  private List<Object> dashboardDetailParameters(String taskId, String userId) {
+      List<Object> parameters = new ArrayList<>();
+      for (int arm = 0; arm < 2; arm++) {
+          parameters.add(taskId);
+          if (userId != null) {
+              parameters.add(userId);
+          }
+      }
+      return parameters;
+  }
+
+  /**
+   * Append dashboard task filters to the SQL query based on the provided parameters.
+   * 
+   * @param sql the SQL query builder
+   * @param parameters the list of parameters for the SQL query
+   * @param active a boolean indicating whether to filter for active tasks or completed tasks
+   * @param userId the user ID to filter the tasks (optional)
+   * @param type the task type to filter the tasks (optional)
+   * @param statusOrResult the task status or result to filter the tasks (optional)
+   * @param configurationId the configuration ID to filter the tasks (optional)
+   * @param createdFrom the timestamp to filter tasks created after this time (optional)
+   * @param createdTo the timestamp to filter tasks created before this time (optional)
+   */
+  private void appendDashboardTaskFilters(StringBuilder sql, List<Object> parameters, boolean active, String userId,
+          String type, String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo) {
+      if (userId != null) {
+          sql.append(" and TASK.USER_ID = ?");
+          parameters.add(userId);
+      }
+      if (type != null) {
+          sql.append(" and TASK.TYPE = ?");
+          parameters.add(type);
+      }
+      if (statusOrResult != null) {
+          sql.append(active ? " and TASK.STATUS = ?" : " and TASK.RESULT = ?");
+          parameters.add(statusOrResult);
+      }
+      if (configurationId != null) {
+          sql.append(" and TASK.CONFIGURATION_ID = ?");
+          parameters.add(configurationId);
+      }
+      if (createdFrom != null) {
+          sql.append(" and TASK.CREATED >= ?");
+          parameters.add(createdFrom);
+      }
+      if (createdTo != null) {
+          sql.append(" and TASK.CREATED < ?");
+          parameters.add(createdTo);
+      }
+  }
+
+  /**
+   * Validate the dashboard summary filter and long-running cutoff timestamp.
+   * 
+   * @param summaryFilter the summary filter to validate
+   * @param longRunningBefore the long-running cutoff timestamp to validate (required if summaryFilter is "long-running")
+   * @throws HpcException if the summary filter is invalid or if the long-running cutoff timestamp is required but not provided
+   */
+  private void validateDashboardSummaryFilter(String summaryFilter, Timestamp longRunningBefore)
+          throws HpcException {
+      if (summaryFilter != null && !"all".equals(summaryFilter) && !"completed".equals(summaryFilter)
+              && !"failed".equals(summaryFilter) && !"long-running".equals(summaryFilter)) {
+          throw new HpcException("Unknown migration task summary filter: " + summaryFilter,
+                  HpcErrorType.INVALID_REQUEST_INPUT);
+      }
+      if ("long-running".equals(summaryFilter) && longRunningBefore == null) {
+          throw new HpcException("Long-running migration task filter requires a creation-time cutoff",
+                  HpcErrorType.INVALID_REQUEST_INPUT);
+      }
+  }
+
+  /**
+   * Check if the dashboard category matches the provided summary filter.
+   * 
+   * @param active a boolean indicating whether to filter for active tasks or completed tasks
+   * @param summaryFilter the summary filter to check against
+   * @return
+   */
+  private boolean dashboardCategoryMatches(boolean active, String summaryFilter) {
+      if (summaryFilter == null || "all".equals(summaryFilter)) {
+          return true;
+      }
+      return active == "long-running".equals(summaryFilter);
+  }
+
+  /**
+   * Append the dashboard category filter to the SQL query based on the provided summary filter.
+   * 
+   * @param sql the SQL query builder
+   * @param parameters the list of parameters for the SQL query
+   * @param active a boolean indicating whether to filter for active tasks or completed tasks
+   * @param summaryFilter the summary filter to apply to the SQL query
+   * @param longRunningBefore the long-running cutoff timestamp to filter tasks created before this time
+   *        (required if summaryFilter is "long-running")
+   */
+  private void appendDashboardCategoryFilter(StringBuilder sql, List<Object> parameters, boolean active,
+          String summaryFilter, Timestamp longRunningBefore) {
+      if ("completed".equals(summaryFilter)) {
+          sql.append(" and TASK.RESULT in ('COMPLETED', 'COMPLETED_IGNORED_ITEMS')");
+      } else if ("failed".equals(summaryFilter)) {
+          sql.append(" and TASK.RESULT = 'FAILED'");
+      } else if ("long-running".equals(summaryFilter)) {
+          sql.append(" and TASK.STATUS in ('RECEIVED', 'AUTO_TIERING_RECEIVED', 'IN_PROGRESS') "
+                  + "and TASK.CREATED <= ?");
+          parameters.add(longRunningBefore);
+      }
+  }
+
+  /**
+   * Append the dashboard summary count query to the SQL query builder based on the provided parameters.
+   * 
+   * @param sql the SQL query builder
+   * @param parameters the list of parameters for the SQL query
+   * @param active a boolean indicating whether to filter for active tasks or completed tasks
+   * @param categoryPredicate a string representing the category predicate to filter the tasks
+   * @param alias a string representing the alias for the summary count in the SQL query
+   * @param userId the user ID to filter the tasks (optional)
+   * @param type the task type to filter the tasks (optional)
+   * @param statusOrResult the task status or result to filter the tasks (optional)
+   * @param configurationId the configuration ID to filter the tasks (optional)
+   * @param createdFrom the timestamp to filter tasks created after this time (optional)
+   * @param createdTo the timestamp to filter tasks created before this time (optional)
+   * @param longRunningBefore the long-running cutoff timestamp to filter tasks created before this time 
+   *        (optional, required if summaryFilter is "long-running")
+   */
+  private void appendDashboardSummaryCount(StringBuilder sql, List<Object> parameters, boolean active,
+          String categoryPredicate, String alias, String userId, String type, String statusOrResult,
+          String configurationId, Timestamp createdFrom, Timestamp createdTo, Timestamp longRunningBefore) {
+      sql.append("(select count(*) from ")
+              .append(active ? "HPC_DATA_MIGRATION_TASK" : "HPC_DATA_MIGRATION_TASK_RESULT")
+              .append(" TASK where TASK.PARENT_ID is null");
+      if (active) {
+          sql.append(" and not exists (select 1 from HPC_DATA_MIGRATION_TASK_RESULT RESULT "
+                  + "where RESULT.ID = TASK.ID)");
+      }
+      sql.append(" and ").append(categoryPredicate);
+      if (longRunningBefore != null) {
+          parameters.add(longRunningBefore);
+      }
+      appendDashboardTaskFilters(sql, parameters, active, userId, type, statusOrResult, configurationId,
+              createdFrom, createdTo);
+      sql.append(") ").append(alias);
+  }
 }

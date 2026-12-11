@@ -26,7 +26,7 @@
 			<div class="alert alert-info" role="alert" th:if="${retryTaskId}">
 				<a class="close" data-dismiss="alert">&times;</a>
 				<span th:text="${retryFailedItemsOnly ? 'Retry failed items migration request successful.' : 'Retry full migration request successful.'}"></span>
-				Task Id: <a th:href="@{/migrationtask(taskId=${retryTaskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize})}" th:text="${retryTaskId}"></a>
+				Task Id: <a th:href="@{/migrationtask(taskId=${retryTaskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize})} + ${summaryFilterQuery}" th:text="${retryTaskId}"></a>
 			</div>
 			<div class="panel panel-default" th:if="${detail != null}">
 				<div class="panel-heading">
@@ -40,6 +40,7 @@
 							<input type="hidden" name="scope" th:value="${scope}" />
 							<input type="hidden" name="boardPage" th:value="${boardPage}" />
 							<input type="hidden" name="pageSize" th:value="${pageSize}" />
+							<input type="hidden" name="summaryFilter" th:if="${summaryFilter != null}" th:value="${summaryFilter}" />
 							<button type="submit" class="btn btn-link btn-sm" title="Retry failed items" aria-label="Retry failed items">
 								<i class="fa fa-repeat" aria-hidden="true"></i></button>
 						</form>
@@ -51,6 +52,7 @@
 							<input type="hidden" name="scope" th:value="${scope}" />
 							<input type="hidden" name="boardPage" th:value="${boardPage}" />
 							<input type="hidden" name="pageSize" th:value="${pageSize}" />
+							<input type="hidden" name="summaryFilter" th:if="${summaryFilter != null}" th:value="${summaryFilter}" />
 							<button type="submit" class="btn btn-link btn-sm" title="Retry full migration" aria-label="Retry full migration">
 								<i class="fa fa-refresh" aria-hidden="true"></i></button>
 						</form>
@@ -110,13 +112,13 @@
 					</div>
 					<nav aria-label="Migration files pages" th:if="${totalPages > 1 or detail.page > 1}">
 						<a class="btn btn-default" th:if="${detail.page > 1}"
-							th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},page=1)}">First</a>
+							th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},page=1)} + ${summaryFilterQuery}">First</a>
 						<a class="btn btn-default" th:if="${detail.page > 1}"
-							th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},page=${detail.page - 1})}">Previous</a>
+							th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},page=${detail.page - 1})} + ${summaryFilterQuery}">Previous</a>
 						<a class="btn btn-default" th:if="${detail.page < totalPages}"
-							th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},page=${detail.page + 1})}">Next</a>
+							th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},page=${detail.page + 1})} + ${summaryFilterQuery}">Next</a>
 						<a class="btn btn-default" th:if="${detail.page < totalPages}"
-							th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},page=${totalPages})}">Last</a>
+							th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${boardPage},pageSize=${pageSize},page=${totalPages})} + ${summaryFilterQuery}">Last</a>
 					</nav>
 				</div>
 			</div>

@@ -53,6 +53,27 @@ public interface HpcDataMigrationDAO {
 			int limit) throws HpcException;
 
 	/**
+	 * Get a page of dashboard tasks narrowed by an optional summary category.
+	 *
+	 * @param active         True to query active tasks, false for completed tasks.
+     * @param userId         Optional owner filter.
+     * @param type           Optional migration type value.
+     * @param statusOrResult Optional active status or completed result value.
+     * @param configurationId Optional data management configuration filter.
+     * @param createdFrom    Optional inclusive lower created-time bound.
+     * @param createdTo      Optional exclusive upper created-time bound.
+	 * @param summaryFilter Optional category: all, completed, failed, or long-running.
+     * @param longRunningBefore Inclusive creation-time cutoff for open long-running tasks.
+	 * @param offset zero-based result offset.
+	 * @param limit maximum number of rows.
+	 * @return A page of task status rows.
+	 * @throws HpcException on database error.
+	 */
+	public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+			String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo,
+			String summaryFilter, Timestamp longRunningBefore, int offset, int limit) throws HpcException;
+
+	/**
 	 * Count top-level dashboard tasks matching the provided filters.
 	 *
 	 * @param active         True to count active tasks, false for completed tasks.
@@ -67,6 +88,42 @@ public interface HpcDataMigrationDAO {
 	 */
 	public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
 			String configurationId, Timestamp createdFrom, Timestamp createdTo) throws HpcException;
+
+	/**
+	 * Count dashboard tasks narrowed by an optional summary category.
+	 *
+	 * @param active         True to count active tasks, false for completed tasks.
+     * @param userId         Optional owner filter.
+     * @param type           Optional migration type value.
+     * @param statusOrResult Optional active status or completed result value.
+     * @param configurationId Optional data management configuration filter.
+     * @param createdFrom    Optional inclusive lower created-time bound.
+     * @param createdTo      Optional exclusive upper created-time bound.
+	 * @param summaryFilter Optional category: all, completed, failed, or long-running.
+     * @param longRunningBefore Inclusive creation-time cutoff for open long-running tasks.
+	 * @return Matching task count.
+	 * @throws HpcException
+	 */
+	public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+			String configurationId, Timestamp createdFrom, Timestamp createdTo, String summaryFilter,
+			Timestamp longRunningBefore) throws HpcException;
+
+	/**
+	 * Get scope-wide counts for the dashboard's completed, failed, and long-running categories.
+	 * 
+	 * @param userId the user ID to filter by (optional)
+	 * @param type the migration type to filter by (optional)
+	 * @param statusOrResult the migration status or result to filter by (optional)
+	 * @param configurationId the data management configuration ID to filter by (optional)
+	 * @param createdFrom Optional inclusive lower created-time bound
+	 * @param createdTo Optional exclusive upper created-time bound
+	 * @param longRunningBefore Inclusive creation-time cutoff for open long-running tasks
+	 * @return a map of summary category to count, e.g. {"completed": 10, "failed": 2, "long-running": 1}
+	 * @throws HpcException
+	 */
+	public Map<String, Integer> getDashboardMigrationTaskSummaryCounts(String userId, String type,
+			String statusOrResult, String configurationId, Timestamp createdFrom, Timestamp createdTo,
+			Timestamp longRunningBefore) throws HpcException;
 
 	/** 
 	 * Look up a top-level task, preferring the result. A non-null userId restricts ownership.

@@ -42,6 +42,7 @@ public interface HpcDataMigrationRestService {
 	 * @param configurationId configuration ID to filter by (optional)
 	 * @param createdFrom created from date to filter by (optional)
 	 * @param createdTo created to date to filter by (optional)
+	 * @param summaryFilter optional category: all, completed, failed, or long-running.
 	 * @return
 	 */
 	@GET
@@ -51,7 +52,8 @@ public interface HpcDataMigrationRestService {
 			@QueryParam("pageSize") Integer pageSize, @QueryParam("scope") String scope,
 			@QueryParam("userId") String userId, @QueryParam("type") String type,
 			@QueryParam("statusOrResult") String statusOrResult, @QueryParam("configurationId") String configurationId,
-			@QueryParam("createdFrom") String createdFrom, @QueryParam("createdTo") String createdTo);
+			@QueryParam("createdFrom") String createdFrom, @QueryParam("createdTo") String createdTo,
+			@QueryParam("summaryFilter") String summaryFilter);
 
 	/** 
 	 * Get migration task status, successful migrated bytes, and a paged file list.

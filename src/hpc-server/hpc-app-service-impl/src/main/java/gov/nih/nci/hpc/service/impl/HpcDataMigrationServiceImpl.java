@@ -619,17 +619,46 @@ public class HpcDataMigrationServiceImpl implements HpcDataMigrationService {
     public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
             String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo, int offset,
             int limit) throws HpcException {
+        return getDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId, createdFrom,
+                createdTo, null, null, offset, limit);
+    }
+
+    @Override
+    public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+            String summaryFilter, Calendar longRunningBefore, int offset, int limit) throws HpcException {
         return dataMigrationDAO.getDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId,
-                createdFrom != null ? new java.sql.Timestamp(createdFrom.getTimeInMillis()) : null,
-                createdTo != null ? new java.sql.Timestamp(createdTo.getTimeInMillis()) : null, offset, limit);
+                dashboardTimestamp(createdFrom), dashboardTimestamp(createdTo), summaryFilter,
+                dashboardTimestamp(longRunningBefore), offset, limit);
     }
 
     @Override
     public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
             String configurationId, Calendar createdFrom, Calendar createdTo) throws HpcException {
+        return countDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId, createdFrom,
+                createdTo, null, null);
+    }
+
+    @Override
+    public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+            String configurationId, Calendar createdFrom, Calendar createdTo, String summaryFilter,
+            Calendar longRunningBefore) throws HpcException {
         return dataMigrationDAO.countDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId,
-                createdFrom != null ? new java.sql.Timestamp(createdFrom.getTimeInMillis()) : null,
-                createdTo != null ? new java.sql.Timestamp(createdTo.getTimeInMillis()) : null);
+                dashboardTimestamp(createdFrom), dashboardTimestamp(createdTo), summaryFilter,
+                dashboardTimestamp(longRunningBefore));
+    }
+
+    @Override
+    public Map<String, Integer> getDashboardMigrationTaskSummaryCounts(String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+            Calendar longRunningBefore) throws HpcException {
+        return dataMigrationDAO.getDashboardMigrationTaskSummaryCounts(userId, type, statusOrResult,
+                configurationId, dashboardTimestamp(createdFrom), dashboardTimestamp(createdTo),
+                dashboardTimestamp(longRunningBefore));
+    }
+
+    private java.sql.Timestamp dashboardTimestamp(Calendar calendar) {
+        return calendar != null ? new java.sql.Timestamp(calendar.getTimeInMillis()) : null;
     }
 
     @Override

@@ -53,6 +53,32 @@ thead input {
 #migrationFilterToggle.collapsed .fa-chevron-down {
 	transform: rotate(-90deg);
 }
+
+.migration-summary-tile {
+	display: block;
+	margin-bottom: 10px;
+	padding: 15px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.migration-summary-tile:hover,
+.migration-summary-tile:focus {
+	color: inherit;
+	text-decoration: none;
+}
+
+.migration-summary-tile.active {
+	border: 2px solid #337ab7;
+	box-shadow: 0 0 0 2px rgba(51, 122, 183, 0.15);
+}
+
+.migration-summary-count {
+	display: block;
+	font-size: 24px;
+	font-weight: bold;
+	margin-top: 5px;
+}
 </style>
 </head>
 <body>
@@ -110,6 +136,7 @@ thead input {
 											<input type="hidden" name="scope" th:value="${scope}" />
 											<input type="hidden" name="pageSize" th:value="${pageSize}" />
 											<input type="hidden" name="page" value="1" />
+											<input type="hidden" name="summaryFilter" th:value="${summaryFilter}" />
 											<div class="row">
 												<div class="form-group col-md-3" th:if="${admin and scope == 'all'}">
 													<label for="filterUserId">User ID</label>
@@ -152,7 +179,7 @@ thead input {
 												<div class="form-group col-md-6" style="padding-top: 25px;">
 													<button type="submit" class="btn btn-md btn-primary">Search</button>&nbsp;
 													<a class="btn btn-md btn-default"
-														th:href="@{/migrationtasks(scope=${scope},page=1,pageSize=${pageSize})}">Clear</a>
+														th:href="@{/migrationtasks(scope=${scope},page=1,pageSize=${pageSize},summaryFilter=${summaryFilter})}">Clear</a>
 												</div>
 											</div>
 										</form>
@@ -161,6 +188,46 @@ thead input {
 							</div>
 
 							<div class="alert alert-danger" role="alert" th:if="${errorMessage}" th:text="${errorMessage}"></div>
+
+							<div class="row" role="group" aria-label="Migration task summary"
+								th:if="${summaryCounts != null}">
+								<div class="col-sm-4">
+									<a class="panel panel-default migration-summary-tile"
+										th:classappend="${summaryFilter == 'completed'} ? 'active' : ''"
+										th:attr="aria-pressed=${summaryFilter == 'completed'}"
+										th:href="@{/migrationtasks(page=1,pageSize=${pageSize},scope=${scope},summaryFilter='completed')} + ${filterOnlyQuery}">
+										<span>Completed</span>
+										<span class="migration-summary-count" aria-live="polite"
+											th:text="${summaryCounts.completedCount}"></span>
+									</a>
+								</div>
+								<div class="col-sm-4">
+									<a class="panel panel-default migration-summary-tile"
+										th:classappend="${summaryFilter == 'failed'} ? 'active' : ''"
+										th:attr="aria-pressed=${summaryFilter == 'failed'}"
+										th:href="@{/migrationtasks(page=1,pageSize=${pageSize},scope=${scope},summaryFilter='failed')} + ${filterOnlyQuery}">
+										<span>Failed</span>
+										<span class="migration-summary-count" aria-live="polite"
+											th:text="${summaryCounts.failedCount}"></span>
+									</a>
+								</div>
+								<div class="col-sm-4">
+									<a class="panel panel-default migration-summary-tile"
+										th:classappend="${summaryFilter == 'long-running'} ? 'active' : ''"
+										th:attr="aria-pressed=${summaryFilter == 'long-running'}"
+										th:href="@{/migrationtasks(page=1,pageSize=${pageSize},scope=${scope},summaryFilter='long-running')} + ${filterOnlyQuery}">
+										<span>Long-running</span>
+										<span class="migration-summary-count" aria-live="polite"
+											th:text="${summaryCounts.longRunningCount}"></span>
+									</a>
+								</div>
+								<div class="col-md-12" th:if="${summaryFilter != 'all'}">
+									<a class="btn btn-default btn-sm"
+										th:href="@{/migrationtasks(page=1,pageSize=${pageSize},scope=${scope},summaryFilter='all')} + ${filterOnlyQuery}">
+										Clear tile filter
+									</a>
+								</div>
+							</div>
 
 							<div style="text-align: right" th:if="${totalCount > 0}">
 								<p>Current page <span th:text="${page}"/> of <span th:text="${totalPages}"/>&nbsp;&nbsp;|&nbsp;&nbsp;Page Size: <span th:text="${pageSize}"/>&nbsp;&nbsp;|&nbsp;&nbsp;Total Records: <span th:text="${totalCount}"/></p>
@@ -200,11 +267,15 @@ thead input {
 										<tr th:each="task : ${tasks}">
 											<td th:if="${admin}" th:text="${task.userId}"></td>
 											<td style="white-space: nowrap;">
-												<a th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${page},pageSize=${pageSize})}"
+												<a th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${page},pageSize=${pageSize},summaryFilter=${summaryFilter})}"
 													th:text="${task.taskId}"></a>
 											</td>
 											<td th:text="${task.typeLabel != null ? task.typeLabel : task.type}"></td>
-											<td th:text="${task.active ? task.status : task.result}"></td>
+											<td>
+												<span th:text="${task.active ? task.status : task.result}"></span>
+												<span class="label label-warning" th:if="${task.longRunning == true}"
+													aria-label="Long-running task">Long-running</span>
+											</td>
 											<td th:text="${task.path}"></td>
 											<td th:title="${task.sourceConfigurationId}"
 												th:insert="~{migrationarchive :: archive(${task.sourceConfigurationId}, ${task.sourceBucket}, ${task.sourceObjectId}, ${task.sourceStorageClass}, ${task.sourcePosixPath})}"></td>

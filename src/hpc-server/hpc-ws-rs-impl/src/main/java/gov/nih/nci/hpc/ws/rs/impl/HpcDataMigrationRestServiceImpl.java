@@ -68,13 +68,14 @@ public class HpcDataMigrationRestServiceImpl extends HpcRestServiceImpl implemen
 
 	@Override
 	public Response getMigrationTaskSummary(Integer page, Integer pageSize, String scope, String userId, String type,
-			String statusOrResult, String configurationId, String createdFrom, String createdTo) {
+			String statusOrResult, String configurationId, String createdFrom, String createdTo, String summaryFilter) {
 		long started = System.nanoTime();
 		int requestedPage = page != null ? page : 1;
 		int requestedPageSize = pageSize != null ? pageSize : 200;
 		try {
 			var summary = dataMigrationBusService.getMigrationTaskSummary(requestedPage, requestedPageSize, scope,
-					userId, type, statusOrResult, configurationId, parseDate(createdFrom), parseDate(createdTo));
+					userId, type, statusOrResult, configurationId, parseDate(createdFrom), parseDate(createdTo),
+					summaryFilter);
 			logger.info("Migration task summary retrieved: scope={}, page={}, pageSize={}, count={}, durationMs={}",
 					scope, requestedPage, requestedPageSize, summary.getTotalCount(),
 					(System.nanoTime() - started) / 1_000_000);

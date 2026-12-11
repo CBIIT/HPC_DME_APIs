@@ -49,6 +49,7 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
             @RequestParam(required = false) String statusOrResult,
             @RequestParam(required = false) String configurationId,
             @RequestParam(required = false) String createdFrom, @RequestParam(required = false) String createdTo,
+            @RequestParam(required = false) String summaryFilter,
             HttpSession session, Model model) {
         String authToken = (String) session.getAttribute("hpcUserToken");
         HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");
@@ -56,6 +57,10 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
             return "redirect:/";
         }
         boolean admin = HpcIdentityUtil.isUserSystemAdmin(session);
+        summaryFilter = normalizeSummaryFilter(summaryFilter);
+        if (summaryFilter == null) {
+            summaryFilter = "all";
+        }
         if (page < 1) {
             page = 1;
         }
@@ -88,7 +93,8 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         HpcMigrationTaskSummaryDTO summary = null;
         try {
             if (!migrationTasksURL.isBlank() && !model.containsAttribute("errorMessage")) {
-                String serviceURL = buildServiceURL(page, pageSize, effectiveScope, filters, fromDate, toDate);
+                String serviceURL = buildServiceURL(page, pageSize, effectiveScope, filters, fromDate, toDate,
+                        summaryFilter);
                 summary = HpcClientUtil.getMigrationTaskSummary(authToken, serviceURL, sslCertPath,
                         sslCertPassword);
             }
@@ -102,6 +108,8 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         int totalCount = summary != null ? summary.getTotalCount() : 0;
         int totalPages = Math.max(1, (int) Math.ceil((double) totalCount / pageSize));
         model.addAttribute("tasks", summary != null ? summary.getTasks() : java.util.Collections.emptyList());
+        model.addAttribute("summaryCounts", summary != null ? summary.getSummaryCounts() : null);
+        model.addAttribute("summaryFilter", summaryFilter);
         model.addAttribute("page", page);
         model.addAttribute("pageSize", pageSize);
         model.addAttribute("totalCount", totalCount);
@@ -109,9 +117,11 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         model.addAttribute("admin", admin);
         model.addAttribute("scope", effectiveScope);
         model.addAttribute("filters", filters);
-        String filterQuery = filterQuery(filters);
+        String filterOnlyQuery = filterQuery(filters, null);
+        String filterQuery = filterQuery(filters, summaryFilter);
+        model.addAttribute("filterOnlyQuery", filterOnlyQuery);
         model.addAttribute("filterQuery", filterQuery);
-        session.setAttribute(BOARD_FILTER_QUERY, filterQuery);
+        session.setAttribute(BOARD_FILTER_QUERY, filterOnlyQuery);
         model.addAttribute("typeOptions", typeOptions());
         model.addAttribute("statusOptions", statusOptions());
         return "migrationtaskboard";
@@ -120,7 +130,8 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
     @GetMapping("/migrationtask")
     public String detail(@RequestParam String taskId, @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "1") int boardPage, @RequestParam(defaultValue = "200") int pageSize,
-            @RequestParam(required = false) String scope, HttpSession session, Model model) {
+            @RequestParam(required = false) String scope, @RequestParam(required = false) String summaryFilter,
+            HttpSession session, Model model) {
         String authToken = (String) session.getAttribute("hpcUserToken");
         HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");
         if (authToken == null || user == null) {
@@ -129,12 +140,16 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
 
         boolean admin = HpcIdentityUtil.isUserSystemAdmin(session);
         String effectiveScope = effectiveScope(admin, scope);
+        summaryFilter = normalizeSummaryFilter(summaryFilter);
         pageSize = normalizePageSize(pageSize);
         model.addAttribute("scope", effectiveScope);
+        model.addAttribute("summaryFilter", summaryFilter);
+        model.addAttribute("summaryFilterQuery", filterQuery(Map.of(), summaryFilter));
         model.addAttribute("boardPage", Math.max(1, boardPage));
         model.addAttribute("pageSize", pageSize);
         Object boardFilterQuery = session.getAttribute(BOARD_FILTER_QUERY);
-        model.addAttribute("boardFilterQuery", boardFilterQuery instanceof String query ? query : "");
+        String filterOnlyQuery = boardFilterQuery instanceof String query ? query : "";
+        model.addAttribute("boardFilterQuery", filterOnlyQuery + filterQuery(Map.of(), summaryFilter));
 
         if (taskId.isBlank() || taskId.length() > 50) {
             model.addAttribute("errorMessage", "Invalid migration task ID.");
@@ -173,7 +188,8 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
     public String retry(@RequestParam String taskId, @RequestParam String type,
             @RequestParam(defaultValue = "true") boolean failedItemsOnly,
             @RequestParam(defaultValue = "1") int boardPage, @RequestParam(defaultValue = "200") int pageSize,
-            @RequestParam(required = false) String scope, HttpSession session,
+            @RequestParam(required = false) String scope, @RequestParam(required = false) String summaryFilter,
+            HttpSession session,
             RedirectAttributes redirectAttributes) {
         String authToken = (String) session.getAttribute("hpcUserToken");
         HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");
@@ -187,6 +203,10 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         redirectAttributes.addAttribute("scope", effectiveScope);
         redirectAttributes.addAttribute("boardPage", boardPage);
         redirectAttributes.addAttribute("pageSize", pageSize);
+        summaryFilter = normalizeSummaryFilter(summaryFilter);
+        if (summaryFilter != null) {
+            redirectAttributes.addAttribute("summaryFilter", summaryFilter);
+        }
         if (taskId.isBlank() || taskId.length() > 50) {
             redirectAttributes.addFlashAttribute("retryError", "Invalid migration task ID.");
             return "redirect:/migrationtasks";
@@ -243,7 +263,7 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
     }
 
     private String buildServiceURL(int page, int pageSize, String scope, Map<String, String> filters,
-            LocalDate fromDate, LocalDate toDate) {
+            LocalDate fromDate, LocalDate toDate, String summaryFilter) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(migrationTasksURL)
                 .queryParam("page", page)
                 .queryParam("pageSize", pageSize)
@@ -260,6 +280,7 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         if (toDate != null) {
             builder.queryParam("createdTo", toDate.plusDays(1).toString());
         }
+        builder.queryParam("summaryFilter", summaryFilter);
         return builder.build().encode().toUriString();
     }
 
@@ -280,11 +301,20 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
         }
     }
 
-    private static String filterQuery(Map<String, String> filters) {
+    private static String filterQuery(Map<String, String> filters, String summaryFilter) {
         UriComponentsBuilder builder = UriComponentsBuilder.newInstance();
         filters.forEach(builder::queryParam);
+        if (summaryFilter != null) {
+            builder.queryParam("summaryFilter", summaryFilter);
+        }
         String query = builder.build().encode().getQuery();
         return query == null ? "" : "&" + query;
+    }
+
+    private static String normalizeSummaryFilter(String summaryFilter) {
+        return summaryFilter != null
+                && List.of("all", "completed", "failed", "long-running").contains(summaryFilter)
+                        ? summaryFilter : null;
     }
 
     private static Map<String, String> typeOptions() {
