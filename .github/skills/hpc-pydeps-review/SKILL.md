@@ -27,6 +27,7 @@ Python projects in the repo, and the command that runs each one end to end (from
 - If the env file is missing, offer only the "skip the E2E script run" path, and tell the user how to create it (`cp dme_access_time.env.example .dme_access_time.env && chmod 600 .dme_access_time.env`).
 - If the user names their own wrapper command or alias instead, use it, but never print its definition. Run aliases with `bash -c 'shopt -s expand_aliases; source <their rc file> >/dev/null 2>&1` followed by the alias on a **new line**, because bash expands aliases only on lines parsed after they are defined.
 - If a PR touches a `requirements*.txt` / `pyproject.toml` that isn't in this table, run the generic checks (step 4). Then ask the user which command, if any, to run end to end.
+- Always test the manifest files the PR actually changed (see step 4), not just `requirements.txt`.
 - Endpoints used by `dme_access_time.py` (also listed in `dme_access_time.env.example`):
   - Trino: `ncivs-t001-trino-lab.nci.nih.gov:8443`. TLS should verify; health URL `https://ncivs-t001-trino-lab.nci.nih.gov:8443/v1/info` returns 200.
   - VAST S3: `main.sg-ncivs-t001.nci.nih.gov:443`. **Known pre-existing issue:** the server doesn't send the DigiCert Global G2 TLS RSA SHA256 2020 CA1 intermediate, so verification fails with any certifi version, and E2E runs need `DME_INSECURE="true"` (or `--insecure`). Don't count this as a regression.
@@ -82,9 +83,18 @@ gh pr checkout N
 
 ### 4. Generic checks (throwaway venv)
 
-Run in the project dir, using `T=$(mktemp -d)`:
+Run in the project dir, using `T=$(mktemp -d)`.
 
-1. `python3 -m venv $T/v && $T/v/bin/pip install -q -r requirements.txt` must succeed.
+Install what the PR changed (from `gh pr view N --json files`). Never treat an unchanged
+`requirements.txt` as coverage for a different file:
+
+| Changed file | Install command |
+|---|---|
+| `requirements.txt` or another `requirements*.txt` (e.g. `requirements-dev.txt`) | `$T/v/bin/pip install -q -r <file>`, for each changed file. Install `requirements.txt` first if the changed file doesn't include it with `-r`. |
+| `pyproject.toml` | `$T/v/bin/pip install -q <project dir>` (add the extras the PR changed, e.g. `"<dir>[dev]"`) |
+| `Pipfile` / `Pipfile.lock` | Not supported here. Tell the user, mark the check FAIL ("manifest not tested"), and don't approve. |
+
+1. `python3 -m venv $T/v` and the install command(s) above must succeed.
 2. `$T/v/bin/pip check` must print `No broken requirements found.`
 3. Import smoke test: import each top-level module the script imports (`grep -nE "^(import|from)" <script>`), and run `ast.parse` on the script.
 4. `$T/v/bin/python <script> --help` must exit 0.
@@ -105,7 +115,7 @@ Skip this step if the user chose "skip the E2E script run".
 ```bash
 cd <dir>
 .venv/bin/pip freeze > "$SESSION_FILES/pre-update-freeze-<N>.txt"   # backup for rollback
-.venv/bin/pip install -q -r requirements.txt
+.venv/bin/pip install -q -r requirements.txt   # then the same changed-manifest installs as step 4
 .venv/bin/pip check
 ```
 
@@ -129,7 +139,7 @@ Post the approval in exactly this format. List one bullet per bumped package in 
 gh pr review N --approve --body "$(cat <<'EOF'
 Tested locally, approving.
 
-- Installed `requirements.txt` with the updated `<pkg>` (<old> → <new>): installs cleanly, `pip check` reports no broken requirements.
+- Installed `<changed manifest(s)>` with the updated `<pkg>` (<old> → <new>): installs cleanly, `pip check` reports no broken requirements.
 - Ran `<script>` end-to-end with the updated libraries: completed cleanly with `SUCCESS`.
 EOF
 )"
