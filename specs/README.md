@@ -13,7 +13,9 @@ Commands are Copilot skills. Type them in Copilot CLI or JetBrains Agent chat
 
 ## Before you start
 
-1. Make sure there is a Jira issue in `HPCDATAMGM` (story issue type: **User Story**).
+1. Make sure there is a Jira issue in `HPCDATAMGM` (story issue type: **User Story**). Use
+   `/hpc-user-story <what and why>` to draft it (or `/hpc-user-story HPCDATAMGM-<id>` to refine one)
+   in the team format; it creates an epic only when several stories depend on each other.
 2. Create a branch `features/HPCDATAMGM-<id>` from the active `releases/X.Y.Z` branch.
 3. Start Copilot from the repo root, or from a `src/hpc-*` project. In JetBrains, add
    `<repo root>/.github/skills` under *Settings → GitHub Copilot → Customizations → Skill File

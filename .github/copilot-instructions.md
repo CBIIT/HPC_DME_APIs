@@ -85,6 +85,7 @@ Edit them in the repo; never put credentials, personal paths, or personal aliase
 | `hpc-deploy` | `.github/skills/` | Jenkins build + deploy of API/Web to DEV1, DEV2, UAT (never PROD); needs a `jenkins` MCP server |
 | `hpc-release-branch` | `.github/skills/` | Cut `releases/X.Y.Z`, bump all versions, refresh `utils/hpc-client` jars |
 | `hpc-pydeps-review` | `.github/skills/` | Review and test Dependabot/pip `requirements.txt` PRs |
+| `hpc-user-story` | `.github/skills/` | Draft, refine or split HPCDATAMGM Jira user stories (and epics for dependent stories) in the team format, as input to `/speckit-specify` |
 | `hpc-design-doc` | `.github/skills/` | Optional Word design doc generated from a feature's spec/plan (offered after `/speckit-plan`) |
 | `hpc-cli` | `src/hpc-cli/.github/skills/` | Build, run, and smoke-test the Java CLI |
 
