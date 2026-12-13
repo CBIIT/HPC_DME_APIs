@@ -73,7 +73,7 @@ Examples of foundational tasks (adjust based on the plan):
 - [ ] T004 [P] Add/extend domain model types in `src/hpc-server/hpc-domain-model/src/main/resources/schema/[file].xsd`
 - [ ] T005 [P] Add/extend request/response DTOs in `src/hpc-server/hpc-dto/src/main/resources/schema/[file].xsd`
 - [ ] T006 Write Oracle migration script `src/hpc-server/hpc-dao-impl/src/main/scripts/migration/release-X.Y.Z/[script].sql` and update base DDL in `src/hpc-server/hpc-dao-impl/src/main/scripts/schema/[file].sql`
-- [ ] T007 [P] Add properties with defaults to `src/hpc-server/hpc-ws-rs-impl/src/main/resources/WEB-INF/spring/hpc-server.properties`
+- [ ] T007 [P] Add properties with defaults to `src/hpc-server/hpc-ws-rs-impl/src/main/resources/WEB-INF/spring/hpc-server.properties`; keys read by shared code (app/bus/DAO/integration) also go in `src/hpc-server/hpc-scheduler/src/main/resources/WEB-INF/spring/hpc-scheduler.properties` and `src/hpc-server/hpc-scheduler-migration/src/main/resources/WEB-INF/spring/hpc-scheduler-migration.properties`
 - [ ] T008 [P] Add/extend integration proxy interface in `src/hpc-server/hpc-integration-api/src/main/java/gov/nih/nci/hpc/integration/[Proxy].java` and add the new methods to every implementation in `src/hpc-server/hpc-integration-impl` so the server still compiles (story-specific behavior comes in the story phase)
 
 **Checkpoint**: Foundation ready - `mvn -DskipTests install` in `src/hpc-server` succeeds (every interface changed in this phase is implemented); user story implementation can now begin

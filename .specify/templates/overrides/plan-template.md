@@ -200,7 +200,7 @@ src/hpc-postman/postman/collections/HPC Server API/
 
 ### Configuration & Deployment
 
-- **Properties**: [New/changed keys in `hpc-server.properties` / hpc-web `src/main/resources/appconfigs/*.conf`, with defaults and per-environment values]
+- **Properties**: [New/changed keys in `hpc-server.properties` (keys read by shared app/bus/DAO/integration code also in `hpc-scheduler.properties` and `hpc-scheduler-migration.properties`) / hpc-web `src/main/resources/appconfigs/*.conf`, with defaults and per-environment values]
 - **Spring wiring**: [Beans added to `*-beans-configuration.xml`]
 - **Deployment order**: [e.g. run migration → deploy API + scheduler → deploy web]
 

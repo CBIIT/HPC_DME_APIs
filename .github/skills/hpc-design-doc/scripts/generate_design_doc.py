@@ -38,7 +38,7 @@ TOC_LEVELS = 3
 
 KEY_RE = re.compile(r"HPCDATAMGM-\d+")
 ANNOTATION_RE = re.compile(r"\s*\*\([^)]*\)\*\s*$")
-HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 TITLE_PREFIX_RE = re.compile(r"^(Feature Specification|Implementation Plan)\s*:\s*", re.I)
 
