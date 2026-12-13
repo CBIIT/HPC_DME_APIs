@@ -39,7 +39,7 @@ TOC_LEVELS = 3
 KEY_RE = re.compile(r"HPCDATAMGM-\d+")
 ANNOTATION_RE = re.compile(r"\s*\*\([^)]*\)\*\s*$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 TITLE_PREFIX_RE = re.compile(r"^(Feature Specification|Implementation Plan)\s*:\s*", re.I)
 
@@ -60,12 +60,20 @@ class MarkdownDoc:
         self.path = path
         self.text = path.read_text(encoding="utf-8") if path.is_file() else ""
         lines = COMMENT_RE.sub("", self.text).splitlines()
-        heads, in_fence = [], False
+        heads, fence = [], None
         for i, line in enumerate(lines):
-            if FENCE_RE.match(line):
-                in_fence = not in_fence
+            fence_match = FENCE_RE.match(line)
+            if fence_match:
+                marker, rest = fence_match.groups()
+                if fence is None:
+                    if not (marker[0] == "`" and "`" in rest):
+                        fence = marker
+                    continue
+                # A fence closes only with the same character, at least as long, and nothing after it.
+                if marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip():
+                    fence = None
                 continue
-            match = None if in_fence else HEADING_RE.match(line)
+            match = None if fence else HEADING_RE.match(line)
             if match:
                 level, title = len(match.group(1)), ANNOTATION_RE.sub("", match.group(2)).strip()
                 lines[i] = f"{match.group(1)} {title}"

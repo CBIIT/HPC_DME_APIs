@@ -74,9 +74,9 @@ Examples of foundational tasks (adjust based on the plan):
 - [ ] T005 [P] Add/extend request/response DTOs in `src/hpc-server/hpc-dto/src/main/resources/schema/[file].xsd`
 - [ ] T006 Write Oracle migration script `src/hpc-server/hpc-dao-impl/src/main/scripts/migration/release-X.Y.Z/[script].sql` and update base DDL in `src/hpc-server/hpc-dao-impl/src/main/scripts/schema/[file].sql`
 - [ ] T007 [P] Add properties with defaults to `src/hpc-server/hpc-ws-rs-impl/src/main/resources/WEB-INF/spring/hpc-server.properties`
-- [ ] T008 [P] Add/extend integration proxy interface in `src/hpc-server/hpc-integration-api/src/main/java/gov/nih/nci/hpc/integration/[Proxy].java`
+- [ ] T008 [P] Add/extend integration proxy interface in `src/hpc-server/hpc-integration-api/src/main/java/gov/nih/nci/hpc/integration/[Proxy].java` and add the new methods to every implementation in `src/hpc-server/hpc-integration-impl` so the server still compiles (story-specific behavior comes in the story phase)
 
-**Checkpoint**: Foundation ready - `mvn -DskipTests install` in `src/hpc-server` succeeds; user story implementation can now begin
+**Checkpoint**: Foundation ready - `mvn -DskipTests install` in `src/hpc-server` succeeds (every interface changed in this phase is implemented); user story implementation can now begin
 
 ---
 
@@ -93,7 +93,7 @@ Examples of foundational tasks (adjust based on the plan):
 - [ ] T011 [US1] Add bus service method (DTO ⇄ domain) in `src/hpc-server/hpc-bus-service-impl/src/main/java/gov/nih/nci/hpc/bus/impl/[Hpc*BusServiceImpl].java`
 - [ ] T012 [US1] Add app service logic with input validation in `src/hpc-server/hpc-app-service-impl/src/main/java/gov/nih/nci/hpc/service/impl/[Hpc*ServiceImpl].java`
 - [ ] T013 [P] [US1] Add DAO SQL (bind parameters) in `src/hpc-server/hpc-dao-impl/src/main/java/gov/nih/nci/hpc/dao/oracle/impl/[Hpc*DAOImpl].java`
-- [ ] T014 [P] [US1] Implement proxy changes in `src/hpc-server/hpc-integration-impl/src/main/java/gov/nih/nci/hpc/integration/[system]/impl/[Class].java`
+- [ ] T014 [P] [US1] Implement the story's proxy behavior in `src/hpc-server/hpc-integration-impl/src/main/java/gov/nih/nci/hpc/integration/[system]/impl/[Class].java`
 - [ ] T015 [US1] Wire new beans in `src/hpc-server/[module]/src/main/resources/META-INF/spring/[module]-beans-configuration.xml`
 
 ### Tests for User Story 1 (REQUIRED for service logic - Constitution V)
