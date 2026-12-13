@@ -52,6 +52,21 @@ def normalize(title):
     return re.sub(r"\s+", " ", ANNOTATION_RE.sub("", title)).strip().lower()
 
 
+def comment_start(line):
+    """Return the index of the first `<!--` outside inline code spans, or -1."""
+    i = 0
+    while i < len(line):
+        if line[i] == "`":
+            run = len(line[i:]) - len(line[i:].lstrip("`"))
+            close = re.compile(rf"(?<!`)`{{{run}}}(?!`)").search(line, i + run)
+            i = close.end() if close else i + run
+            continue
+        if line.startswith("<!--", i):
+            return i
+        i += 1
+    return -1
+
+
 def strip_comments(line, in_comment):
     """Remove HTML comment text from one line; return (line, still inside a comment)."""
     out = []
@@ -62,7 +77,7 @@ def strip_comments(line, in_comment):
                 return "".join(out), True
             line, in_comment = line[end + 3:], False
         else:
-            start = line.find("<!--")
+            start = comment_start(line)
             if start < 0:
                 out.append(line)
                 break
@@ -228,11 +243,11 @@ class Numbering:
             self.root.insert(0, element)
         return abstract_id
 
-    def new_num(self, abstract_id, restart_level=None):
+    def new_num(self, abstract_id, restart_level=None, start=1):
         num_id = self.next_num
         self.next_num += 1
         override = (
-            f'<w:lvlOverride w:ilvl="{restart_level}"><w:startOverride w:val="1"/></w:lvlOverride>'
+            f'<w:lvlOverride w:ilvl="{restart_level}"><w:startOverride w:val="{start}"/></w:lvlOverride>'
             if restart_level is not None
             else ""
         )
@@ -299,7 +314,8 @@ class Renderer:
             if kind == "bullet_list_open":
                 lists.append(self.numbering.bullet_num)
             elif kind == "ordered_list_open":
-                lists.append(self.numbering.new_num(self.numbering.decimal_abstract, len(lists)))
+                start = int((tok.attrs or {}).get("start", 1))
+                lists.append(self.numbering.new_num(self.numbering.decimal_abstract, len(lists), start))
             elif kind in ("bullet_list_close", "ordered_list_close"):
                 lists.pop()
             elif kind == "list_item_open":
