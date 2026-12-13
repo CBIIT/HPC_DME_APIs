@@ -5,7 +5,27 @@ installed:
 settings:
   auto_execute_hooks: true
 hooks:
+  after_specify:
+  - extension: hpc-jira-spec-trace
+    command: hpc-jira-spec-trace
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Check that every Jira Acceptance Criterion is covered by spec.md and every
+      Tech Note is copied, and report the result in chat.
+    description: Jira AC and Tech Notes traceability report for the spec (read-only)
+    condition: null
   after_plan:
+  - extension: hpc-jira-spec-trace
+    command: hpc-jira-spec-trace
+    enabled: true
+    optional: false
+    priority: 5
+    prompt: Check that every Jira Acceptance Criterion is covered and every Tech Note
+      is followed by spec.md and plan.md, and report the result in chat.
+    description: Jira AC and Tech Notes traceability report for the spec and plan
+      (read-only)
+    condition: null
   - extension: hpc-design-doc
     command: hpc-design-doc
     enabled: true

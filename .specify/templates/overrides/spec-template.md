@@ -240,11 +240,14 @@
 ## Tech Notes
 
 <!--
-  Copy the Jira Tech Notes word for word, one bullet each: the technical and architecture
-  directions and constraints the team has already decided (e.g. no fallback, must work with
-  existing Cloudian/VAST/AWS archives, no downtime). /speckit-plan MUST follow every Tech Note;
-  a plan that deviates must say so in its Complexity Tracking. Add any further rules on how the
-  feature works or is built. Write `None.` if there are none.
+  Copy the Jira Tech Notes word for word, one numbered item each (TN-001, TN-002, …, in Jira
+  order). Tech Notes include constraints (e.g. no fallback, must work with existing
+  Cloudian/VAST/AWS archives, no downtime) and any other technical guidance and direction from the
+  architect or developers (e.g. the approach to take, components or patterns to use or reuse,
+  naming rules). This section replaces the stock template's Constraints.
+  /speckit-plan MUST follow every Tech Note and list each one in its Tech Notes Compliance table;
+  a plan that deviates must record it in its Complexity Tracking. Add any further rules on how the
+  feature works or is built as further TN items. Write `None.` if there are none.
 -->
 
-- [Tech Note]
+- **TN-001**: [Tech Note]

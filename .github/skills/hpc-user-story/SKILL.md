@@ -47,7 +47,9 @@ each other, ask.
    Use grep/view; don't guess names. For a purely new feature with little existing code, look
    instead at the functional areas it extends or unlocks.
 3. **Technical direction (for Tech Notes).** Tech Notes come primarily from the user: the key
-   technical and architecture guidelines and directions they want followed. Take them from the
+   technical and architecture guidelines and directions they want followed. They include
+   constraints (what must or must not be done) and any other guidance from the architect or
+   developers (preferred approach, components or patterns to use or reuse, naming rules). Take them from the
    input; if the input has none, ask once with ask_user ("Any technical or architecture direction
    for this story?"). Don't invent design decisions. You may suggest notes found during analysis
    (e.g. a constitution rule that applies), but label them as suggestions in the draft for the user
@@ -80,7 +82,7 @@ As a <role>, I want <capability>, so that <benefit>.
 1. **Given** <precondition>, **when** <action>, **then** <observable outcome>.
 
 ## Tech Notes
-- <technical or architecture direction from the user, and why>
+- <constraint or technical/architecture direction from the user, and why>
 
 ## Operational Impact
 1. <step done per environment, in order>
@@ -136,9 +138,11 @@ Dependencies, after `None.` if there are no links.
   - Say what stays unchanged for things outside the scope.
   - Error messages name the system, item or field, and never a secret value.
   - If an AC is not something a person could check, reword it in plain terms or remove it.
-- **Tech Notes** (never call this section "Constraints"):
+- **Tech Notes** (never call this section "Constraints"; it includes them and more):
   - Primarily the user's key technical and architecture guidelines and directions, each with its
-    reason; no class or method design. Suggestions from analysis are marked as such until the user
+    reason; no class or method design. This covers constraints (e.g. no fallback, no downtime,
+    must work with existing archives) and any other architect/developer guidance (e.g. the
+    approach to take, components or patterns to use or reuse, naming rules). Suggestions from analysis are marked as such until the user
     accepts them. `None.` if the user has none.
   - When the name of something isn't decided, state the rule it must follow (e.g. "comes from an
     existing property that identifies the environment, otherwise a new property").

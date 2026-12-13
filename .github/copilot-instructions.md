@@ -63,7 +63,13 @@ ignores to build output such as `target/`.
     feature description; don't ask the user to paste it. Jira returns `HPC_DME_APIs` as
     `HPC*DME*APIs`; read it as the repo name. Map the story's sections into the spec as described
     in the comments of `.specify/templates/overrides/spec-template.md` (ACs traced as
-    "(Jira AC n)", Tech Notes copied word for word, Open Questions as `[NEEDS CLARIFICATION]`).
+    "(Jira AC n)", Tech Notes copied word for word as TN-001…, Open Questions as `[NEEDS CLARIFICATION]`).
+  - Tech Notes (the team's name for the stock "Constraints") include constraints and any other
+    technical and architecture guidance and direction from the architect or developers. The plan
+    must follow all of them or record the deviation in Complexity Tracking.
+  - Mandatory `after_specify` and `after_plan` hooks run `/hpc-jira-spec-trace`, a read-only chat report
+    that every Jira AC is covered and every Tech Note copied (spec) and followed (plan's Tech Notes
+    Compliance table). It runs before the design-doc hook; it can also be run on demand.
 - Specs and plans are the source of truth for feature design (see the constitution's Documentation
   section). A Word design doc in `doc/development/` (from `DME Design Doc Template.docx`) is
   optional: after `/speckit-plan` an `after_plan` hook (`.specify/extensions.yml`) asks whether to
@@ -92,6 +98,7 @@ Edit them in the repo; never put credentials, personal paths, or personal aliase
 | `hpc-release-branch` | `.github/skills/` | Cut `releases/X.Y.Z`, bump all versions, refresh `utils/hpc-client` jars |
 | `hpc-pydeps-review` | `.github/skills/` | Review and test Dependabot/pip `requirements.txt` PRs |
 | `hpc-user-story` | `.github/skills/` | Draft, refine or split HPCDATAMGM Jira user stories (and epics for dependent stories) in the team format, as input to `/speckit-specify` |
+| `hpc-jira-spec-trace` | `.github/skills/` | Read-only report that every Jira AC is covered and every Tech Note followed by the spec/plan (`after_specify`/`after_plan` hooks, or on demand) |
 | `hpc-design-doc` | `.github/skills/` | Optional Word design doc generated from a feature's spec/plan (offered after `/speckit-plan`) |
 | `hpc-cli` | `src/hpc-cli/.github/skills/` | Build, run, and smoke-test the Java CLI |
 

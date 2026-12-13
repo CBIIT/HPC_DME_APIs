@@ -56,6 +56,23 @@
 - [ ] **VII. Clients**: web/CLI/`dm_*` use only the REST API; client impact from the spec is delivered or deferred; new UI in Next.js; CLI/script contracts unchanged or compatible
 - [ ] **Documentation**: API specification and guide updates identified per the spec
 
+## Tech Notes Compliance
+
+*GATE: Re-check after Phase 1 design. One row per Tech Note (TN-xxx) in the spec's `## Tech Notes`;
+write `None.` instead of the table if the spec has none.*
+
+<!--
+  Tech Notes are constraints plus other architect/developer technical guidance and direction; all
+  of them are binding. For each Tech Note, cite the plan section(s) whose design follows it and
+  say briefly how.
+  Status: PASS, or DEVIATION (record it in Complexity Tracking with the reason). /hpc-jira-spec-trace
+  checks this table after /speckit-plan.
+-->
+
+| TN | Tech Note (short) | How the plan follows it (section) | Status |
+|----|-------------------|-----------------------------------|--------|
+| TN-001 | [short form] | [Detailed Design § … : how] | [PASS / DEVIATION] |
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -189,8 +206,9 @@ src/hpc-postman/postman/collections/HPC Server API/
 
 ## Complexity Tracking
 
-> **Fill ONLY if Constitution Check has violations that must be justified**
+> **Fill ONLY if Constitution Check has violations or Tech Notes Compliance has deviations that must be justified**
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
 | [e.g., vendor SDK type in bus layer] | [current need] | [why an integration proxy is insufficient] |
+| [e.g., TN-002 deviation: …] | [current need] | [why following the Tech Note is insufficient] |
