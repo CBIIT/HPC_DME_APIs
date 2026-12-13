@@ -40,7 +40,6 @@ KEY_RE = re.compile(r"HPCDATAMGM-\d+")
 ANNOTATION_RE = re.compile(r"\s*\*\([^)]*\)\*\s*$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 TITLE_PREFIX_RE = re.compile(r"^(Feature Specification|Implementation Plan)\s*:\s*", re.I)
 
 
@@ -53,17 +52,42 @@ def normalize(title):
     return re.sub(r"\s+", " ", ANNOTATION_RE.sub("", title)).strip().lower()
 
 
+def strip_comments(line, in_comment):
+    """Remove HTML comment text from one line; return (line, still inside a comment)."""
+    out = []
+    while line:
+        if in_comment:
+            end = line.find("-->")
+            if end < 0:
+                return "".join(out), True
+            line, in_comment = line[end + 3:], False
+        else:
+            start = line.find("<!--")
+            if start < 0:
+                out.append(line)
+                break
+            out.append(line[:start])
+            line, in_comment = line[start + 4:], True
+    return "".join(out), in_comment
+
+
 class MarkdownDoc:
     """A markdown file split into sections addressable by heading title."""
 
     def __init__(self, path):
         self.path = path
         self.text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        lines = COMMENT_RE.sub("", self.text).splitlines()
-        heads, fence = [], None
-        for i, line in enumerate(lines):
+        lines, heads, fence, in_comment = [], [], None, False
+        for line in self.text.splitlines():
+            if fence is None:
+                # Template guidance in HTML comments is dropped, but only outside code blocks.
+                stripped, in_comment = strip_comments(line, in_comment)
+                if not stripped.strip() and stripped != line:
+                    continue
+                line = stripped
             fence_match = FENCE_RE.match(line)
             if fence_match:
+                lines.append(line)
                 marker, rest = fence_match.groups()
                 if fence is None:
                     if not (marker[0] == "`" and "`" in rest):
@@ -76,8 +100,9 @@ class MarkdownDoc:
             match = None if fence else HEADING_RE.match(line)
             if match:
                 level, title = len(match.group(1)), ANNOTATION_RE.sub("", match.group(2)).strip()
-                lines[i] = f"{match.group(1)} {title}"
-                heads.append((i, level, title))
+                line = f"{match.group(1)} {title}"
+                heads.append((len(lines), level, title))
+            lines.append(line)
         self.lines, self.heads = lines, heads
         self.sections = {}
         for n, (i, level, title) in enumerate(heads):
