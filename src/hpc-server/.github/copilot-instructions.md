@@ -61,9 +61,34 @@ Two JDBC data sources, both accessed via Spring `JdbcTemplate`; SQL is declared 
    * http://ncip.github.com/HPC/LICENSE.txt for details.
    */
   ```
-- Class Javadoc includes `@author <a href="mailto:...">Name</a>`; document public methods with `@param`, `@return`, `@throws HpcException`.
-- Errors: throw `HpcException(message, HpcErrorType.X)` (optionally with `HpcRequestRejectReason` / cause). REST impls convert results/exceptions via `HpcRestServiceImpl` helpers (`okResponse`, `errorResponse`, etc.).
-- Logging: SLF4J – `private final Logger logger = LoggerFactory.getLogger(getClass().getName());` (or `static`). Don't log secrets/tokens.
-- Validate inputs at the start of service methods; follow existing patterns in neighboring classes before introducing new libraries.
+- Class Javadoc includes `@author <a href="mailto:...">Name</a>`. Every handwritten method,
+  including private helpers, must have complete Javadoc: describe its purpose, document every
+  parameter with `@param`, the return value with `@return` for non-void methods, and every declared
+  exception with `@throws` (typically `@throws HpcException`). Keep documentation accurate when the
+  signature or behavior changes. Do not add `@return` to void methods or invent parameters, return
+  values, or exceptions. `@Override` methods that implement an interface are documented on the
+  interface (`*-api` module), not repeated on the implementation.
+- Class layout: preserve the established declaration order. Classes are divided by banner comments
+  in this order (omit sections that don't apply); add new members to the matching section using the
+  same banner format:
+  ```java
+  // ---------------------------------------------------------------------//
+  // Constants
+  // ---------------------------------------------------------------------//
+  ```
+  `Constants` → `Instance members` → `Constructors` → `Post Construction Initialization` →
+  `Methods` → `<InterfaceName> Interface Implementation` → `Helper Methods`. Private methods go
+  under `Helper Methods`, last in the class. Do not reorder unrelated declarations or reorganize
+  existing classes that deviate unless asked.
+- Fields: a `//` comment line above each field; object fields initialized to `= null`; Spring
+  dependencies injected with `@Autowired` (plus `@Qualifier` when needed) on private fields, not
+  constructor injection. Impl classes keep a private/default no-arg constructor documented as
+  "Constructor for Spring Dependency Injection."
+- Formatting: no formatter is enforced and files mix tab and 4-space indentation. Match the
+  indentation and style of the file being edited and do not reformat code you are not changing.
+- Errors: throw `HpcException(message, HpcErrorType.X)` (optionally with `HpcRequestRejectReason` / cause). Use `INVALID_REQUEST_INPUT` for invalid caller input (messages like `"Null <thing>"` / `"Invalid <thing>"`) and `UNEXPECTED_ERROR` for internal failures; use the domain-specific types (`DATA_TRANSFER_ERROR`, `DATA_MANAGEMENT_ERROR`, `SPRING_CONFIGURATION_ERROR`, ...) where they fit.
+- REST impls never throw: call the bus service in a `try`, `catch (HpcException e) { return errorResponse(e); }`, then return `okResponse(dto, false)` / `createdResponse(...)` from `HpcRestServiceImpl`. Normalize path parameters with `toNormalizedPath(path)`.
+- DAO impls: SQL constants named `*_SQL` grouped under a `// SQL Queries.` comment; row mappers as `RowMapper<T>` lambda fields; wrap `DataAccessException` as `new HpcException("Failed to ...: " + e.getMessage(), HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE, e)`.
+- Logging: SLF4J – `private final Logger logger = LoggerFactory.getLogger(this.getClass().getName());` (or `static`). Use `{}` placeholders, not string concatenation. Don't log secrets/tokens.
+- Validate inputs at the start of service methods; follow existing patterns in neighboring classes before introducing new libraries. For string checks use `org.apache.commons.lang3.StringUtils`.
 - When adding a REST endpoint: XSD/DTO in `hpc-dto` → interface in `hpc-ws-rs-api` → impl in `hpc-ws-rs-impl` → bus service API/impl → app service/DAO as needed → Spring wiring if required.
-

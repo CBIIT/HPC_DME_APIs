@@ -13,6 +13,22 @@ Never add a blanket `*.jar` pattern to `.gitignore` (e.g. when `/speckit-impleme
 files): the CLI jars in `utils/hpc-client/` and `utils/hpc-client/lib/` are committed. Scope Java
 ignores to build output such as `target/`.
 
+## Java Coding Instructions
+
+- Preserve the established declaration order and grouping of constants, fields, constructors,
+  initialization hooks, and methods. Add declarations to the appropriate existing section; do not
+  reorder unrelated declarations. Place private helper methods after non-private methods, at the end
+  of the method declarations, while retaining constructors and lifecycle hooks in their established
+  sections. Do not reorganize existing classes that deviate unless asked.
+- Every handwritten Java method, including private methods, must have complete Javadoc. Describe
+  its purpose, document every parameter with `@param`, the return value with `@return` for non-void
+  methods, and every declared exception with `@throws`. Keep the documentation accurate when the
+  signature or behavior changes. Do not add `@return` to void methods or invent parameters, return
+  values, or exceptions. Methods annotated `@Override` that implement an interface are documented on
+  the interface method, not repeated on the implementation.
+- Preserve each file's existing indentation (tabs or spaces) and formatting; do not reformat code
+  you are not changing.
+
 ## Postman Collection (`src/hpc-postman`)
 
 - Postman native git-sync layout: collection `postman/collections/HPC Server API/` (one YAML file per request,

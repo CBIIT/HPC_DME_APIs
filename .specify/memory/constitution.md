@@ -144,7 +144,21 @@ and users' scripted workflows keep working across releases.
 - Prefer libraries and patterns already used in neighboring classes before introducing new ones.
 - Classes/interfaces are prefixed `Hpc`; implementations are suffixed `Impl`.
 - Every Java file carries the standard HPC copyright/license header; classes carry `@author`
-  Javadoc; public methods document `@param`, `@return`, `@throws HpcException`.
+  Javadoc. Every handwritten Java method, including private helpers, MUST have complete Javadoc:
+  describe its purpose, document every parameter (including type parameters) with `@param`, the
+  return value with `@return` for non-void methods, and every declared exception with `@throws`.
+  Documentation MUST remain accurate when a method's signature or behavior changes. Do not add
+  `@return` to void methods or invent parameters, return values, or exceptions. `@Override`
+  methods implementing an interface are documented on the interface method, not repeated on the
+  implementation.
+- Java declaration order MUST follow the established banner-comment sections: Constants →
+  Instance members → Constructors → Post Construction Initialization → Methods →
+  `<Interface> Interface Implementation` → Helper Methods. New members go in the matching section;
+  private helper methods MUST appear under Helper Methods, last in the class. Unrelated declarations
+  MUST NOT be reordered, and existing classes that deviate are not reorganized unless requested.
+- Changes MUST match the indentation and formatting of the file being edited; code that is not
+  being changed MUST NOT be reformatted, keeping diffs reviewable.
+- Log messages use SLF4J `{}` placeholders rather than string concatenation.
 - Logging uses SLF4J. Configuration is injected via `@Value("${...}")` from
   `hpc-server.properties`; Spring wiring uses the per-module `*-beans-configuration.xml`.
 - Project versions MUST be changed in all POMs together (via `versions-maven-plugin`), along with
@@ -204,4 +218,4 @@ and users' scripted workflows keep working across releases.
   expanded guidance, PATCH for clarifications.
 - Reviewers verify constitution compliance as part of PR review.
 
-**Version**: 1.1.1 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-30
+**Version**: 1.2.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-13
