@@ -58,6 +58,12 @@ ignores to build output such as `target/`.
   - Take the Jira key from the request or from the current branch (`features/HPCDATAMGM-<id>`).
     If neither provides one, ask the user for it before creating anything.
   - If the directory already exists, ask the user before reusing or overwriting it.
+  - When the input is a Jira key (or the key plus a short note), read the issue with the Jira MCP
+    (`jira_get_issue`, `fields=summary,description,issuelinks`) and use its description as the
+    feature description; don't ask the user to paste it. Jira returns `HPC_DME_APIs` as
+    `HPC*DME*APIs`; read it as the repo name. Map the story's sections into the spec as described
+    in the comments of `.specify/templates/overrides/spec-template.md` (ACs traced as
+    "(Jira AC n)", Tech Notes copied word for word, Open Questions as `[NEEDS CLARIFICATION]`).
 - Specs and plans are the source of truth for feature design (see the constitution's Documentation
   section). A Word design doc in `doc/development/` (from `DME Design Doc Template.docx`) is
   optional: after `/speckit-plan` an `after_plan` hook (`.specify/extensions.yml`) asks whether to

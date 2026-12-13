@@ -35,7 +35,7 @@
 
 **Performance Goals**: [e.g. throughput for bulk registration, transfer rate, query latency or N/A]
 
-**Constraints**: [e.g. backward-compatible API, restart-safe tasks, no downtime, large files (TB-scale)]
+**Constraints**: [The spec's Tech Notes, which this plan MUST follow, plus e.g. backward-compatible API, restart-safe tasks, no downtime, large files (TB-scale)]
 
 **Scale/Scope**: [e.g. number of files/collections, data volume, concurrent users]
 

@@ -12,19 +12,34 @@
 
 **Input**: User description: "$ARGUMENTS"
 
-**Related**: [Earlier specs (`specs/HPCDATAMGM-###/`) or existing design docs in `doc/development/`
-covering this area — remove if none]
+<!--
+  JIRA INPUT: The usual input is a Jira user story written in the team format (/hpc-user-story):
+  "As a…", Background, Scope, Acceptance Criteria, Tech Notes, Operational Impact, Open Questions,
+  Dependencies. Map it section by section as described in the comments below. Every Jira
+  Acceptance Criterion MUST be covered by at least one acceptance scenario or FR, tagged
+  "(Jira AC n)". Do not drop Jira content; if it fits no section, put it in Assumptions.
+
+  EMPTY SECTIONS: Never remove a heading or table row. A section or row that does not apply says
+  `N/A`; one that applies but has nothing yet says `None.`
+-->
+
+**Related**: [Blocks / blocked-by / related Jira keys (from the story's Dependencies), earlier specs
+(`specs/HPCDATAMGM-###/`) or design docs in `doc/development/` covering this area, or `None.`]
 
 ## Background *(mandatory)*
 
 <!--
-  Context and motivation: the current behavior/capability in HPC-DME related to this feature and
-  the problem being solved or capability being added. Keep it short and user-focused.
+  From the Jira Background: the current state relevant to this feature (or, for a new feature, the
+  functional areas it extends or unlocks), and the problem being solved. Keep the exact property,
+  table, column, enum and class names from the story. No decisions here; they go in Tech Notes,
+  Scope or requirements.
 -->
 
 [Current behavior and the problem or need this feature addresses]
 
 ## Scope *(mandatory)*
+
+<!-- From the Jira Scope In/Out lists; keep the Jira keys of stories that cover Out items. -->
 
 ### In Scope
 
@@ -35,6 +50,13 @@ covering this area — remove if none]
 - [Related problem or capability this feature explicitly does not address]
 
 ## User Scenarios & Testing *(mandatory)*
+
+<!--
+  From the Jira "As a…" statement and Acceptance Criteria: the "As a…" actor and goal become
+  User Story 1 (P1). Group the Jira ACs into independently testable stories by priority and turn
+  each into a Given/When/Then acceptance scenario tagged "(Jira AC n)". Failure-case ACs
+  (missing, malformed, unreachable, disabled) also go in Edge Cases.
+-->
 
 <!--
   IMPORTANT: User stories should be PRIORITIZED as user journeys ordered by importance.
@@ -95,7 +117,8 @@ covering this area — remove if none]
 ### Edge Cases
 
 <!--
-  ACTION REQUIRED: Replace with the edge cases for this feature. Consider HPC-DME specifics:
+  ACTION REQUIRED: Replace with the edge cases for this feature. Include the Jira failure-case
+  ACs, tagged "(Jira AC n)". Consider HPC-DME specifics:
   very large files/collections, long-running transfers, archive types (S3-compatible, Glacier/
   deep archive, POSIX), partial failure across iRODS/Oracle/archive, server restart mid-task,
   permission denied, concurrent requests on the same path.
@@ -108,7 +131,13 @@ covering this area — remove if none]
 
 <!--
   ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right functional requirements.
+  Fill them out with the right functional requirements. Each Jira AC MUST map to at least one FR
+  or acceptance scenario, tagged "(Jira AC n)".
+
+  Jira Open Questions become [NEEDS CLARIFICATION: …] markers on the affected FR (keep the
+  story's candidate answer in the marker) so /speckit-clarify resolves them. They count toward the
+  limit of 3 markers; if there are more, mark the 3 with the most impact and list the rest under
+  Assumptions as "Open (from Jira): …".
 -->
 
 ### Functional Requirements
@@ -174,8 +203,9 @@ covering this area — remove if none]
 
 <!--
   Development Workflow: identify what is needed to deploy and run this feature. Describe it at the
-  level of "what" here; the plan gives exact properties, scripts and ordering. Write "None" for
-  items that do not apply.
+  level of "what" here; the plan gives exact properties, scripts and ordering. Sort each numbered
+  step of the Jira Operational Impact into the matching item below, keeping its "Optional:" label
+  and its dependencies. Write `N/A` for items that do not apply.
 -->
 
 - **Configuration**: [New or changed settings, per-environment values, archive/DOC configuration]
@@ -187,8 +217,8 @@ covering this area — remove if none]
 
 <!--
   Constitution "Documentation (doc/)": the API specification MUST be updated for new or changed
-  endpoints; guides SHOULD be updated for user-visible or operational changes. Remove rows that
-  do not apply.
+  endpoints; guides SHOULD be updated for user-visible or operational changes. Answer `no` (or
+  `N/A`) for rows that do not apply; never remove a row.
 -->
 
 | Document | Update needed |
@@ -202,17 +232,19 @@ covering this area — remove if none]
 <!--
   ACTION REQUIRED: Record reasonable defaults chosen when the feature description did not
   specify certain details, and the entry criteria for the feature to work (e.g. required
-  configuration, existing archives, user permissions).
+  configuration, existing archives, user permissions). Write `None.` if there are none.
 -->
 
 - [Assumption about users, scope, data or environment]
 
-## Constraints
+## Tech Notes
 
 <!--
-  Rules or limits on how the feature works or is built, e.g. must not change existing CLI
-  output, must work with existing Cloudian/VAST/AWS archives, must not require downtime.
-  Remove the section if none.
+  Copy the Jira Tech Notes word for word, one bullet each: the technical and architecture
+  directions and constraints the team has already decided (e.g. no fallback, must work with
+  existing Cloudian/VAST/AWS archives, no downtime). /speckit-plan MUST follow every Tech Note;
+  a plan that deviates must say so in its Complexity Tracking. Add any further rules on how the
+  feature works or is built. Write `None.` if there are none.
 -->
 
-- [Constraint]
+- [Tech Note]

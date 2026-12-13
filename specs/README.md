@@ -45,7 +45,7 @@ Commands are Copilot skills. Type them in Copilot CLI or JetBrains Agent chat
 
 | # | Command | Required? | What it does | Output |
 |---|---|---|---|---|
-| 1 | `/speckit-specify HPCDATAMGM-<id>: <what and why>` | Yes | Writes the feature spec (user stories, requirements, success criteria; no tech design). Paste or reference the Jira description. | `specs/HPCDATAMGM-<id>/spec.md`, `checklists/requirements.md` |
+| 1 | `/speckit-specify HPCDATAMGM-<id>` | Yes | Writes the feature spec (user stories, requirements, success criteria; no tech design). Reads the Jira story itself and maps its sections: ACs become scenarios/FRs tagged "(Jira AC n)", Tech Notes are copied, Open Questions become clarification markers. Add a note after the key for anything not in Jira. | `specs/HPCDATAMGM-<id>/spec.md`, `checklists/requirements.md` |
 | 2 | `/speckit-clarify` | Recommended | Asks up to 5 targeted questions about gaps and writes the answers into the spec. | Updated `spec.md` |
 | 3 | `/speckit-plan <tech notes>` | Yes | Produces the technical design using the team plan template: Constitution Check, module/layer design, API, DB, config, deployment ordering. | `plan.md`, `research.md`, `data-model.md`, `contracts/`, `quickstart.md` |
 | 3a | *(hook)* design doc | Optional | After the plan, you're asked whether to generate the Word design doc (`/hpc-design-doc`). Never edit it by hand; regenerate it. | `doc/development/HPCDATAMGM-<id> - <title>.docx` |

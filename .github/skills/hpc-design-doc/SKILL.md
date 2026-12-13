@@ -77,7 +77,8 @@ Section mapping (plan headings come from `.specify/templates/overrides/plan-temp
 | Design doc section | Source |
 |---|---|
 | 1.1 Purpose | generated (Jira link, source-of-truth note) |
-| 1.2 Background, 1.3 Scope, 1.4 Assumptions, 1.5 Constraints | spec.md |
+| 1.2 Background, 1.3 Scope, 1.4 Assumptions | spec.md |
+| 1.5 Constraints | spec.md `## Tech Notes` (`## Constraints` in older specs) |
 | 2.1 Hardware Architecture, 2.2 Software Architecture | plan.md `### Architecture` → `####` headings |
 | 3.1 Overview | plan.md `## Summary` |
 | 3.2 Detailed Design … 3.5 System Integration | plan.md `### Detailed Design`, `### API Design`, `### User Interface Design`, `### System Integration` |

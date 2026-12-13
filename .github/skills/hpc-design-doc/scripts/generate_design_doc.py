@@ -601,7 +601,7 @@ def build(args):
     section("Background", 2, spec, ["Background"])
     section("Scope", 2, spec, ["Scope"])
     section("Assumptions", 2, spec, ["Assumptions"], fallback="None.")
-    section("Constraints", 2, spec, ["Constraints"], fallback="None.")
+    section("Constraints", 2, spec, ["Tech Notes", "Constraints"], fallback="None.")
 
     out.heading("Architecture Design", 1)
     section("Hardware Architecture", 2, plan, ["Hardware Architecture"], fallback="No hardware changes.")
