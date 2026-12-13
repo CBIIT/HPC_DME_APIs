@@ -13,8 +13,11 @@ Automates the repeatable release-cut task for `CBIIT/HPC_DME_APIs`. Scripts live
   - Computed from the **base branch's** `src/pom.xml` version `X.Y.Z`:
     - **major** → `X.(Y+1).0` (e.g. 3.33.0 → 3.34.0)
     - **minor** → `X.Y.(Z+1)` (e.g. 3.33.0 → 3.33.1)
-- **Base**: defaults to `origin/master`. Use another ref only if the user names one (e.g. "from releases/3.31.0" → `origin/releases/3.31.0`).
-- **Mode**: by default create `releases/X.Y.Z`. If the user says the branch already exists or wants only a version bump / jar refresh, work on the current branch and skip branch creation.
+- **Base**: defaults to `origin/master` when creating a branch. Use another ref only if the user names one (e.g. "from releases/3.31.0" → `origin/releases/3.31.0`). In bump-only or jar-only mode the base is always `HEAD` (the current branch), so the version is computed from the branch being changed.
+- **Mode**: by default create `releases/X.Y.Z`. Otherwise work on the current branch and skip branch creation:
+  - **bump-only** (the branch already exists, or the user wants only a version bump): plan with `--base HEAD`. If the new version is not higher than the current branch's version, stop and ask.
+  - **jar-only** (refresh the CLI jars without changing the version): plan with `--base HEAD --version <current version>`, and skip step 3.
+  - In both modes, ignore the planner's `new branch`, `branch exists` and `CONFLICT` lines.
 
 ## What gets versioned (all must equal X.Y.Z)
 
@@ -39,6 +42,7 @@ Run:
 ```
 python3 SKILL_DIR/scripts/plan_release.py --type <major|minor> [--base <ref>]
 # or: --version X.Y.Z
+# bump-only: --type <major|minor> --base HEAD    jar-only: --version <current> --base HEAD
 ```
 
 It fetches origin and reports the base commit, base version, computed version, whether the branch already exists (with the next free version), recent release branches, current branch, working-tree state, JDK, the current value of every versioned field at the base, and the jars to be replaced.
@@ -57,7 +61,7 @@ Then ask for approval with `ask_user` (e.g. choices: "Proceed", "Use suggested v
 
 `git switch -c releases/X.Y.Z <base> --no-track`
 
-### 3. Bump versions
+### 3. Bump versions (skip in jar-only mode)
 
 - `python3 SKILL_DIR/scripts/bump_version.py X.Y.Z`
 - The script fails loudly if an expected field is missing. Leave any reported leftovers in unrelated files alone.
@@ -84,8 +88,8 @@ Present a completion summary: branch, version, build artifacts, staged changes (
 
 Ask for approval with `ask_user` (choices: "Commit and push", "Don't commit yet"). **Do not commit before approval.** Once approved, do both:
 
-- Commit: message `Created branch releases/X.Y.Z.` (bump-only on an existing branch: `Bump version to X.Y.Z.`) with the trailer `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
-- Push: `git push -u origin releases/X.Y.Z` (bump-only: `git push`). Never force-push.
+- Commit: message `Created branch releases/X.Y.Z.` (bump-only on an existing branch: `Bump version to X.Y.Z.`; jar-only: `Refresh CLI jars for X.Y.Z.`) with the trailer `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
+- Push: `git push -u origin releases/X.Y.Z` (bump-only and jar-only: `git push`). Never force-push.
 
 Report the commit SHA and pushed branch.
 
