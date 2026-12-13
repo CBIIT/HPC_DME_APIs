@@ -568,6 +568,8 @@ def build(args):
         sys.exit("ERROR: cannot determine the Jira key (HPCDATAMGM-<id>)")
     key, title = key_match.group(0), spec.title or plan.title
     output = find_output(key, title, args.output)
+    if output.resolve() == Path(args.template).resolve():
+        sys.exit(f"ERROR: output {output} is the design doc template; choose a different --output")
     feature_rel = f"specs/{feature_dir.resolve().name}"
 
     history = previous_history(output)
