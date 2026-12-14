@@ -132,8 +132,9 @@ src/hpc-postman/postman/collections/HPC Server API/
 <!--
   These sections are the design. They map 1:1 to the sections of the design document template
   (doc/development/DME Design Doc Template.docx); the optional hpc-design-doc skill generates
-  doc/development/HPCDATAMGM-<id> - <title>.docx from spec.md and this plan, so keep these headings.
-  Fill in the ones that apply; delete the others. Put detailed entity definitions in
+  doc/development/HPCDATAMGM-<id> - <title>.docx from spec.md and this plan, so keep these headings
+  (the constitution requires it). Fill in the ones that apply; for any that don't, keep the heading
+  and write "N/A – <reason>". Put detailed entity definitions in
   data-model.md and endpoint/XSD details in contracts/, and reference them here.
 -->
 
@@ -141,7 +142,7 @@ src/hpc-postman/postman/collections/HPC Server API/
 
 #### Hardware Architecture
 
-[New VMs/servers, memory/CPU, storage, network/firewall, external accounts — or "None"]
+[New VMs/servers, memory/CPU, storage, network/firewall, external accounts — or "N/A – <reason>"]
 
 #### Software Architecture
 
@@ -167,15 +168,15 @@ src/hpc-postman/postman/collections/HPC Server API/
 
 ### User Interface Design
 
-[New or changed screens, navigation, links, menu items, fields and messages; Next.js routes and any `/api/**` controllers. Remove if no UI change.]
+[New or changed screens, navigation, links, menu items, fields and messages; Next.js routes and any `/api/**` controllers. "N/A – <reason>" if no UI change.]
 
 ### System Integration
 
-[External systems involved, `Hpc*Proxy` interfaces added/changed, `HpcDataTransferType` registration, scheduler tasks and their lifecycle. Remove if none.]
+[External systems involved, `Hpc*Proxy` interfaces added/changed, `HpcDataTransferType` registration, scheduler tasks and their lifecycle. "N/A – <reason>" if none.]
 
 ### Database Design
 
-<!-- Details in data-model.md. Remove if no database change. -->
+<!-- Details in data-model.md. If no database change, write "N/A – <reason>" under each subheading. -->
 
 #### Database Objects
 
@@ -192,7 +193,7 @@ src/hpc-postman/postman/collections/HPC Server API/
 
 ### Failure Handling & Recovery
 
-[Behavior on partial failure across iRODS/Oracle/archive (rollback, retry or reconciliation); restart safety of background tasks. Remove if not applicable.]
+[Behavior on partial failure across iRODS/Oracle/archive (rollback, retry or reconciliation); restart safety of background tasks. "N/A – <reason>" if not applicable.]
 
 ### Security
 
