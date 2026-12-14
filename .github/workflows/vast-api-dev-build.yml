@@ -11,6 +11,8 @@ on:
         default: build-dev
         options:
           - build-dev
+          - vast-build-dev
+          - vast-build-prod
       code_branch:
         description: branch to build
         required: true
