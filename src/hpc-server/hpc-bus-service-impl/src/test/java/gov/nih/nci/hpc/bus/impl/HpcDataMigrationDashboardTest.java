@@ -279,12 +279,15 @@ class HpcDataMigrationDashboardTest {
         parent.setId("bulk");
         parent.setStatus(HpcDataMigrationStatus.IN_PROGRESS);
         parent.setType(HpcDataMigrationType.COLLECTION);
+        Calendar created = calendarAt(1_767_326_400_000L);
+        parent.setCreated(created);
         HpcDataMigrationTaskStatus active = new HpcDataMigrationTaskStatus();
         active.setInProgress(true);
         active.setTask(parent);
         when(dataMigrationService.getDashboardMigrationTask("bulk", "owner")).thenReturn(active);
         HpcMigrationTaskFiles files = new HpcMigrationTaskFiles();
         files.setTotalCount(3);
+        files.setSuccessfulItemCount(2);
         files.setTotalMigratedBytes(200L);
         files.getFiles().add(completedFile("file-3", HpcDataMigrationType.DATA_OBJECT, HpcDataMigrationResult.FAILED, 40L));
         when(dataMigrationService.getDashboardMigrationTaskFiles("bulk", "owner", 2, 2)).thenReturn(files);
@@ -292,7 +295,10 @@ class HpcDataMigrationDashboardTest {
         var detail = busService.getMigrationTaskDetail("bulk", 2, 2, "all");
 
         assertEquals("IN_PROGRESS", detail.getTask().getStatus());
+        assertEquals(created, detail.getTask().getCreated());
+        assertNull(detail.getTask().getCompleted());
         assertEquals(3, detail.getTotalCount());
+        assertEquals(2, detail.getSuccessfulItemCount());
         assertEquals(200L, detail.getTotalMigratedBytes());
         assertEquals("FAILED", detail.getFiles().getFirst().getResult());
         assertEquals("Migration failed", detail.getFiles().getFirst().getErrorMessage());
@@ -312,6 +318,10 @@ class HpcDataMigrationDashboardTest {
     void detailCountsOnlySuccessfulPhysicalMigrationsAndPreservesUnknownSize() throws HpcException {
         when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
         var move = completedFile("move", HpcDataMigrationType.DATA_OBJECT, HpcDataMigrationResult.COMPLETED, 42L);
+        Calendar created = calendarAt(1_767_326_400_000L);
+        Calendar completed = calendarAt(created.getTimeInMillis() + 60_000L);
+        move.getResult().setCreated(created);
+        move.getResult().setCompleted(completed);
         move.getResult().setAlignArchivePath(true);
         move.getResult().setPath("/collection/renamed.txt");
         when(dataMigrationService.getDashboardMigrationTask("move", null)).thenReturn(move);
@@ -324,12 +334,16 @@ class HpcDataMigrationDashboardTest {
         var migrated = busService.getMigrationTaskDetail("move", 1, 200, null);
         assertEquals(42L, migrated.getTotalMigratedBytes());
         assertEquals("Move / Rename", migrated.getTask().getTypeLabel());
+        assertEquals(created, migrated.getTask().getCreated());
+        assertEquals(completed, migrated.getTask().getCompleted());
         assertEquals(1, migrated.getTotalCount());
+        assertEquals(1, migrated.getSuccessfulItemCount());
         assertEquals(1, migrated.getFiles().size());
         assertEquals("/collection/renamed.txt", migrated.getFiles().getFirst().getPath());
         assertEquals("COMPLETED", migrated.getFiles().getFirst().getResult());
         assertNull(busService.getMigrationTaskDetail("unknown", 1, 200, null).getTotalMigratedBytes());
         assertEquals(0L, busService.getMigrationTaskDetail("metadata", 1, 200, null).getTotalMigratedBytes());
+        assertEquals(1, busService.getMigrationTaskDetail("metadata", 1, 200, null).getSuccessfulItemCount());
     }
 
     private HpcDataMigrationTaskStatus completedFile(String id, HpcDataMigrationType type,

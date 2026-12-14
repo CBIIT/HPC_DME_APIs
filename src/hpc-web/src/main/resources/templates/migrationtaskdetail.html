@@ -64,6 +64,10 @@
 						<dt>Task ID</dt><dd th:text="${task.taskId}"></dd>
 						<dt>Type</dt><dd th:text="${task.typeLabel ?: task.type}"></dd>
 						<dt>Status</dt><dd th:text="${task.active ? task.status : task.result}"></dd>
+						<dt>Created</dt>
+						<dd th:text="${task.created != null ? #calendars.format(task.created, 'yyyy-MM-dd HH:mm') : '-'}"></dd>
+						<dt>Completed</dt>
+						<dd th:text="${task.completed != null ? #calendars.format(task.completed, 'yyyy-MM-dd HH:mm') : '-'}"></dd>
 						<th:block th:if="${task.path}">
 							<dt>Path</dt><dd th:text="${task.path}"></dd>
 						</th:block>
@@ -76,6 +80,10 @@
 						</th:block>
 						<dt>Total Size Migrated</dt>
 						<dd th:text="${totalMigratedSize}" th:title="${detail.totalMigratedBytes != null ? detail.totalMigratedBytes + ' bytes' : null}"></dd>
+						<th:block th:if="${detail.successfulItemCount != null}">
+							<dt>Migrated Successfully</dt>
+							<dd th:text="|${detail.successfulItemCount} items migrated successfully out of ${detail.totalCount}|"></dd>
+						</th:block>
 					</dl>
 					<p class="text-danger" th:if="${task.errorMessage}" th:text="${task.errorMessage}"></p>
 				</div>

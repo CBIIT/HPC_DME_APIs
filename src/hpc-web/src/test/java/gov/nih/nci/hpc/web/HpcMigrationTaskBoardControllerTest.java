@@ -30,13 +30,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class HpcMigrationTaskBoardControllerTest {
     private static final String TASK = """
             {"taskId":"bulk","type":"COLLECTION","status":"IN_PROGRESS","active":true,"percentComplete":25,
+             "created":"2026-01-02T03:04:00Z",
              "sourceConfigurationId":"from-config","sourceBucket":"dme-cloudian","sourceStorageClass":"GLACIER_IR",
              "sourceObjectId":"/dme/bulk","sourcePosixPath":"/mnt/archive",
              "targetConfigurationId":"unresolved-config"}
             """;
     private static final String MOVE = """
             {"taskId":"move","type":"DATA_OBJECT","typeLabel":"Move / Rename","result":"COMPLETED",
-             "active":false,"path":"/collection/renamed.txt","size":42}
+             "active":false,"path":"/collection/renamed.txt","size":42,
+             "created":"2026-01-03T05:06:00Z","completed":"2026-01-04T07:08:00Z"}
             """;
 
     private static final String FAILED = """
@@ -146,7 +148,8 @@ class HpcMigrationTaskBoardControllerTest {
 
             mvc.perform(get("/migrationtask?taskId=failed&scope=mine").session(session))
                     .andExpect(content().string(containsString("fa fa-repeat")))
-                    .andExpect(content().string(containsString("fa fa-refresh")));
+                    .andExpect(content().string(containsString("fa fa-refresh")))
+                    .andExpect(content().string(not(containsString("items migrated successfully"))));
             mvc.perform(get("/migrationtask?taskId=single&scope=mine").session(session))
                     .andExpect(content().string(containsString("fa fa-repeat")))
                     .andExpect(content().string(containsString("fa fa-refresh")));
@@ -295,7 +298,10 @@ class HpcMigrationTaskBoardControllerTest {
                     .contextPath("/dme").session(session))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("Total Size Migrated")))
+                    .andExpect(content().string(containsString("1 items migrated successfully out of 201")))
                     .andExpect(content().string(containsString("1200 bytes")))
+                    .andExpect(content().string(containsString(">2026-01-02 03:04<")))
+                    .andExpect(content().string(containsString("<dd>-</dd>")))
                     .andExpect(content().string(containsString(">IN_PROGRESS<")))
                     .andExpect(content().string(containsString(">COMPLETED<")))
                     .andExpect(content().string(containsString("/a&lt;&amp;.txt")))
@@ -313,6 +319,8 @@ class HpcMigrationTaskBoardControllerTest {
             mvc.perform(get("/migrationtask?taskId=move&boardPage=2").session(session))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString(">Move / Rename<")))
+                    .andExpect(content().string(containsString(">2026-01-03 05:06<")))
+                    .andExpect(content().string(containsString(">2026-01-04 07:08<")))
                     .andExpect(content().string(containsString("Total files: <span>1</span>")))
                     .andExpect(content().string(containsString("<td>/collection/renamed.txt</td>")))
                     .andExpect(content().string(containsString("<td>COMPLETED</td>")))
@@ -613,13 +621,15 @@ class HpcMigrationTaskBoardControllerTest {
                         """.formatted(TASK, MOVE);
                 case "/tasks/bulk" -> """
                         {"task":%s,"page":1,"pageSize":200,"totalCount":201,"totalMigratedBytes":1200,
+                         "successfulItemCount":1,
                          "files":[{"taskId":"file","type":"DATA_OBJECT","result":"COMPLETED",
                                    "active":false,"size":1200,"path":"/a<&.txt",
                                    "targetConfigurationId":"to-config","targetBucket":"dme-target",
                                    "targetObjectId":"/dme/a.txt"}]}
                         """.formatted(TASK);
                 case "/tasks/move" -> """
-                        {"task":%s,"files":[%s],"page":1,"pageSize":200,"totalCount":1,"totalMigratedBytes":42}
+                        {"task":%s,"files":[%s],"page":1,"pageSize":200,"totalCount":1,"totalMigratedBytes":42,
+                         "successfulItemCount":1}
                         """.formatted(MOVE, MOVE);
                 case "/tasks/failed" -> """
                         {"task":%s,"files":[],"page":1,"pageSize":200,"totalCount":0}

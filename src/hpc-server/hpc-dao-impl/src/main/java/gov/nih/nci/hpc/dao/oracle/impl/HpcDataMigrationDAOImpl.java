@@ -164,13 +164,14 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 			""";
 
 	private static final String DASHBOARD_FILE_PAGE_SQL = """
-			select file_page.*, totals.TOTAL_COUNT, totals.TOTAL_MIGRATED_BYTES
+			select file_page.*, totals.TOTAL_COUNT, totals.TOTAL_MIGRATED_BYTES, totals.SUCCESSFUL_ITEM_COUNT
 			from (
 				select count(*) as TOTAL_COUNT,
 					case when count(case when TYPE = 'DATA_OBJECT' and RESULT = 'COMPLETED'
 						and DATA_SIZE is null then 1 end) = 0
 					then coalesce(sum(case when TYPE = 'DATA_OBJECT' and RESULT = 'COMPLETED' then DATA_SIZE end), 0)
-					end as TOTAL_MIGRATED_BYTES
+					end as TOTAL_MIGRATED_BYTES,
+					count(case when RESULT = 'COMPLETED' then 1 end) as SUCCESSFUL_ITEM_COUNT
 				from files
 			) totals
 			left join (
@@ -550,6 +551,7 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 				files.setTotalCount(rs.getInt("TOTAL_COUNT"));
 				long totalSize = rs.getLong("TOTAL_MIGRATED_BYTES");
 				files.setTotalMigratedBytes(rs.wasNull() ? null : totalSize);
+				files.setSuccessfulItemCount(rs.getInt("SUCCESSFUL_ITEM_COUNT"));
 				if (rs.getString("ID") != null) {
 					files.getFiles().add(dashboardMigrationTaskRowMapper(rs.getBoolean("ACTIVE")).mapRow(rs, 0));
 				}

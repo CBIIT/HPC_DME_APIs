@@ -232,6 +232,8 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
         if (HpcDataMigrationType.DATA_OBJECT.value().equals(task.getType())
                 || HpcDataMigrationType.DATA_OBJECT_METADATA_UPDATE.value().equals(task.getType())) {
             detail.setTotalCount(1);
+            detail.setSuccessfulItemCount(
+                    HpcDataMigrationResult.COMPLETED.value().equals(task.getResult()) ? 1 : 0);
             detail.setTotalMigratedBytes(0L);
             if (HpcDataMigrationType.DATA_OBJECT.value().equals(task.getType())
                     && HpcDataMigrationResult.COMPLETED.value().equals(task.getResult())) {
@@ -243,6 +245,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
         } else {
             var files = dataMigrationService.getDashboardMigrationTaskFiles(taskId, userId, offset, pageSize);
             detail.setTotalCount(files.getTotalCount());
+            detail.setSuccessfulItemCount(files.getSuccessfulItemCount());
             detail.setTotalMigratedBytes(files.getTotalMigratedBytes());
             files.getFiles().forEach(file -> detail.getFiles().add(toDashboardRow(file, admin)));
         }

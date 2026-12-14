@@ -123,6 +123,7 @@
 				<xsd:element name="pageSize" type="xsd:int" />
 				<xsd:element name="totalCount" type="xsd:int" />
 				<xsd:element name="totalMigratedBytes" type="xsd:long" minOccurs="0" />
+				<xsd:element name="successfulItemCount" type="xsd:int" minOccurs="0" />
 			</xsd:sequence>
 		</xsd:complexType>
 	</xsd:element>
