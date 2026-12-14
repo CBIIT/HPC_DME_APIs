@@ -83,6 +83,7 @@ public class HpcDataManagementConfigurationDAOImpl implements HpcDataManagementC
 				rs.getBoolean("REGISTRATION_EVENT_WITH_DOWNLOAD_REQUEST_URL"));
 		dataManagementConfiguration.setDeletionAllowed(rs.getBoolean("DELETION_ALLOWED_AFTER_90_DAYS"));
 		dataManagementConfiguration.setRestrictMetadata(rs.getBoolean("RESTRICT_METADATA"));
+		dataManagementConfiguration.setRestrictDataOwner(rs.getBoolean("RESTRICT_DATA_OWNER"));
 
 		// Map the Globus configuration.
 		HpcDataTransferConfiguration globusConfiguration = new HpcDataTransferConfiguration();
