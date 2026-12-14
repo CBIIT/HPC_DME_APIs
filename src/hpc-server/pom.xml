@@ -343,15 +343,10 @@
 		        <version>5.13.1</version>
 		        <scope>test</scope>
 	        </dependency>
-			<!-- TODO remove AWS V1 dependencies: aws-java-sdk-s3 and aws-java-sdk-secretsmanager -->
+			<!-- TODO remove AWS V1 dependency: aws-java-sdk-s3 -->
 			<dependency>
 				<groupId>com.amazonaws</groupId>
 				<artifactId>aws-java-sdk-s3</artifactId>
-				<version>${amazon-aws.version}</version>
-			</dependency>
-			<dependency>
-				<groupId>com.amazonaws</groupId>
-				<artifactId>aws-java-sdk-secretsmanager</artifactId>
 				<version>${amazon-aws.version}</version>
 			</dependency>
 			<!-- TODO remove AWS V1 -->

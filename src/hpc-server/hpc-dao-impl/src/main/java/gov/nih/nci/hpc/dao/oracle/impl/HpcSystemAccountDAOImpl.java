@@ -61,7 +61,9 @@ public class HpcSystemAccountDAOImpl implements HpcSystemAccountDAO {
 	private RowMapper<HpcIntegratedSystemAccount> rowMapper = (rs, rowNum) -> {
 		HpcIntegratedSystemAccount account = new HpcIntegratedSystemAccount();
 		account.setUsername(rs.getString("USERNAME"));
-		account.setPassword(encryptor.decrypt(rs.getBytes(("PASSWORD"))));
+		// The AWS row's password may be NULL (credentials are read from the secrets store).
+		byte[] password = rs.getBytes("PASSWORD");
+		account.setPassword(password != null && password.length > 0 ? encryptor.decrypt(password) : null);
 		account.setIntegratedSystem(HpcIntegratedSystem.fromValue(rs.getString("SYSTEM")));
 
 		final String classifierValue = rs.getString("CLASSIFIER");

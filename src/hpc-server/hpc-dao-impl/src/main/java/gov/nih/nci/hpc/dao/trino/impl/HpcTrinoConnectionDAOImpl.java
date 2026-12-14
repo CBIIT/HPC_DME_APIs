@@ -1,0 +1,79 @@
+/**
+ * HpcTrinoConnectionDAOImpl.java
+ *
+ * <p>Copyright SVG, Inc. Copyright Leidos Biomedical Research, Inc
+ *
+ * <p>Distributed under the OSI-approved BSD 3-Clause License. See
+ * http://ncip.github.com/HPC/LICENSE.txt for details.
+ */
+package gov.nih.nci.hpc.dao.trino.impl;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+
+import org.apache.commons.dbcp2.BasicDataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+
+import gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO;
+import gov.nih.nci.hpc.domain.error.HpcErrorType;
+import gov.nih.nci.hpc.domain.user.HpcIntegratedSystem;
+import gov.nih.nci.hpc.exception.HpcException;
+
+/**
+ * HPC Trino Connection DAO Implementation.
+ *
+ * <p>Applies the Trino credentials (read from the secrets store) to the Trino (VAST catalog)
+ * connection pool and tests a connection.
+ *
+ * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
+ */
+public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
+	// ---------------------------------------------------------------------//
+	// Instance members
+	// ---------------------------------------------------------------------//
+
+	// The Trino data source (connection pool).
+	@Autowired
+	@Qualifier("hpcTrinoDataSource")
+	private BasicDataSource dataSource = null;
+
+	// The logger instance.
+	private final Logger logger = LoggerFactory.getLogger(this.getClass().getName());
+
+	// ---------------------------------------------------------------------//
+	// Constructors
+	// ---------------------------------------------------------------------//
+
+	/** Constructor for Spring Dependency Injection. */
+	HpcTrinoConnectionDAOImpl() {}
+
+	// ---------------------------------------------------------------------//
+	// Methods
+	// ---------------------------------------------------------------------//
+
+	// ---------------------------------------------------------------------//
+	// HpcTrinoConnectionDAO Interface Implementation
+	// ---------------------------------------------------------------------//
+
+	@Override
+	public void connect(String username, String password) throws HpcException {
+		synchronized (dataSource) {
+			try {
+				dataSource.setUsername(username);
+				dataSource.setPassword(password);
+				dataSource.restart();
+				try (Connection connection = dataSource.getConnection()) {
+					logger.info("Connected to Trino DB at {}", dataSource.getUrl());
+				}
+
+			} catch (SQLException e) {
+				// The driver message is not included, so a credential value can't leak into the message.
+				throw new HpcException("Failed to connect to Trino DB. Check the Trino secret and connection config",
+						HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST, e);
+			}
+		}
+	}
+}

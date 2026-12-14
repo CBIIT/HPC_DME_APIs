@@ -8,140 +8,296 @@
  */
 package gov.nih.nci.hpc.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 
-import org.apache.commons.dbcp2.BasicDataSource;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.amazonaws.services.secretsmanager.AWSSecretsManager;
-import com.amazonaws.services.secretsmanager.AWSSecretsManagerClientBuilder;
-import com.amazonaws.services.secretsmanager.model.GetSecretValueRequest;
-import com.amazonaws.services.secretsmanager.model.GetSecretValueResult;
-
 import gov.nih.nci.hpc.dao.HpcGlobusTransferTaskDAO;
 import gov.nih.nci.hpc.dao.HpcSystemAccountDAO;
+import gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO;
+import gov.nih.nci.hpc.domain.datatransfer.HpcDataTransferType;
+import gov.nih.nci.hpc.domain.error.HpcErrorType;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystem;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystemAccount;
+import gov.nih.nci.hpc.domain.user.HpcIntegratedSystemAccountProperty;
 import gov.nih.nci.hpc.exception.HpcException;
+import gov.nih.nci.hpc.integration.HpcSecretsProxy;
 
 /**
- * Unit tests for {@link HpcSystemAccountLocator} refresh of credentials from the AWS Secrets
- * Manager.
+ * Unit tests for {@link HpcSystemAccountLocator} reading the AWS and Trino credentials from the
+ * secrets store.
  *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
 @ExtendWith(MockitoExtension.class)
 public class HpcSystemAccountLocatorTest {
+	// ---------------------------------------------------------------------//
+	// Constants
+	// ---------------------------------------------------------------------//
 
-	private static final String AWS_SECRET_NAME = "aws-secret";
-	private static final String AWS_SECRET = "{\"AccessKeyId\":\"AKIA1\",\"SecretAccessKey\":\"aws-secret-key\"}";
-	private static final String TRINO_SECRET = "{\"hpc.dao.trino.username\":\"trino-user\","
-			+ "\"hpc.dao.trino.password\":\"trino-pass\",\"hpc.dao.trino.host\":\"trino-host\"}";
+	// The S3 data management configuration classifier of the AWS row.
+	private static final String AWS_CLASSIFIER = "test-classifier";
 
+	// ---------------------------------------------------------------------//
+	// Instance members
+	// ---------------------------------------------------------------------//
+
+	// The mocked system account DAO.
 	@Mock
 	private HpcSystemAccountDAO systemAccountDAO = null;
 
+	// The mocked Globus transfer task DAO.
 	@Mock
 	private HpcGlobusTransferTaskDAO globusTransferDAO = null;
 
+	// The mocked data management configuration locator.
 	@Mock
 	private HpcDataManagementConfigurationLocator dataMgmtConfigLocator = null;
 
+	// The mocked secrets store proxy.
 	@Mock
-	private BasicDataSource trinoDataSource = null;
+	private HpcSecretsProxy secretsProxy = null;
 
+	// The mocked Trino connection DAO.
+	@Mock
+	private HpcTrinoConnectionDAO trinoConnectionDAO = null;
+
+	// The locator under test.
 	@InjectMocks
 	private HpcSystemAccountLocator systemAccountLocator = null;
 
-	private AWSSecretsManager secretsManager = null;
-	private MockedStatic<AWSSecretsManagerClientBuilder> secretsManagerBuilderStatic = null;
+	// ---------------------------------------------------------------------//
+	// Unit Tests
+	// ---------------------------------------------------------------------//
 
+	/**
+	 * Stub the DB rows (AWS by system and by S3 data transfer type, with ignored DB credentials, and
+	 * an iRODS account) and the secrets.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
 	@BeforeEach
-	void setUp() throws HpcException {
-		ReflectionTestUtils.setField(systemAccountLocator, "useSecretsManager", true);
-		ReflectionTestUtils.setField(systemAccountLocator, "secretName", AWS_SECRET_NAME);
-		ReflectionTestUtils.setField(systemAccountLocator, "region", "us-east-1");
+	public void setUp() throws HpcException {
 		ReflectionTestUtils.setField(systemAccountLocator, "trinoAvailable", true);
 
-		HpcIntegratedSystemAccount awsAccount = new HpcIntegratedSystemAccount();
-		awsAccount.setUsername("AKIA1");
-		awsAccount.setPassword("aws-secret-key");
-		lenient().when(systemAccountDAO.getSystemAccount(HpcIntegratedSystem.AWS)).thenReturn(List.of(awsAccount));
+		lenient().when(systemAccountDAO.getSystemAccount(HpcIntegratedSystem.AWS))
+				.thenAnswer(invocation -> List.of(awsRow()));
+		lenient().when(systemAccountDAO.getSystemAccount(HpcDataTransferType.S_3))
+				.thenAnswer(invocation -> List.of(awsRow()));
+		lenient().when(systemAccountDAO.getSystemAccount(HpcIntegratedSystem.IRODS))
+				.thenAnswer(invocation -> List.of(account(HpcIntegratedSystem.IRODS, "db-irods-user",
+						"db-irods-pass", null)));
 
-		secretsManager = mock(AWSSecretsManager.class);
-		AWSSecretsManagerClientBuilder builder = mock(AWSSecretsManagerClientBuilder.class, RETURNS_SELF);
-		lenient().when(builder.build()).thenReturn(secretsManager);
-		secretsManagerBuilderStatic = mockStatic(AWSSecretsManagerClientBuilder.class);
-		secretsManagerBuilderStatic.when(AWSSecretsManagerClientBuilder::standard).thenReturn(builder);
-
-		stubSecret(AWS_SECRET_NAME, AWS_SECRET);
+		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user", "test-aws-pass");
+		stubSecret(HpcIntegratedSystem.TRINO, "test-trino-user", "test-trino-pass");
 	}
 
-	@AfterEach
-	void tearDown() {
-		secretsManagerBuilderStatic.close();
-	}
-
+	/**
+	 * The AWS accounts get the AWS secret credentials while the data transfer type and classifier
+	 * come from the DB row; other systems keep their DB credentials; Trino is connected with the
+	 * Trino secret; the DB is never written; the AWS secret is read once.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
 	@Test
-	void testReloadSetsTrinoCredentialsAndRestartsPool() throws Exception {
-		stubSecret("trino", TRINO_SECRET);
-
+	public void testReload() throws HpcException {
 		systemAccountLocator.reload();
 
-		verify(trinoDataSource).setUsername("trino-user");
-		verify(trinoDataSource).setPassword("trino-pass");
-		verify(trinoDataSource).restart();
+		HpcIntegratedSystemAccount aws = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
+		assertEquals("test-aws-user", aws.getUsername());
+		assertEquals("test-aws-pass", aws.getPassword());
+
+		HpcIntegratedSystemAccount s3 = systemAccountLocator.getSystemAccount(HpcDataTransferType.S_3, "any");
+		assertEquals("test-aws-user", s3.getUsername());
+		assertEquals("test-aws-pass", s3.getPassword());
+		assertEquals(HpcIntegratedSystem.AWS, s3.getIntegratedSystem());
+		assertEquals(AWS_CLASSIFIER, s3.getProperties().get(0).getValue());
+
+		HpcIntegratedSystemAccount irods = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.IRODS);
+		assertEquals("db-irods-user", irods.getUsername());
+		assertEquals("db-irods-pass", irods.getPassword());
+
+		verify(trinoConnectionDAO).connect("test-trino-user", "test-trino-pass");
+		verify(secretsProxy, times(1)).getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+		verify(dataMgmtConfigLocator).reload();
+		verifyNoDBWrites();
 	}
 
+	/**
+	 * When Trino is not available, the Trino secret is not read and Trino is not connected.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
 	@Test
-	void testReloadSkipsTrinoWhenTrinoNotAvailable() throws Exception {
+	public void testTrinoNotAvailable() throws HpcException {
 		ReflectionTestUtils.setField(systemAccountLocator, "trinoAvailable", false);
 
 		systemAccountLocator.reload();
 
-		verify(secretsManager, never()).getSecretValue(argThat(r -> r != null && "trino".equals(r.getSecretId())));
-		verify(trinoDataSource, never()).restart();
+		verify(secretsProxy, never()).getSystemAccountCredentials(HpcIntegratedSystem.TRINO);
+		verify(trinoConnectionDAO, never()).connect(anyString(), anyString());
+		assertEquals("test-aws-user",
+				systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS).getUsername());
 	}
 
+	/**
+	 * When there is no AWS row, the AWS secret is not read.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
 	@Test
-	void testReloadFailsWhenTrinoPasswordMissing() throws Exception {
-		stubSecret("trino", "{\"hpc.dao.trino.username\":\"trino-user\"}");
-
-		assertThrows(HpcException.class, () -> systemAccountLocator.reload());
-		verify(trinoDataSource, never()).restart();
-	}
-
-	@Test
-	void testReloadSkipsSecretsManagerWhenDisabled() throws Exception {
-		ReflectionTestUtils.setField(systemAccountLocator, "useSecretsManager", false);
+	public void testNoAwsAccount() throws HpcException {
+		lenient().when(systemAccountDAO.getSystemAccount(HpcIntegratedSystem.AWS)).thenReturn(List.of());
+		lenient().when(systemAccountDAO.getSystemAccount(HpcDataTransferType.S_3)).thenReturn(List.of());
 
 		systemAccountLocator.reload();
 
-		verify(secretsManager, never()).getSecretValue(any());
-		verify(trinoDataSource, never()).restart();
+		verify(secretsProxy, never()).getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+		verify(trinoConnectionDAO).connect("test-trino-user", "test-trino-pass");
 	}
 
-	private void stubSecret(String secretId, String secretString) {
-		lenient().when(secretsManager.getSecretValue(argThat((GetSecretValueRequest r) -> r != null
-				&& secretId.equals(r.getSecretId()))))
-				.thenReturn(new GetSecretValueResult().withSecretString(secretString));
+	/**
+	 * A secrets store failure on reload propagates, keeps the previously published accounts and
+	 * does not reload the data management configuration.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testSecretFailureKeepsPreviousAccounts() throws HpcException {
+		systemAccountLocator.reload();
+		HpcIntegratedSystemAccount published = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
+
+		HpcException failure = new HpcException("Secret DEV/AWS for system AWS was not found in the secrets store",
+				HpcErrorType.SPRING_CONFIGURATION_ERROR);
+		when(secretsProxy.getSystemAccountCredentials(HpcIntegratedSystem.AWS)).thenThrow(failure);
+
+		assertSame(failure, assertThrows(HpcException.class, () -> systemAccountLocator.reload()));
+		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
+		assertEquals("test-aws-pass", systemAccountLocator.getSystemAccount(HpcDataTransferType.S_3, "any")
+				.getPassword());
+		verify(dataMgmtConfigLocator, times(1)).reload();
+	}
+
+	/**
+	 * A Trino connection failure on reload propagates, keeps the previously published accounts and
+	 * does not reload the data management configuration.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testTrinoConnectFailureKeepsPreviousAccounts() throws HpcException {
+		systemAccountLocator.reload();
+		HpcIntegratedSystemAccount published = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
+
+		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
+		doThrow(new HpcException("Failed to connect to Trino DB", HpcErrorType.DATABASE_ERROR))
+				.when(trinoConnectionDAO).connect(anyString(), anyString());
+
+		assertEquals(HpcErrorType.DATABASE_ERROR,
+				assertThrows(HpcException.class, () -> systemAccountLocator.reload()).getErrorType());
+		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
+		assertEquals("test-aws-user", systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS).getUsername());
+		verify(dataMgmtConfigLocator, times(1)).reload();
+	}
+
+	/**
+	 * Successive reloads publish rotated AWS credentials and connect Trino with rotated Trino
+	 * credentials, without writing to the DB.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testReloadAfterRotation() throws HpcException {
+		systemAccountLocator.reload();
+
+		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
+		stubSecret(HpcIntegratedSystem.TRINO, "test-trino-user-2", "test-trino-pass-2");
+		systemAccountLocator.reload();
+
+		HpcIntegratedSystemAccount aws = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
+		assertEquals("test-aws-user-2", aws.getUsername());
+		assertEquals("test-aws-pass-2", aws.getPassword());
+		assertEquals("test-aws-pass-2",
+				systemAccountLocator.getSystemAccount(HpcDataTransferType.S_3, "any").getPassword());
+		verify(trinoConnectionDAO).connect("test-trino-user", "test-trino-pass");
+		verify(trinoConnectionDAO).connect("test-trino-user-2", "test-trino-pass-2");
+		verify(dataMgmtConfigLocator, times(2)).reload();
+		verifyNoDBWrites();
+	}
+
+	// ---------------------------------------------------------------------//
+	// Helper Methods
+	// ---------------------------------------------------------------------//
+
+	/**
+	 * Stub the secrets store proxy to return credentials for a system.
+	 *
+	 * @param system   The integrated system.
+	 * @param username The secret username.
+	 * @param password The secret password.
+	 * @throws HpcException never (declared by the stubbed method).
+	 */
+	private void stubSecret(HpcIntegratedSystem system, String username, String password) throws HpcException {
+		lenient().when(secretsProxy.getSystemAccountCredentials(system))
+				.thenReturn(account(system, username, password, null));
+	}
+
+	/**
+	 * Create the AWS DB row, whose USERNAME and PASSWORD must be ignored.
+	 *
+	 * @return A new AWS account as read from the DB.
+	 */
+	private HpcIntegratedSystemAccount awsRow() {
+		return account(HpcIntegratedSystem.AWS, "db-aws-user", null, AWS_CLASSIFIER);
+	}
+
+	/**
+	 * Create a system account.
+	 *
+	 * @param system     The integrated system.
+	 * @param username   The username.
+	 * @param password   The password.
+	 * @param classifier The classifier property value (may be null).
+	 * @return A new system account.
+	 */
+	private HpcIntegratedSystemAccount account(HpcIntegratedSystem system, String username, String password,
+			String classifier) {
+		HpcIntegratedSystemAccount account = new HpcIntegratedSystemAccount();
+		account.setIntegratedSystem(system);
+		account.setUsername(username);
+		account.setPassword(password);
+		HpcIntegratedSystemAccountProperty property = new HpcIntegratedSystemAccountProperty();
+		property.setName("classifier");
+		property.setValue(classifier);
+		account.getProperties().add(property);
+		return account;
+	}
+
+	/**
+	 * Verify that the system accounts were never written to the DB.
+	 *
+	 * @throws HpcException never (declared by the verified methods).
+	 */
+	private void verifyNoDBWrites() throws HpcException {
+		verify(systemAccountDAO, never()).update(any(), any(), any());
+		verify(systemAccountDAO, never()).upsert(any(), any(), any());
 	}
 }

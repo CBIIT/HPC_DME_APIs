@@ -131,6 +131,13 @@
 		  <constructor-arg value="${hpc.integration.oidc.userinfo.attribute}" index="3" />
 	</bean>
 	
+	<!-- HPC Secrets Proxy (AWS Secrets Manager) -->
+	<bean id="hpcSecretsProxy"
+		  class="gov.nih.nci.hpc.integration.aws.secretsmanager.impl.HpcSecretsProxyImpl" >
+		  <constructor-arg value="${hpc.integration.secrets.environmentPrefix}" index="0" />
+		  <constructor-arg value="${hpc.service.systemAccount.aws.region}" index="1" />
+	</bean>
+	
 	<!--  HPC iRODS Connection -->
 	<bean id="hpcIRODSConnection" 
 	      class="gov.nih.nci.hpc.integration.irods.impl.HpcIRODSConnection" >

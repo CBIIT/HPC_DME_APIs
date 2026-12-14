@@ -1,0 +1,59 @@
+# Quickstart: Validate HPCDATAMGM-2256
+
+See [plan.md](./plan.md), [contracts/](./contracts/) and [data-model.md](./data-model.md).
+
+## Prerequisites
+
+- JDK 21, Maven; AWS CLI with rights to create secrets in the DEV account (operators only).
+- DEV hosts with an IAM role allowing `secretsmanager:GetSecretValue` on `<prefix>/*`
+  ([contracts/secret-format-and-naming.md](./contracts/secret-format-and-naming.md)).
+
+## 1. Unit tests
+
+```bash
+cd src/hpc-server
+mvn -B -pl hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am test \
+  -Dtest='HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcSystemAccountLocatorTest' \
+  -Dsurefire.failIfNoSpecifiedTests=false
+mvn -B clean install    # full build
+```
+
+Expected: all pass; no v1 Secrets Manager on the classpath:
+`mvn -pl hpc-app-service-impl dependency:tree | grep -c aws-java-sdk-secretsmanager` → `0`.
+
+## 2. Provision secrets (DEV, placeholders only – never commit values)
+
+```bash
+aws secretsmanager create-secret --region us-east-1 --name DEV/TRINO \
+  --secret-string '{"username":"<trino-user>","password":"<trino-password>"}'
+aws secretsmanager create-secret --region us-east-1 --name DEV/AWS \
+  --secret-string '{"username":"<access-key-id>","password":"<secret-access-key>"}'
+```
+
+## 3. Configure and deploy (DEV1)
+
+In all 3 properties files: set `hpc.integration.secrets.environmentPrefix=DEV`; confirm the removed
+keys are gone ([contracts/properties-changes.md](./contracts/properties-changes.md)). Deploy API,
+scheduler and scheduler-migration (`/hpc-deploy`).
+
+## 4. Validation scenarios
+
+| # | Scenario | Expected | Covers |
+|---|----------|----------|--------|
+| 1 | Start all 3 apps; run an auto-tiering (Trino) search and an AWS S3 archive upload + download | Success; logs show secret names, no values | SC-001, AC 1 |
+| 2 | `grep -E 'trino\.(username\|password)\|useSecretsManager\|aws\.secretName'` on deployed properties | No matches | SC-002, AC 10 |
+| 3 | Set the `AWS` row `USERNAME`/`PASSWORD` to invalid values (or NULL after the optional step); restart; repeat #1 | Still works | SC-001, AC 9 |
+| 4 | Rotate `DEV/AWS` and `DEV/TRINO` to new valid credentials; restart (or register a system account to reload); repeat #1; compare the `AWS` row before/after | Works; row unchanged | SC-004, AC 5 |
+| 5 | One at a time: delete/rename secret; old format; missing `password`; empty `username`; extra key `host`; deny IAM read; wrong region | App fails to start; error names system, secret, key; no value in logs | SC-005, AC 8 |
+| 6 | `hpc.dao.trino.available=false`, with and without `DEV/TRINO` | Starts; no `DEV/TRINO` read in CloudTrail/logs | SC-006, AC 6 |
+| 7 | Remove the `AWS` row (test DB only), with and without `DEV/AWS` | Starts; AWS secret not read | SC-006, AC 7 |
+| 8 | DEV1 and DEV2 both `DEV`; a second prefix (e.g. `DEVX`) with its own secrets | Same-prefix apps read identical secrets; `DEVX` app reads only `DEVX/*` | SC-003, AC 4 |
+
+## 5. Optional operational SQL (after verification)
+
+```sql
+ALTER TABLE HPC_SYSTEM_ACCOUNT MODIFY (USERNAME NULL, PASSWORD NULL);
+UPDATE HPC_SYSTEM_ACCOUNT SET USERNAME = NULL, PASSWORD = NULL WHERE SYSTEM = 'AWS';
+```
+
+Then delete the old-format secrets (`trino` and the former `secretName` secret).

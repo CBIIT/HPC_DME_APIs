@@ -97,5 +97,13 @@
 	<bean id="hpcMetadataDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcMetadataDAOImpl" />
 	<bean id="hpcUserNamedQueryDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcUserNamedQueryDAOImpl" />
 	
+	<!-- Dependencies of hpcSystemAccountLocator (secrets store and Trino connection) -->
+	<bean id="hpcSecretsProxy" class="org.mockito.Mockito" factory-method="mock">
+		<constructor-arg value="gov.nih.nci.hpc.integration.HpcSecretsProxy" />
+	</bean>
+	<bean id="hpcTrinoConnectionDAO" class="org.mockito.Mockito" factory-method="mock">
+		<constructor-arg value="gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO" />
+	</bean>
+	
 </beans>
 
