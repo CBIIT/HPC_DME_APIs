@@ -85,6 +85,12 @@ ignores to build output such as `target/`.
   accepted implementation drift); the last two are offered as optional `after_implement` /
   `after_converge` hooks. Community extensions are unverified: review the source and install a
   pinned release tag (`specify extension add --from <tag zip>`) with the repo's Spec Kit version.
+- When `/speckit-verify-tasks-run` checks for dead code, also search Spring XML
+  (`*-beans-configuration.xml`, `WEB-INF/**/*.xml`) and XJB/XSD bindings under `src/` (never
+  `target/`), not only source files:
+  many `Hpc*Impl` classes (DAOs, proxies, services, REST impls, scheduled tasks) are referenced
+  only by `<bean class="...">` and injected through their interfaces, so a reference in Spring XML
+  counts as wired.
 
 ## Shared Copilot Skills
 
