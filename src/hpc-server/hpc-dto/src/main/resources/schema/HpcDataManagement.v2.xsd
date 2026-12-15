@@ -151,6 +151,7 @@
 			<xsd:element name="parentCollectionsBulkMetadataEntries"
 				type="hpc-domain-metadata:HpcBulkMetadataEntries" />
 			<xsd:element name="s3ArchiveConfigurationId" type="xsd:string" />
+			<xsd:element name="registrationSize" type="xsd:long" />
 		</xsd:sequence>
 	</xsd:complexType>
 
@@ -245,6 +246,9 @@
 			<xsd:element name="completed" type="xsd:dateTime" />
 			<xsd:element name="uploadMethod" 
 				type="hpc-domain-datatransfer:HpcDataTransferUploadMethod" />
+			<xsd:element name="registrationSize" type="xsd:long" />
+			<xsd:element name="totalBytesTransferred" type="xsd:long"
+				minOccurs="0" />
 		</xsd:sequence>
 	</xsd:complexType>
 
@@ -290,4 +294,38 @@
 		</xsd:complexType>
 	</xsd:element>
 
+	<xsd:element name="HpcListObjectsResponseDTO">
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="name" type="xsd:string" />
+				<xsd:element name="path" type="xsd:string" />
+				<xsd:element name="archivePath" type="xsd:string" />
+				<xsd:element name="totalRecords" type="xsd:long" />
+				<xsd:element name="contents"
+					type="hpc-domain-datamanagement:HpcListObjectsEntry"
+					minOccurs="0" maxOccurs="unbounded" />
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+	
+	<xsd:element name="HpcCalculateTotalSizeRequestDTO">
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="paths" type="xsd:string"
+					minOccurs="0" maxOccurs="unbounded" />
+				<xsd:element name="includeArchived"
+					type="xsd:boolean" minOccurs="0" />
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+	
+	<xsd:element name="HpcCalculateTotalSizeResponseDTO">
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="calculateTotalSizeResponse" 
+				    type="hpc-domain-datamanagement:HpcCalculateTotalSizeEntry" 
+					minOccurs="0" maxOccurs="unbounded" />
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
 </xsd:schema>

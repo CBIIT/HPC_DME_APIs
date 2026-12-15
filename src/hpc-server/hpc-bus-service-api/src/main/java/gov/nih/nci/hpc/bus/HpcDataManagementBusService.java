@@ -47,9 +47,13 @@ import gov.nih.nci.hpc.dto.datamanagement.v2.HpcBulkDataObjectDownloadRequestDTO
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcBulkDataObjectRegistrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcBulkDataObjectRegistrationResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcBulkDataObjectRegistrationStatusDTO;
+import gov.nih.nci.hpc.dto.datamanagement.v2.HpcCalculateTotalSizeRequestDTO;
+import gov.nih.nci.hpc.dto.datamanagement.v2.HpcCalculateTotalSizeResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDataObjectRegistrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDownloadRequestDTO;
+import gov.nih.nci.hpc.dto.datamanagement.v2.HpcListObjectsResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcRegistrationSummaryDTO;
+import gov.nih.nci.hpc.domain.datatransfer.HpcCollectionDownloadTask;
 import gov.nih.nci.hpc.exception.HpcException;
 
 /**
@@ -132,6 +136,15 @@ public interface HpcDataManagementBusService {
 			throws HpcException;
 
 	/**
+     * Get Full Collection children including any sub collection and data objects that extend beyond the first page.
+     *
+     * @param path   The collection's path.
+     * @return A Collection DTO.
+     * @throws HpcException on service failure.
+     */
+	public HpcCollectionDTO getFullCollection(String path) throws HpcException;
+
+	/**
 	 * Download a collection tree.
 	 *
 	 * @param path            The collection path.
@@ -143,6 +156,27 @@ public interface HpcDataManagementBusService {
 			throws HpcException;
 
 	/**
+	 * Download a collection tree stored in external source(S3)
+	 *
+	 * @param path            The collection path.
+	 * @param downloadRequest The download request DTO.
+	 * @return Download Response DTO.
+	 * @throws HpcException on service failure.
+	 */
+	public HpcCollectionDownloadResponseDTO downloadCollectionFromExternalSource(String path, HpcDownloadRequestDTO downloadRequest)
+			throws HpcException;
+
+	/**
+	 * Get all files in a collection that reside in an external file system (S3) and are associated with the download task.
+	 *
+	 * @param downloadTask The collection download task.
+	 * @return Registration Response DTO.
+	 * @throws HpcException on service failure.
+	 */
+	public HpcBulkDataObjectRegistrationResponseDTO getFilesFromExternalSource(HpcCollectionDownloadTask downloadTask)
+			throws HpcException;
+
+			/**
 	 * Download data objects or collections. Note: API doesn't support mixed, so
 	 * user expected to provide a list of data objects or a list of collections, not
 	 * both.
@@ -387,6 +421,17 @@ public interface HpcDataManagementBusService {
 			HpcBulkDataObjectRegistrationRequestDTO bulkDataObjectRegistrationRequest) throws HpcException;
 
 	/**
+	 * Bulk Data object registration.
+	 *
+	 * @param bulkDataObjectRegistrationRequest The bulk registration request.
+	 * @param userId                   The user ID of the request invoker.
+	 * @return A registration response DTO.
+	 * @throws HpcException on service failure.
+	 */
+	public HpcBulkDataObjectRegistrationResponseDTO registerDataObjects(
+			HpcBulkDataObjectRegistrationRequestDTO bulkDataObjectRegistrationRequest, String userId) throws HpcException;
+
+	/**
 	 * Get data objects registration task status.
 	 *
 	 * @param taskId The registration task ID.
@@ -509,7 +554,7 @@ public interface HpcDataManagementBusService {
 	 * @param collectionDownloadTaskId (Optional) The collection download task ID if
 	 *                                 this request is part of a collection download
 	 *                                 task
-	 * @param externalArchiveFlag      If true, the data object is in an external
+	 * @param externalArchiveFlag      If true, the data object is in an external archive
 	 * @return Download ResponseDTO
 	 * @throws HpcException on service failure.
 	 */
@@ -707,4 +752,25 @@ public interface HpcDataManagementBusService {
 	 */
 	public void updateDownloadTask(HpcDownloadTaskUpdateRequestDTO downloadTaskUpdateRequest) throws HpcException;
 
+	/**
+	 * List objects directly under the external path. Non-recursive listing.
+	 *
+	 * @param externalPath The external path.
+	 * @return A response DTO containing the list of objects directly under the path. 
+	 * @throws HpcException on service failure.
+	 */
+	public HpcListObjectsResponseDTO listObjects(String externalPath) throws HpcException;
+	
+	/**
+	 * Calculate Total size of each external path requested in the request.
+	 *
+	 * @param calculateTotalSizeRequest The request containing the external paths to 
+	 * calculate the total size.
+	 * @return A response DTO containing the total size for each external path requested.
+	 * @throws HpcException on service failure.
+	 */
+	public HpcCalculateTotalSizeResponseDTO calculateTotalSize(
+			HpcCalculateTotalSizeRequestDTO calculateTotalSizeRequest) throws HpcException;
+
+	
 }

@@ -23,7 +23,8 @@ BEGIN
                         R_REPORT_REGISTERED_BY_DOC,
                         R_REPORT_REGISTERED_BY_S3_ARCHIVE_CONFIGURATION,
                         R_DATA_META_ATTRIBUTES,
-                        R_COLL_META_ATTRIBUTES',
+                        R_COLL_META_ATTRIBUTES,
+                        HPC_DATA_OBJECT_LAST_ACCESS_MV',
                         METHOD => 'C', ATOMIC_REFRESH => FALSE, PARALLELISM => 4);
 
 END;
@@ -32,6 +33,9 @@ END;
 CREATE or replace PROCEDURE refresh_hourly_materialized_view AS
 
 BEGIN
+
+		DBMS_MVIEW.REFRESH('HPC_DATA_META_MAIN_MV',
+                        METHOD => 'F', ATOMIC_REFRESH => FALSE, OUT_OF_PLACE => TRUE);
 
         DBMS_MVIEW.REFRESH('R_COLL_HIERARCHY_METAMAP,
                         R_COLL_HIERARCHY_META_MAIN,

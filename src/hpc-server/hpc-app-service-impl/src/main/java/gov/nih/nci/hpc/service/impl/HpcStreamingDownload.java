@@ -215,6 +215,7 @@ public class HpcStreamingDownload implements HpcDataTransferProgressListener {
 		downloadTask.setFirstHopRetried(false);
 		downloadTask.setRetryTaskId(downloadRequest.getRetryTaskId());
 		downloadTask.setRetryUserId(downloadRequest.getRetryUserId());
+		downloadTask.setExternalArchiveFlag(downloadRequest.getExternalArchiveFlag());
 
 		if (downloadTask.getS3DownloadDestination() != null) {
 			downloadTask.setDataTransferType(HpcDataTransferType.S_3);
@@ -263,6 +264,9 @@ public class HpcStreamingDownload implements HpcDataTransferProgressListener {
 		this.downloadTask.setFirstHopRetried(downloadTask.getFirstHopRetried());
 		this.downloadTask.setRetryTaskId(downloadTask.getRetryTaskId());
 		this.downloadTask.setRetryUserId(downloadTask.getRetryUserId());
+		// Preserve the server that claimed this task, so the DB update below doesn't
+		// wipe S3_DOWNLOAD_TASK_SERVER_ID (restart logic relies on it).
+		this.downloadTask.setS3DownloadTaskServerId(downloadTask.getS3DownloadTaskServerId());
 
 		if (this.downloadTask.getS3DownloadDestination() != null) {
 			this.downloadTask.setDataTransferType(HpcDataTransferType.S_3);
@@ -282,6 +286,8 @@ public class HpcStreamingDownload implements HpcDataTransferProgressListener {
 		}
 
 		dataDownloadDAO.updateDataObjectDownloadTask(this.downloadTask);
+
+		this.downloadTask.setExternalArchiveFlag(downloadTask.getExternalArchiveFlag());
 	}
 
 	/**

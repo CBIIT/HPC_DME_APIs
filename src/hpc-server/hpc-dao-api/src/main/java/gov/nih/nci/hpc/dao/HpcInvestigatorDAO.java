@@ -12,6 +12,7 @@ package gov.nih.nci.hpc.dao;
 
 import java.util.List;
 
+import gov.nih.nci.hpc.domain.investigator.HpcInvestigatorName;
 import gov.nih.nci.hpc.domain.user.HpcNciAccount;
 import gov.nih.nci.hpc.exception.HpcException;
 
@@ -33,11 +34,27 @@ public interface HpcInvestigatorDAO {
 	public List<String> getAllNedIds() throws HpcException;
 
 	/**
+	 * Get the ned id of all active investigators
+	 *
+	 * @return list of nedIds.
+	 * @throws HpcException on service failure.
+	 */
+	public List<String> getActiveNedIds() throws HpcException;
+
+	/**
 	 * Update investigator record
 	 *
 	 * @param account The HpcNciAccount.
 	 * @throws HpcException on service failure.
 	 */
 	public void updateInvestigator(HpcNciAccount account) throws HpcException;
+
+	/**
+	 * Get the names of all investigators (active and inactive).
+	 *
+	 * @return list of investigator names (empty if there are none).
+	 * @throws HpcException on service failure.
+	 */
+	public List<HpcInvestigatorName> getAllInvestigatorNames() throws HpcException;
 
 }

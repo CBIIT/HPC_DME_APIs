@@ -11,7 +11,7 @@ body:
   content: |-
     {
         "account": {
-            "username": "username",
+            "username": "user-id",
             "password": "pwd",
             "integratedSystem": "VAST_NCIVS"
         },

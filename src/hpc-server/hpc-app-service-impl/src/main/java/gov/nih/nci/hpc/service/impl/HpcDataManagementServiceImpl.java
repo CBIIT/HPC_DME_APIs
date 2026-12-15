@@ -28,6 +28,7 @@ import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -1001,6 +1002,7 @@ public class HpcDataManagementServiceImpl implements HpcDataManagementService {
 		// Iterate through the individual data object registration requests and add them
 		// as items to the
 		// list registration task.
+		long totalRegistrationSize = 0L;
 		for (String path : dataObjectRegistrationRequests.keySet()) {
 			HpcDataObjectRegistrationRequest registrationRequest = dataObjectRegistrationRequests.get(path);
 			// Validate registration request.
@@ -1010,13 +1012,16 @@ public class HpcDataManagementServiceImpl implements HpcDataManagementService {
 			HpcBulkDataObjectRegistrationItem registrationItem = new HpcBulkDataObjectRegistrationItem();
 			HpcDataObjectRegistrationTaskItem reqistrationTask = new HpcDataObjectRegistrationTaskItem();
 			reqistrationTask.setPath(path);
+			reqistrationTask.setSize(registrationRequest.getRegistrationSize());
 			registrationItem.setTask(reqistrationTask);
 			registrationItem.setRequest(registrationRequest);
 
 			bulkDataObjectRegistrationTask.getItems().add(registrationItem);
+			totalRegistrationSize += registrationRequest.getRegistrationSize();
 		}
 
 		// Persist the registration request.
+		bulkDataObjectRegistrationTask.setRegistrationSize(totalRegistrationSize);
 		dataRegistrationDAO.upsertBulkDataObjectRegistrationTask(bulkDataObjectRegistrationTask);
 		return bulkDataObjectRegistrationTask.getId();
 	}
@@ -1030,6 +1035,7 @@ public class HpcDataManagementServiceImpl implements HpcDataManagementService {
 	@Override
 	public void updateBulkDataObjectRegistrationTask(HpcBulkDataObjectRegistrationTask registrationTask)
 			throws HpcException {
+		registrationTask.setTotalBytesTransferred(calculateTotalBytesTransferred(registrationTask));
 		dataRegistrationDAO.upsertBulkDataObjectRegistrationTask(registrationTask);
 	}
 
@@ -1053,6 +1059,8 @@ public class HpcDataManagementServiceImpl implements HpcDataManagementService {
 		registrationResult.setCreated(registrationTask.getCreated());
 		registrationResult.setCompleted(completed);
 		registrationResult.setUploadMethod(registrationTask.getUploadMethod());
+		registrationResult.setRegistrationSize(registrationTask.getRegistrationSize());
+		registrationResult.setTotalBytesTransferred(calculateTotalBytesTransferred(registrationTask));
 		registrationResult.getItems().addAll(registrationTask.getItems());
 
 		// Calculate the effective transfer speed (Bytes per second). This is done by
@@ -1084,6 +1092,37 @@ public class HpcDataManagementServiceImpl implements HpcDataManagementService {
 
 		// Persist to DB.
 		dataRegistrationDAO.upsertBulkDataObjectRegistrationResult(registrationResult);
+	}
+
+	private Long calculateTotalBytesTransferred(HpcBulkDataObjectRegistrationTask registrationTask) {
+		long totalBytesTransferred = 0;
+		for (HpcBulkDataObjectRegistrationItem item : registrationTask.getItems()) {
+			HpcDataObjectRegistrationTaskItem task = item.getTask();
+			Long size = task.getSize();
+			if (size == null || size <= 0) {
+				continue;
+			}
+
+			if (Optional.ofNullable(item.getRequest()).map(HpcDataObjectRegistrationRequest::getLinkSourcePath)
+					.isPresent()) {
+				continue;
+			}
+
+			//Successfully completed registration item, or in-progress registration item with bytes transferred.
+			long bytesTransferred = 0;
+			if (Boolean.TRUE.equals(task.getResult())) {
+				bytesTransferred = Optional.ofNullable(task.getBytesTransferred()).orElse(size);
+			} else if (task.getResult() == null && task.getBytesTransferred() != null) {
+				bytesTransferred = task.getBytesTransferred();
+			}
+			logger.debug("bytes transferred for {} in bulk task {} : {}",
+						task.getPath(), registrationTask.getId(), bytesTransferred);
+			totalBytesTransferred += bytesTransferred;
+
+		}
+		logger.debug("Total bytes transferred so far for task {} : {}",
+				registrationTask.getId(), totalBytesTransferred);
+		return totalBytesTransferred > 0 ? totalBytesTransferred : null;
 	}
 
 	@Override
@@ -1237,6 +1276,13 @@ public class HpcDataManagementServiceImpl implements HpcDataManagementService {
 	@Override
 	public HpcDataManagementConfiguration getDataManagementConfiguration(String id) {
 		return dataManagementConfigurationLocator.get(id);
+	}
+
+	@Override
+	public List<HpcDataManagementConfiguration> getAutoTieringDataManagementConfigurations() {
+		return dataManagementConfigurationLocator.values().stream()
+				.filter(config -> !StringUtils.isEmpty(config.getS3AutoTieringConfigurationId()))
+				.collect(Collectors.toList());
 	}
 
 	@Override

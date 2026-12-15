@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>gov.nih.nci.hpc</groupId>
 		<artifactId>hpc</artifactId>
-		<version>3.27.0</version>
+		<version>3.33.0</version>
 	</parent>
 
 	<groupId>gov.nih.nci.hpc.cli</groupId>
@@ -25,7 +25,7 @@
 		<dependency>
 			<groupId>org.springframework</groupId>
 			<artifactId>spring-core</artifactId>
-			<version>6.2.18</version>
+			<version>6.2.19</version>
 			<scope>compile</scope>
 			<exclusions>
 				<exclusion>
@@ -48,17 +48,17 @@
 		<dependency>
 			<groupId>gov.nih.nci.hpc</groupId>
 			<artifactId>hpc-dto</artifactId>
-			<version>3.27.0</version>
+			<version>3.33.0</version>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework</groupId>
 			<artifactId>spring-webmvc</artifactId>
-			<version>6.2.18</version>
+			<version>6.2.19</version>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework</groupId>
 			<artifactId>spring-web</artifactId>
-			<version>6.2.18</version>
+			<version>6.2.19</version>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.integration</groupId>
@@ -68,18 +68,18 @@
 		<dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.18.1</version>
+            <version>2.18.11</version>
         </dependency>
 		<dependency>
 			<groupId>com.fasterxml.jackson.jakarta.rs</groupId>
 			<artifactId>jackson-jakarta-rs-json-provider</artifactId>
-			<version>2.18.1</version>
+			<version>2.18.9</version>
 		</dependency>
 
 		<dependency>
 			<groupId>org.apache.httpcomponents.client5</groupId>
 			<artifactId>httpclient5</artifactId>
-			<version>5.4.3</version>
+			<version>5.6.3</version>
 			<exclusions>
 				<exclusion>
 					<groupId>org.slf4j</groupId>
@@ -115,7 +115,7 @@
 		<dependency>
 			<groupId>org.apache.cxf</groupId>
 			<artifactId>cxf-rt-rs-client</artifactId>
-			<version>4.0.9</version>
+			<version>4.1.7</version>
 		</dependency>
 		<dependency>
             <groupId>jakarta.ws.rs</groupId>
@@ -140,7 +140,7 @@
 		<dependency>
 			<groupId>org.json</groupId>
 			<artifactId>json</artifactId>
-			<version>20231013</version>
+			<version>20260719</version>
 		</dependency>
 		<dependency>
 			<groupId>com.google.code.gson</groupId>
@@ -176,12 +176,12 @@
 		<dependency>
 			<groupId>org.bouncycastle</groupId>
 			<artifactId>bcpkix-jdk18on</artifactId>
-			<version>1.84</version>
+			<version>1.85</version>
 		</dependency>
 		<dependency>
 			<groupId>org.bouncycastle</groupId>
 			<artifactId>bcprov-jdk18on</artifactId>
-			<version>1.84</version>
+			<version>1.85</version>
 		</dependency>
 		<dependency>
     		<groupId>commons-io</groupId>
@@ -191,7 +191,7 @@
 		<dependency>
    		<groupId>com.google.guava</groupId>
    			<artifactId>guava</artifactId>
-   			<version>32.0.0-jre</version>
+   			<version>33.7.2-jre</version>
 		</dependency>
 		<!-- Metadata extraction -->
 		<dependency>

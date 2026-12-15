@@ -24,6 +24,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -52,6 +53,7 @@ import org.springframework.beans.factory.annotation.Value;
 import gov.nih.nci.hpc.dao.HpcDataDownloadDAO;
 import gov.nih.nci.hpc.dao.HpcDataRegistrationDAO;
 import gov.nih.nci.hpc.dao.HpcGlobusTransferTaskDAO;
+import gov.nih.nci.hpc.domain.datamanagement.HpcListObjectsEntry;
 import gov.nih.nci.hpc.domain.datamanagement.HpcPathAttributes;
 import gov.nih.nci.hpc.domain.datamanagement.HpcPathPermissions;
 import gov.nih.nci.hpc.domain.datatransfer.HpcAddArchiveObjectMetadataResponse;
@@ -118,7 +120,9 @@ import gov.nih.nci.hpc.service.HpcEventService;
 import gov.nih.nci.hpc.service.HpcMetadataService;
 import gov.nih.nci.hpc.service.HpcNotificationService;
 import gov.nih.nci.hpc.service.HpcSecurityService;
+import gov.nih.nci.hpc.util.HpcExternalArchiveLinkLockManager;
 import gov.nih.nci.hpc.util.HpcUtil;
+
 
 /**
  * HPC Data Transfer Service Implementation.
@@ -155,8 +159,8 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 	private Map<HpcDataTransferType, HpcDataTransferProxy> dataTransferProxies = new EnumMap<>(
 			HpcDataTransferType.class);
 
-	// Map data object IDs to completion %.
-	private Map<String, Integer> dataObjectUploadPercentComplete = new HashMap<>();
+	// Map data object IDs to upload bytes transferred.
+private Map<String, Long> dataObjectUploadBytesTransferred = new java.util.concurrent.ConcurrentHashMap<>();
 
 	// System Accounts locator.
 	@Autowired
@@ -248,6 +252,13 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 	@Value("${hpc.service.dataTransfer.googleAccessTokenRetentionPeriod}")
 	private Integer googleAccessTokenRetentionPeriod = null;
 
+	@Value("${hpc.bus.downloadArchiveLinkBasePath}")
+	private String downloadArchiveLinkBasePath = null;
+
+	// The Globus active tasks queue size.
+	@Value("${hpc.integration.globus.queueSize}")
+	private int globusQueueSize = 0;
+		
 	// List of authenticated tokens
 	private List<HpcDataTransferAuthenticatedToken> dataTransferAuthenticatedTokens = new ArrayList<>();
 
@@ -552,20 +563,36 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 	}
 
 	@Override
-	public void updateDataObjectUploadProgress(String dataObjectId, int percentComplete) {
-		if (!StringUtils.isEmpty(dataObjectId) && percentComplete >= 0 && percentComplete <= 100) {
-			dataObjectUploadPercentComplete.put(dataObjectId, percentComplete);
+	public void updateDataObjectUploadProgress(String dataObjectId, long bytesTransferred) {
+		if (!StringUtils.isEmpty(dataObjectId) && bytesTransferred >= 0) {
+			dataObjectUploadBytesTransferred.put(dataObjectId, bytesTransferred);
 		}
 	}
 
 	@Override
 	public Integer getDataObjectUploadProgress(HpcSystemGeneratedMetadata systemGeneratedMetadata) {
+		if (systemGeneratedMetadata.getDataTransferStatus() != null
+				&& systemGeneratedMetadata.getDataTransferStatus().equals(HpcDataTransferUploadStatus.ARCHIVED)) {
+			return null;
+		}
+
+		Long bytesTransferred = getDataObjectUploadBytesTransferred(systemGeneratedMetadata);
+		Long sourceSize = systemGeneratedMetadata.getSourceSize();
+		if (bytesTransferred == null || sourceSize == null || sourceSize <= 0) {
+			return 0;
+		}
+
+		return Math.min(100, Math.round(100 * (float) bytesTransferred / sourceSize));
+	}
+
+	@Override
+	public Long getDataObjectUploadBytesTransferred(HpcSystemGeneratedMetadata systemGeneratedMetadata) {
 		return systemGeneratedMetadata.getDataTransferStatus() != null
 				&& systemGeneratedMetadata.getDataTransferStatus().equals(HpcDataTransferUploadStatus.ARCHIVED)
 						? null
 						: Optional
-								.ofNullable(dataObjectUploadPercentComplete.get(systemGeneratedMetadata.getObjectId()))
-								.orElse(0);
+								.ofNullable(dataObjectUploadBytesTransferred.get(systemGeneratedMetadata.getObjectId()))
+								.orElse(0L);
 	}
 
 	@Override
@@ -1165,33 +1192,47 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 
 	public boolean deleteTemporaryArchiveLink(String path, String configurationId, String s3ConfigurationId) throws HpcException {
 		boolean temporaryArchiveLinkDeleted = false;
-		/*
-		 * For external archive downloads, the data object must be deleted after
-		 * the download completes (whether successful or failed). However, we must
-		 * ensure no other active external archive download tasks exist for the same path
-		 * before performing the deletion.
-		 *
-		 * If multiple download tasks are active for the same path, deletion is deferred
-		 * until the final task completes to prevent data corruption.
-		 */
-		int numberOfActiveExternalDownloadTasksForPath = getDownloadTasksCountForExternalArchiveByPath(path);
-		logger.info("external download number of other active external archive download tasks [count={}] downloading for the same [path={}]", numberOfActiveExternalDownloadTasksForPath, path);
+		Object externalArchivePathLock = HpcExternalArchiveLinkLockManager.getPathLock(path);
 
-		if (numberOfActiveExternalDownloadTasksForPath == 0) {
-			try {
-				HpcFileLocation archiveLinkLocation = getArchiveLocation(path);
-				temporaryArchiveLinkDeleted = deleteArchiveLink(path, archiveLinkLocation,
-						configurationId, s3ConfigurationId);
-			} catch (HpcException e) {
-				logger.error("Failed to delete data object after download from external archive for path: "
-						+ path + ". Error: " + e.getMessage(), e);
-				notificationService.sendNotification(new HpcException(
-						"Failure to delete data object after download from external archive for path "
-								+ path + ". Error: " + e.getMessage(),
-						HpcErrorType.DATA_MANAGEMENT_ERROR, HpcIntegratedSystem.IRODS));
-				throw new HpcException("Failed to delete data object after download from external archive for path: "
-						+ path + ". Error: " + e.getMessage(), HpcErrorType.DATA_MANAGEMENT_ERROR, e);
+		try {
+			synchronized (externalArchivePathLock) {
+				/*
+				 * For external archive downloads, the data object must be deleted after
+				 * the download completes (whether successful or failed). However, we must
+				 * ensure no other active external archive download tasks exist for the same path
+				 * before performing the deletion.
+				 *
+				 * If multiple download tasks are active for the same path, deletion is deferred
+				 * until the final task completes to prevent data corruption.
+				 */
+				int numberOfActiveExternalDownloadTasksForPath = getDownloadTasksCountForExternalArchiveByPath(path.replaceFirst(downloadArchiveLinkBasePath, ""));
+
+				logger.info("external download number of other active external archive download tasks [count={}] downloading for the same [path={}]", numberOfActiveExternalDownloadTasksForPath, path);
+
+				if (numberOfActiveExternalDownloadTasksForPath == 0) {
+					try {
+						logger.info("Temporary Archive Link: {} being deleted", path);
+						HpcFileLocation archiveLinkLocation = getArchiveLocation(path);
+						if(isValidFileLocation(archiveLinkLocation)) {
+							temporaryArchiveLinkDeleted = deleteArchiveLink(path, archiveLinkLocation,
+									configurationId, s3ConfigurationId);
+						} else {
+							logger.warn("The Archive Link does not exist for path: {}. Delete operation for the Archive Link is skipped.", path);
+						}
+					} catch (HpcException e) {
+						logger.error("Failed to delete data object after download from external archive for path: "
+								+ path + ". Error: " + e.getMessage(), e);
+						notificationService.sendNotification(new HpcException(
+								"Failure to delete data object after download from external archive for path "
+										+ path + ". Error: " + e.getMessage(),
+								HpcErrorType.DATA_MANAGEMENT_ERROR, HpcIntegratedSystem.IRODS));
+						throw new HpcException("Failed to delete data object after download from external archive for path: "
+								+ path + ". Error: " + e.getMessage(), HpcErrorType.DATA_MANAGEMENT_ERROR, e);
+					}
+				}
 			}
+		} finally {
+			HpcExternalArchiveLinkLockManager.deletePathLock(path);
 		}
 
 		return temporaryArchiveLinkDeleted;
@@ -1333,7 +1374,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 				logger.info("external archive download task: [taskId={}] - checking if there are no active downloads for path: {}",
 						downloadTask.getId(), downloadTask.getPath());
 				securityService.executeAsSystemAccount(Optional.empty(), () -> {
-					if(deleteTemporaryArchiveLink(downloadTask.getPath(), downloadTask.getConfigurationId(), downloadTask.getS3ArchiveConfigurationId())) {
+					if(deleteTemporaryArchiveLink(downloadArchiveLinkBasePath + downloadTask.getPath(), downloadTask.getConfigurationId(), downloadTask.getS3ArchiveConfigurationId())) {
 						logger.info("external archive download task: [taskId={}] - successfully deleted temporary archive link for path: {}",
 						 downloadTask.getId(), downloadTask.getPath());
 					} else {
@@ -1435,7 +1476,16 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 				downloadRequest.setArchiveLocationFilePath(downloadTask.getDownloadFilePath());
 
 			} else {
-				// Check if transfer requests can be acceptable at this time (Globus only)
+				// Check if transfer requests can be acceptable at this time for this specific user (Globus only)
+				if(!userEligibleForToken(downloadTask.getDataTransferType(), downloadTask.getConfigurationId(), downloadTask.getUserId())) {
+					logger.info(
+							"download task: [taskId={}] - transfer requests not accepted at this time for user {} [transfer-type={}, destination-type={}]",
+							downloadTask.getId(), downloadTask.getUserId(), downloadTask.getDataTransferType(),
+							downloadTask.getDestinationType());
+					// continue with the rest of the globus download tasks
+					return true;
+				}
+
 				authenticatedToken = getAuthenticatedToken(downloadRequest.getDataTransferType(),
 						downloadRequest.getConfigurationId(), downloadRequest.getS3ArchiveConfigurationId());
 				// Check if transfer requests can be acceptable at this time.
@@ -1445,6 +1495,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 							"download task: [taskId={}] - transfer requests not accepted at this time [transfer-type={}, destination-type={}]",
 							downloadTask.getId(), downloadTask.getDataTransferType(),
 							downloadTask.getDestinationType());
+					// abort processing the rest of globus download tasks and wait for the next scheduled run
 					return false;
 				}
 			}
@@ -1475,7 +1526,11 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 			}
 			// Set the first hop transfer to be from S3 Archive to the DME server's Globus
 			// mounted file system.
-			downloadRequest.setArchiveLocation(getArchiveLocation(downloadRequest.getPath()));
+			if (downloadTask.getExternalArchiveFlag()){
+				downloadRequest.setArchiveLocation(getArchiveLocation(downloadArchiveLinkBasePath + downloadRequest.getPath()));
+			} else {
+				downloadRequest.setArchiveLocation(getArchiveLocation(downloadRequest.getPath()));
+			}
 			downloadRequest.setFileDestination(secondHopDownload.getSourceFile());
 		}
 
@@ -1499,12 +1554,17 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 
 			// If data tranfer type is Globus, add to HPC_GLOBUS_TRANSFER_TASK
 			if (downloadTask.getDataTransferType().equals(HpcDataTransferType.GLOBUS)) {
+				logger.info(
+						"download task: [taskId={}] - globus transfer started [transfer-type={}, destination-type={}]",
+						downloadTask.getId(), downloadTask.getDataTransferType(),
+						downloadTask.getDestinationType());
 				HpcGlobusTransferTask globusRequest = new HpcGlobusTransferTask();
 				globusRequest.setDataTransferRequestId(dataTransferRequestId);
 				globusRequest
 						.setGlobusAccount(getDataTransferAuthenticatedToken(authenticatedToken).getSystemAccountId());
 				globusRequest.setPath(downloadTask.getPath());
 				globusRequest.setDownload(true);
+				globusRequest.setUserId(downloadTask.getUserId());
 				globusTransferDAO.insertRequest(globusRequest);
 
 			}
@@ -1617,18 +1677,23 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 		logger.debug(
 				"download task: [taskId={}] - markProcessedDataObjectDownloadTask called attempting to update to in-process={} [transfer-type={}, server-id={}, transfer-status={}]",
 				downloadTask.getId(), inProcess, downloadTask.getDataTransferType(), serverId, downloadTask.getDataTransferStatus());
+		
+		//in-process can be set to false at any time, but can only be set to true if the task is in RECEIVED status and not already in-process.
 		if (!inProcess || (!downloadTask.getInProcess()
 				&& downloadTask.getDataTransferStatus().equals(HpcDataTransferDownloadStatus.RECEIVED))) {
 			
 			updated = dataDownloadDAO.setDataObjectDownloadTaskInProcess(downloadTask.getId(), inProcess, serverId);
-			if (updated)
+			if (updated) {
+				downloadTask.setInProcess(inProcess);
 				logger.debug(
 						"download task: [taskId={}] - markProcessedDataObjectDownloadTask updated to in-process={} - [transfer-type={}, server-id={}]",
 						downloadTask.getId(), inProcess, downloadTask.getDataTransferType(),
 						HpcDataTransferType.S_3.equals(dataTransferType) ? s3DownloadTaskServerId : null);
-			downloadTask.setS3DownloadTaskServerId(serverId);
+						downloadTask.setS3DownloadTaskServerId(serverId);
+			}
 		}
 
+		// If the in-process was updated, or it is not in the RECEIVED status, set the processed timestamp.
 		if (updated) {
 			Calendar processed = Calendar.getInstance();
 			dataDownloadDAO.setDataObjectDownloadTaskProcessed(downloadTask.getId(), processed);
@@ -1637,7 +1702,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 					downloadTask.getId(), downloadTask.getDataTransferType(),
 					HpcDataTransferType.S_3.equals(dataTransferType) ? s3DownloadTaskServerId : null);
 			downloadTask.setProcessed(processed);
-			downloadTask.setInProcess(inProcess);
+			
 		}
 
 		return updated;
@@ -1695,7 +1760,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 			HpcGoogleDownloadDestination googleCloudStorageDownloadDestination,
 			HpcAsperaDownloadDestination asperaDownloadDestination, HpcBoxDownloadDestination boxDownloadDestination,
 			String userId, String configurationId, boolean appendPathToDownloadDestination,
-			boolean appendCollectionNameToDownloadDestination) throws HpcException {
+			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag) throws HpcException {
 
 		// Validate the download destination.
 		validateDownloadDestination(globusDownloadDestination, s3DownloadDestination, googleDriveDownloadDestination,
@@ -1723,6 +1788,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 		downloadTask.setDoc(dataManagementService.getDataManagementConfiguration(configurationId).getDoc());
 		downloadTask.setAppendPathToDownloadDestination(appendPathToDownloadDestination);
 		downloadTask.setAppendCollectionNameToDownloadDestination(appendCollectionNameToDownloadDestination);
+		downloadTask.setExternalArchiveFlag(externalArchiveFlag);
 		Long collectionSize = metadataService.getCollectionSizeForPath(dataManagementProxy.getAbsolutePath(path));
 		downloadTask.setDataSize(collectionSize != null ? collectionSize : 0L);
 		// Persist the request.
@@ -1864,6 +1930,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 		globusRequest.setGlobusAccount(getDataTransferAuthenticatedToken(authenticatedToken).getSystemAccountId());
 		globusRequest.setPath(collectionDownloadTask.getPath());
 		globusRequest.setDownload(true);
+		globusRequest.setUserId(collectionDownloadTask.getUserId());
 		globusTransferDAO.insertRequest(globusRequest);
 	}
 
@@ -2069,15 +2136,17 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 
 	@Override
 	public void resetCollectionDownloadTaskInProgress(String taskId) throws HpcException {
-		dataDownloadDAO.resetCollectionDownloadTaskInProcess(taskId);
-
 		// Cancel any data object that got started, as the collection download will get
-		// re-processed.
+		// re-processed. This is done before clearing the in-process indicator, so the
+		// collection download task is not retried while its data object downloads are
+		// still active. If a cancellation fails, the task stays in-process.
 		for (HpcDataObjectDownloadTask dataObjectDownloadTask : dataDownloadDAO
 				.getDataObjectDownloadTaskByCollectionDownloadTaskId(taskId)) {
 			completeDataObjectDownloadTask(dataObjectDownloadTask, HpcDownloadResult.CANCELED,
 					"Collection download restarted", Calendar.getInstance(), 0);
 		}
+
+		dataDownloadDAO.resetCollectionDownloadTaskInProcess(taskId);
 	}
 
 	@Override
@@ -2138,6 +2207,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 		taskResult.setRetryUserId(downloadTask.getRetryUserId());
 		taskResult.setDataTransferRequestId(downloadTask.getDataTransferRequestId());
 		taskResult.setDoc(downloadTask.getDoc());
+		taskResult.setExternalArchiveFlag(downloadTask.getExternalArchiveFlag());
 
 		// Calculate the effective transfer speed (Bytes per second). This is done by
 		// averaging the effective transfer speed
@@ -2369,9 +2439,112 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 		dataDownloadDAO.removeGoogleAccessTokens(googleAccessTokenRetentionPeriod);
 	}
 	
+	@Override
+	public List<HpcListObjectsEntry> listDirectory(HpcFileLocation fileLocation, HpcDataTransferType dataTransferType,
+			String configurationId, String s3ArchiveConfigurationId) throws HpcException {
+
+		if (dataTransferType != null && !HpcDataTransferType.S_3.equals(dataTransferType)) {
+			throw new HpcException("Unsupported data transfer type for directory listing",
+					HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		List<HpcListObjectsEntry> directoryListing = new ArrayList<>();
+
+		if (HpcDataTransferType.S_3.equals(dataTransferType)) {
+			return dataTransferProxies.get(dataTransferType).listDirectory(
+					getAuthenticatedToken(dataTransferType, configurationId, s3ArchiveConfigurationId),
+					fileLocation);
+		}
+
+		// Input validation.
+	    if (!getPathAttributes(fileLocation).getExists()) {
+	        return directoryListing;
+	    }
+		if (!getPathAttributes(fileLocation).getIsDirectory()) {
+			throw new HpcException("Invalid file location", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		
+		File directory = new File(fileLocation.getFileId());
+        File[] files = directory.listFiles();
+
+        if (files != null) {
+            for (File file : files) {
+            	HpcListObjectsEntry childEntry = new HpcListObjectsEntry();
+            	childEntry.setPath(file.getPath());
+            	childEntry.setName(file.getName());
+            	childEntry.setIsDirectory(file.isDirectory() ? true : false);
+            	childEntry.setSize(file.isDirectory() ? 0 : file.length());
+    			childEntry.setArchived(false);
+    			
+            	Path filePath = Paths.get(file.getPath());
+            	try {
+            		BasicFileAttributes attributes = Files.readAttributes(filePath, BasicFileAttributes.class);
+            		long createdTime = attributes.creationTime().toMillis();
+            		Calendar created = Calendar.getInstance();
+            		created.setTimeInMillis(createdTime);
+            		childEntry.setCreated(created);
+                
+	                Calendar modified = Calendar.getInstance();
+	                modified.setTimeInMillis(file.lastModified());
+	            	childEntry.setLastModified(modified);
+            	} catch (Exception e) {
+        			logger.error("Failed to get basic file attribute for path: {}", file.getPath());
+        			throw new HpcException("Failed to get basic file attribute for path: " + file.getPath(), e);
+        		}
+            	
+            	directoryListing.add(childEntry);
+            }
+        }
+
+		return directoryListing;
+	}
+	
 	// ---------------------------------------------------------------------//
 	// Helper Methods
 	// ---------------------------------------------------------------------//
+
+
+	private boolean userEligibleForToken(HpcDataTransferType type, String hpcDataMgmtConfigId, String userId)
+			throws HpcException {
+
+		// Fair-access is only enforced for Globus transfers.
+		if (!HpcDataTransferType.GLOBUS.equals(type)) {
+			return true;
+		}
+
+		//Get the users who have been allocated Globus slots
+		List<String> usersAllocatedSlots = globusTransferDAO.getGlobusUsersAllocated(true);
+
+		if(usersAllocatedSlots.contains(userId)) {
+			//This user already has a Globus slot for data transfer, check if he can be provided more
+
+			//Get the configured number of system accounts
+			int transferAccountCount = systemAccountLocator.getSystemAccountCount(hpcDataMgmtConfigId);
+			transferAccountCount *= globusQueueSize; //Multiply by the queue size to get the total number of slots available for Globus transfers
+
+			//Get the number of slots allocated to this user
+			int numberOfSlotsAllocatedForUser = globusTransferDAO.getGlobusRequestCountByUser(userId, true);
+
+			//Get total number of distinct users with Globus transfer type in the download task table.
+			//These are users who are either using one or more Globus slots or are waiting for them.
+			int totalUsersForGlobusTransfers = dataDownloadDAO.getUserCountByDataTransferType(type);
+
+			//If the number of slots used by requester <= total number of slots/number of users, then proceed.
+			if(totalUsersForGlobusTransfers > 0 &&
+				numberOfSlotsAllocatedForUser > transferAccountCount/totalUsersForGlobusTransfers) {
+				logger.info("User {} ineligible for more globus slots: Already allocated {}, reached slot limit since {} users are in queue",
+					userId, numberOfSlotsAllocatedForUser, totalUsersForGlobusTransfers);
+				return false;
+			}
+			logger.debug("User {} eligible for more globus slots: Presently {} slots allocated, {} users are in queue, total slots = {}",
+					userId, numberOfSlotsAllocatedForUser, totalUsersForGlobusTransfers, transferAccountCount);
+
+		} else {
+			logger.debug("User {} eligible for globus slots since no slots allocated presently", userId);
+		}
+
+		return true;
+	}
 
 	/**
 	 * Compute the total size of the given list of collections
@@ -2381,6 +2554,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 	 * @return total size of the specified collections
 	 * @throws HpcException
 	 */
+
 	private Long getTotalSizeOfCollectionPaths(List<String> collectionPaths) throws HpcException {
 		Long totalSize = 0L;
 
@@ -2718,6 +2892,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 			globusRequest.setGlobusAccount(getDataTransferAuthenticatedToken(authenticatedToken).getSystemAccountId());
 			globusRequest.setPath(uploadRequest.getPath());
 			globusRequest.setDownload(false);
+			globusRequest.setUserId(uploadRequest.getUserId());
 			globusTransferDAO.insertRequest(globusRequest);
 		}
 
@@ -4175,6 +4350,10 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 		this.dataManagementService = dataManagementService;
 	}
 
+	void setGlobusTransferDAO(HpcGlobusTransferTaskDAO globusTransferDAO) {
+		this.globusTransferDAO = globusTransferDAO;
+	}
+
 	// Second hop download.
 	private class HpcSecondHopDownload implements HpcDataTransferProgressListener {
 		// ---------------------------------------------------------------------//
@@ -4533,6 +4712,7 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 			this.downloadTask.setFirstHopRetried(downloadTask.getFirstHopRetried());
 			this.downloadTask.setRetryTaskId(downloadTask.getRetryTaskId());
 			this.downloadTask.setRetryUserId(downloadTask.getRetryUserId());
+			this.downloadTask.setExternalArchiveFlag(downloadTask.getExternalArchiveFlag());
 
 			dataDownloadDAO.updateDataObjectDownloadTask(this.downloadTask);
 		}
@@ -4569,5 +4749,4 @@ public class HpcDataTransferServiceImpl implements HpcDataTransferService {
 		}
 
 	}
-	
 }

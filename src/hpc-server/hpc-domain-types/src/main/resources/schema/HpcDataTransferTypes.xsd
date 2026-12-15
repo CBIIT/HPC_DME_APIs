@@ -50,6 +50,7 @@
 			<xsd:enumeration value="URL_MULTI_PART" />
 			<xsd:enumeration value="FILE_SYSTEM" />
 			<xsd:enumeration value="ARCHIVE_LINK" />
+			<xsd:enumeration value="LEGACY" />
 		</xsd:restriction>
 	</xsd:simpleType>
 
@@ -508,6 +509,7 @@
 			<xsd:element name="totalBytesTransferred " type="xsd:long" minOccurs="0" />
 			<xsd:element name="priority" type="xsd:int" />
 			<xsd:element name="dataSize" type="xsd:long" minOccurs="0"/>
+			<xsd:element name="externalArchiveFlag" type="xsd:boolean" minOccurs="0" />
 		</xsd:sequence>
 	</xsd:complexType>
 

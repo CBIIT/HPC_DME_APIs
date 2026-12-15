@@ -1,0 +1,142 @@
+name: Create new release branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version number
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  create-release-branch:
+    runs-on:
+      group: cbiit-global-runners
+      labels: [prod-org-runner]
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Validate version and create local branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+([.][0-9]+)*([.-][A-Za-z0-9]+)*$ ]]; then
+            echo "Invalid release version: $RELEASE_VERSION" >&2
+            exit 1
+          fi
+          git check-ref-format "refs/heads/releases/$RELEASE_VERSION"
+          if git ls-remote --exit-code --heads origin "refs/heads/releases/$RELEASE_VERSION"; then
+            echo "Release branch already exists" >&2
+            exit 1
+          else
+            status=$?
+            if [[ "$status" -ne 2 ]]; then
+              exit "$status"
+            fi
+          fi
+          git switch -c "releases/$RELEASE_VERSION"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+
+      - name: Set up Maven
+        uses: stCarolas/setup-maven@v4.5
+        with:
+          maven-version: '3.9.4'
+
+      - name: Set API and CLI Maven versions
+        working-directory: src
+        run: mvn --batch-mode versions:set -DnewVersion="$RELEASE_VERSION" -DgenerateBackupPoms=false
+
+      - name: Set web Maven version
+        working-directory: src/hpc-web
+        run: mvn --batch-mode versions:set -DnewVersion="$RELEASE_VERSION" -DgenerateBackupPoms=false
+
+      - name: Update release version references
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          version = os.environ["RELEASE_VERSION"].encode("ascii")
+          files = [
+              (
+                  Path("src/hpc-web/pom.xml"),
+                  rb"(<api\.version>)[^<]+(</api\.version>)",
+              ),
+              (
+                  Path("src/hpc-cli/src/main/java/gov/nih/nci/hpc/cli/commands/HpcBannerProvider.java"),
+                  rb'(public String getVersion\(\)\s*\{\s*return ")[^"]+(";\s*\})',
+              ),
+          ]
+          for path, pattern in files:
+              content, count = re.subn(pattern, lambda match: match[1] + version + match[2], path.read_bytes())
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one version reference in {path}, found {count}")
+              path.write_bytes(content)
+
+          path = Path("utils/version")
+          content = path.read_bytes()
+          match = re.fullmatch(rb"hpc\.jar\.version=hpc-cli-([0-9]+(?:\.[0-9]+)*(?:[.-][A-Za-z0-9]+)*)\.jar((?:\r?\n)*)", content)
+          if not match:
+              raise SystemExit(f"Unexpected version format in {path}")
+          old_version = match[1].decode("ascii")
+          if old_version == os.environ["RELEASE_VERSION"]:
+              raise SystemExit("Release version is already the current client version")
+          path.write_bytes(b"hpc.jar.version=hpc-cli-" + version + b".jar" + match[2])
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"OLD_VERSION={old_version}\n")
+          PY
+
+      - name: Remove old client JARs
+        run: |
+          git rm -- \
+            "utils/hpc-client/hpc-cli-$OLD_VERSION.jar" \
+            "utils/hpc-client/lib/hpc-common-$OLD_VERSION.jar" \
+            "utils/hpc-client/lib/hpc-domain-types-$OLD_VERSION.jar" \
+            "utils/hpc-client/lib/hpc-dto-$OLD_VERSION.jar"
+
+      - name: Build and install
+        working-directory: src
+        run: mvn --batch-mode clean install
+
+      - name: Commit and push release branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          jars=(
+            "utils/hpc-client/hpc-cli-$RELEASE_VERSION.jar"
+            "utils/hpc-client/lib/hpc-common-$RELEASE_VERSION.jar"
+            "utils/hpc-client/lib/hpc-domain-types-$RELEASE_VERSION.jar"
+            "utils/hpc-client/lib/hpc-dto-$RELEASE_VERSION.jar"
+          )
+          for jar in "${jars[@]}"; do
+            if [[ ! -s "$jar" ]]; then
+              echo "Missing or empty client artifact: $jar" >&2
+              exit 1
+            fi
+          done
+          git add -u -- ':(glob)src/**/pom.xml' \
+            src/hpc-cli/src/main/java/gov/nih/nci/hpc/cli/commands/HpcBannerProvider.java \
+            utils/version
+          git add -f -- "${jars[@]}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -c commit.gpgsign=false commit -m "Created branch release/$RELEASE_VERSION."
+          git push --force-with-lease="refs/heads/releases/$RELEASE_VERSION:" \
+            origin "HEAD:refs/heads/releases/$RELEASE_VERSION"

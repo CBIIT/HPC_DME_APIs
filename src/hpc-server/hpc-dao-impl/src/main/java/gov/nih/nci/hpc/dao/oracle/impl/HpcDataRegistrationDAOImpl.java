@@ -25,6 +25,7 @@ import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 import org.json.simple.parser.ParseException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -65,9 +66,9 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 
 	// SQL Queries.
 	private static final String UPSERT_BULK_DATA_OBJECT_REGISTRATION_TASK_SQL = "merge into HPC_BULK_DATA_OBJECT_REGISTRATION_TASK using dual on (ID = ?) "
-			+ "when matched then update set USER_ID = ?, UI_URL = ?, STATUS = ?, CREATED = ?, UPLOAD_METHOD = ? "
-			+ "when not matched then insert (ID, USER_ID, UI_URL, STATUS, CREATED, UPLOAD_METHOD) "
-			+ "values (?, ?, ?, ?, ?, ?)";
+			+ "when matched then update set USER_ID = ?, UI_URL = ?, STATUS = ?, CREATED = ?, UPLOAD_METHOD = ?, REGISTRATION_SIZE = ?, TOTAL_BYTES_TRANSFERRED = ? "
+			+ "when not matched then insert (ID, USER_ID, UI_URL, STATUS, CREATED, UPLOAD_METHOD, REGISTRATION_SIZE, TOTAL_BYTES_TRANSFERRED) "
+			+ "values (?, ?, ?, ?, ?, ?, ?, ?)";
 
 	private static final String UPDATE_BULK_DATA_OBJECT_REGISTRATION_TASK_ITEMS_SQL = "update HPC_BULK_DATA_OBJECT_REGISTRATION_TASK set ITEMS = ? where ID = ?";
 
@@ -82,8 +83,8 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 			+ "order by CREATED";
 
 	private static final String UPSERT_BULK_DATA_OBJECT_REGISTRATION_RESULT_SQL = "merge into HPC_BULK_DATA_OBJECT_REGISTRATION_RESULT using dual on (ID = ?) "
-			+ "when matched then update set USER_ID = ?, RESULT = ?, MESSAGE = ?, EFFECTIVE_TRANSFER_SPEED = ?, CREATED = ?, COMPLETED = ?, UPLOAD_METHOD = ? "
-			+ "when not matched then insert (ID, USER_ID, RESULT, MESSAGE, EFFECTIVE_TRANSFER_SPEED, CREATED, COMPLETED, UPLOAD_METHOD) values (?, ?, ?, ?, ?, ?, ?, ?) ";
+			+ "when matched then update set USER_ID = ?, RESULT = ?, MESSAGE = ?, EFFECTIVE_TRANSFER_SPEED = ?, CREATED = ?, COMPLETED = ?, UPLOAD_METHOD = ?, REGISTRATION_SIZE = ?, TOTAL_BYTES_TRANSFERRED = ? "
+			+ "when not matched then insert (ID, USER_ID, RESULT, MESSAGE, EFFECTIVE_TRANSFER_SPEED, CREATED, COMPLETED, UPLOAD_METHOD, REGISTRATION_SIZE, TOTAL_BYTES_TRANSFERRED) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ";
 
 	private static final String UPDATE_BULK_DATA_OBJECT_REGISTRATION_RESULT_ITEMS_SQL = "update HPC_BULK_DATA_OBJECT_REGISTRATION_RESULT set ITEMS = ? where ID = ?";
 
@@ -131,8 +132,9 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 	HpcEncryptor encryptor = null;
 
 	// The Spring JDBC Template instance.
-	@Autowired
-	private JdbcTemplate jdbcTemplate = null;
+        @Autowired
+        @Qualifier("hpcOracleJdbcTemplate")
+        private JdbcTemplate jdbcTemplate = null;
 
 	// Lob handler
 	private LobHandler lobHandler = new DefaultLobHandler();
@@ -154,7 +156,10 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 		String uploadMethodStr = rs.getString("UPLOAD_METHOD");
 		bulkDataObjectRegistrationTask.setUploadMethod(
 				!StringUtils.isEmpty(uploadMethodStr) ? HpcDataTransferUploadMethod.fromValue(uploadMethodStr) : null);
-
+		bulkDataObjectRegistrationTask.setRegistrationSize(rs.getLong("REGISTRATION_SIZE"));
+		long totalBytesTransferred = rs.getLong("TOTAL_BYTES_TRANSFERRED");
+		bulkDataObjectRegistrationTask
+				.setTotalBytesTransferred(totalBytesTransferred > 0 ? totalBytesTransferred : null);
 		return bulkDataObjectRegistrationTask;
 	};
 
@@ -167,6 +172,10 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 		bulkDataObjectRegistrationResult.setMessage(rs.getString("MESSAGE"));
 		bulkDataObjectRegistrationResult.getItems().addAll(fromJSON(rs.getString("ITEMS")));
 		bulkDataObjectRegistrationResult.setEffectiveTransferSpeed(rs.getInt("EFFECTIVE_TRANSFER_SPEED"));
+		bulkDataObjectRegistrationResult.setRegistrationSize(rs.getLong("REGISTRATION_SIZE"));
+		long totalBytesTransferred = rs.getLong("TOTAL_BYTES_TRANSFERRED");
+		bulkDataObjectRegistrationResult
+				.setTotalBytesTransferred(totalBytesTransferred > 0 ? totalBytesTransferred : null);
 
 		Calendar created = Calendar.getInstance();
 		created.setTime(rs.getTimestamp("CREATED"));
@@ -218,12 +227,15 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 					dataObjectListRegistrationTask.getUploadMethod() != null
 							? dataObjectListRegistrationTask.getUploadMethod().value()
 							: null,
+					dataObjectListRegistrationTask.getRegistrationSize(),
+					dataObjectListRegistrationTask.getTotalBytesTransferred(),
 					dataObjectListRegistrationTask.getId(), dataObjectListRegistrationTask.getUserId(),
 					dataObjectListRegistrationTask.getUiURL(), dataObjectListRegistrationTask.getStatus().value(),
 					dataObjectListRegistrationTask.getCreated(),
 					dataObjectListRegistrationTask.getUploadMethod() != null
-							? dataObjectListRegistrationTask.getUploadMethod().value()
-							: null);
+							? dataObjectListRegistrationTask.getUploadMethod().value() : null,
+					dataObjectListRegistrationTask.getRegistrationSize(),
+					dataObjectListRegistrationTask.getTotalBytesTransferred());
 
 			jdbcTemplate.update(UPDATE_BULK_DATA_OBJECT_REGISTRATION_TASK_ITEMS_SQL,
 					new Object[] { new SqlLobValue(toJSON(dataObjectListRegistrationTask.getItems()), lobHandler),
@@ -284,10 +296,12 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 					registrationResult.getEffectiveTransferSpeed(), registrationResult.getCreated(),
 					registrationResult.getCompleted(),
 					registrationResult.getUploadMethod() != null ? registrationResult.getUploadMethod().value() : null,
+					registrationResult.getRegistrationSize(), registrationResult.getTotalBytesTransferred(),
 					registrationResult.getId(), registrationResult.getUserId(), registrationResult.getResult(),
 					registrationResult.getMessage(), registrationResult.getEffectiveTransferSpeed(),
 					registrationResult.getCreated(), registrationResult.getCompleted(),
-					registrationResult.getUploadMethod() != null ? registrationResult.getUploadMethod().value() : null);
+					registrationResult.getUploadMethod() != null ? registrationResult.getUploadMethod().value() : null,
+					registrationResult.getRegistrationSize(), registrationResult.getTotalBytesTransferred());
 
 			jdbcTemplate.update(UPDATE_BULK_DATA_OBJECT_REGISTRATION_RESULT_ITEMS_SQL, new Object[] {
 					new SqlLobValue(toJSON(registrationResult.getItems()), lobHandler), registrationResult.getId() },
@@ -518,6 +532,9 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 			}
 			if (taskItem.getEffectiveTransferSpeed() != null) {
 				jsonTask.put("effectiveTransferSpeed", taskItem.getEffectiveTransferSpeed().toString());
+			}
+			if (taskItem.getBytesTransferred() != null) {
+				jsonTask.put("bytesTransferred", taskItem.getBytesTransferred().toString());
 			}
 			if (taskItem.getPercentComplete() != null) {
 				jsonTask.put("percentComplete", taskItem.getPercentComplete().toString());
@@ -821,6 +838,11 @@ public class HpcDataRegistrationDAOImpl implements HpcDataRegistrationDAO {
 		Object effectiveTransferSpeed = jsonTask.get("effectiveTransferSpeed");
 		if (effectiveTransferSpeed != null) {
 			task.setEffectiveTransferSpeed(Integer.valueOf(effectiveTransferSpeed.toString()));
+		}
+
+		Object bytesTransferred = jsonTask.get("bytesTransferred");
+		if (bytesTransferred != null) {
+			task.setBytesTransferred(Long.valueOf(bytesTransferred.toString()));
 		}
 
 		Object percentComplete = jsonTask.get("percentComplete");

@@ -71,7 +71,7 @@ public class HpcScheduledTasksImpl {
 	/** Process received collection list migration tasks. */
 	@Scheduled(cron = "${hpc.scheduler.migration.cron.processCollectionListMigrationReceived.delay}")
 	private void processCollectionListMigrationReceivedTask() {
-		execute("processDataObjectListMigrationReceivedTask()",
+		execute("processCollectionListMigrationReceivedTask()",
 				dataMigrationBusService::processCollectionListMigrationReceived, logger);
 	}
 
@@ -107,6 +107,29 @@ public class HpcScheduledTasksImpl {
 	private void processStagedMetadataAttributes() {
 		execute("processStagedMetadataAttributes()",
 				dataMigrationBusService::processStagedMetadataAttributes, logger);
+	}
+
+	/**
+	 * Process auto-tiering task. Retrieves all data management configurations with auto-tiering enabled
+	 * and creates a bulk auto-tiering migration task for each configuration.
+	 */
+	@Scheduled(cron = "${hpc.scheduler.migration.cron.processAutoTiering.delay}")
+	private void processAutoTieringTask() {
+		execute("processAutoTiering()", dataMigrationBusService::processAutoTiering, logger);
+	}
+
+	/** Process bulk auto-tiering migration task **/
+	@Scheduled(cron = "${hpc.scheduler.migration.cron.processBulkAutoTieringMigrationReceived.delay}")
+	private void processBulkAutoTieringMigrationReceivedTask() {
+		execute("processBulkAutoTieringMigrationReceived()",
+				dataMigrationBusService::processBulkAutoTieringMigrationReceived, logger);
+	}
+
+	/** Process received data object auto-tiering migration tasks. */
+	@Scheduled(cron = "${hpc.scheduler.migration.cron.processDataObjectAutoTieringMigrationReceived.delay}")
+	private void processDataObjectAutoTieringMigrationReceivedTask() {
+		execute("processDataObjectAutoTieringMigrationReceived()",
+				dataMigrationBusService::processDataObjectAutoTieringMigrationReceived, logger);
 	}
 
 	/**
