@@ -19,7 +19,8 @@ import gov.nih.nci.hpc.exception.HpcException;
  */
 public interface HpcTrinoConnectionDAO {
 	/**
-	 * Set the credentials of the Trino connection pool, restart the pool and test a connection.
+	 * Set the credentials of the Trino connection pool, restart the pool and test a connection. On
+	 * failure, the pool is restored to the credentials it used before the call (if any).
 	 *
 	 * @param username The Trino username.
 	 * @param password The Trino password.

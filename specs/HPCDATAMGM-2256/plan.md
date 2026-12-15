@@ -290,8 +290,9 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
 - **Deployment order**: per environment – (1) IAM read identity on the hosts, scoped to `<prefix>/*`;
   (2) create `<prefix>/TRINO` and `<prefix>/AWS` in the standard format; (3) update properties in all 3
   apps; (4) deploy API, scheduler, scheduler-migration (any order); (5) verify Trino and the AWS archive;
-  (6) update the key-rotation automation before its next run; (7) after verification, delete the old
-  secrets; optionally make columns nullable and clear the AWS row.
+  (6) update the key-rotation automation before its next run; (7) after every environment that uses
+  the old secrets has migrated and the rollback window has closed, delete the old secrets; optionally
+  make columns nullable and clear the AWS row.
 
 ## Complexity Tracking
 

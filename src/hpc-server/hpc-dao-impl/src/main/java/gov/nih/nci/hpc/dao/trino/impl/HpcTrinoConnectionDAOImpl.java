@@ -61,6 +61,8 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 	@Override
 	public void connect(String username, String password) throws HpcException {
 		synchronized (dataSource) {
+			final String previousUsername = dataSource.getUsername();
+			final String previousPassword = dataSource.getPassword();
 			try {
 				dataSource.setUsername(username);
 				dataSource.setPassword(password);
@@ -70,10 +72,38 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 				}
 
 			} catch (SQLException e) {
+				restorePreviousCredentials(previousUsername, previousPassword);
 				// The driver message is not included, so a credential value can't leak into the message.
 				throw new HpcException("Failed to connect to Trino DB. Check the Trino secret and connection config",
 						HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST, e);
 			}
+		}
+	}
+
+	// ---------------------------------------------------------------------//
+	// Helper Methods
+	// ---------------------------------------------------------------------//
+
+	/**
+	 * Restore the credentials the pool used before a failed connect, so a rejected secret on a
+	 * runtime reload doesn't break subsequent Trino queries. Nothing is restored if the pool had no
+	 * credentials (i.e. the failure is at startup). Must be called while holding the data source lock.
+	 *
+	 * @param previousUsername The user name the pool used before the failed connect.
+	 * @param previousPassword The password the pool used before the failed connect.
+	 */
+	private void restorePreviousCredentials(String previousUsername, String previousPassword) {
+		if (previousUsername == null) {
+			return;
+		}
+		dataSource.setUsername(previousUsername);
+		dataSource.setPassword(previousPassword);
+		try {
+			dataSource.restart();
+			logger.warn("Restored the previous Trino DB credentials after a failed connect");
+
+		} catch (SQLException e) {
+			logger.error("Failed to restart the Trino DB pool with the previous credentials");
 		}
 	}
 }

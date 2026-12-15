@@ -294,7 +294,8 @@ public class HpcSecretsProxyImplTest {
 	}
 
 	/**
-	 * An unreachable secrets store is reported without the SDK message.
+	 * A client-side failure (secrets store unreachable, or the host's AWS credentials can't be
+	 * loaded) is reported naming both causes, without the SDK message.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
@@ -305,7 +306,23 @@ public class HpcSecretsProxyImplTest {
 
 		HpcException e = assertConfigurationError(HpcIntegratedSystem.AWS, "DEV/AWS");
 		assertTrue(e.getMessage().contains("unreachable"));
+		assertTrue(e.getMessage().contains("AWS credentials could not be loaded"));
 		assertFalse(e.getMessage().contains("sdk-unreachable-text"));
+	}
+
+	/**
+	 * Destroying the proxy closes the secrets store client, once.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testDestroyClosesClient() throws HpcException {
+		HpcSecretsProxyImpl secretsProxy = newProxy(PREFIX);
+
+		secretsProxy.destroy();
+		secretsProxy.destroy();
+
+		verify(secretsManagerClient, times(1)).close();
 	}
 
 	/**

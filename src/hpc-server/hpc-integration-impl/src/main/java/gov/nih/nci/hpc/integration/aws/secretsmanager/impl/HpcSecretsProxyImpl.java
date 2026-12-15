@@ -13,6 +13,7 @@ import java.util.Iterator;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -43,7 +44,7 @@ import software.amazon.awssdk.services.secretsmanager.model.ResourceNotFoundExce
  *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
-public class HpcSecretsProxyImpl implements HpcSecretsProxy {
+public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	// ---------------------------------------------------------------------//
 	// Constants
 	// ---------------------------------------------------------------------//
@@ -66,6 +67,10 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy {
 
 	// The AWS Secrets Manager client.
 	private SecretsManagerClient secretsManagerClient = null;
+
+	// The AWS credentials provider created by this proxy (null if the client was given). The client
+	// doesn't close a provider it was given, so it is closed on destroy.
+	private DefaultCredentialsProvider credentialsProvider = null;
 
 	// The JSON mapper used to parse secrets.
 	private ObjectMapper objectMapper = new ObjectMapper()
@@ -93,8 +98,9 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy {
 			throw new HpcException("Invalid secrets store region: blank", HpcErrorType.SPRING_CONFIGURATION_ERROR);
 		}
 		try {
+			credentialsProvider = DefaultCredentialsProvider.builder().build();
 			secretsManagerClient = SecretsManagerClient.builder().region(Region.of(region.trim()))
-					.credentialsProvider(DefaultCredentialsProvider.builder().build()).build();
+					.credentialsProvider(credentialsProvider).build();
 		} catch (SdkException e) {
 			throw new HpcException("Failed to create the secrets store client for region: " + region,
 					HpcErrorType.SPRING_CONFIGURATION_ERROR, e);
@@ -201,6 +207,22 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy {
 	}
 
 	// ---------------------------------------------------------------------//
+	// DisposableBean Implementation
+	// ---------------------------------------------------------------------//
+
+	@Override
+	public void destroy() {
+		if (secretsManagerClient != null) {
+			secretsManagerClient.close();
+			secretsManagerClient = null;
+		}
+		if (credentialsProvider != null) {
+			credentialsProvider.close();
+			credentialsProvider = null;
+		}
+	}
+
+	// ---------------------------------------------------------------------//
 	// Helper Methods
 	// ---------------------------------------------------------------------//
 
@@ -230,9 +252,10 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy {
 					HpcErrorType.SPRING_CONFIGURATION_ERROR);
 
 		} catch (SdkException e) {
-			throw new HpcException(
-					secretDescription(system, secretName) + " could not be read: the secrets store is unreachable",
-					HpcErrorType.SPRING_CONFIGURATION_ERROR);
+			// Client-side failure: the SDK message is not included (it isn't needed and may be verbose).
+			throw new HpcException(secretDescription(system, secretName)
+					+ " could not be read: the secrets store is unreachable, or the host's AWS credentials"
+					+ " could not be loaded", HpcErrorType.SPRING_CONFIGURATION_ERROR);
 		}
 
 		logger.info("Read secret {}", secretName);

@@ -15,7 +15,7 @@ HpcIntegratedSystemAccount getSystemAccountCredentials(HpcIntegratedSystem syste
 | Input | `system` non-null; `discriminator` non-blank without `/` (overload only). Invalid → `INVALID_REQUEST_INPUT` |
 | Output | New `HpcIntegratedSystemAccount` with `username`, `password` (verbatim), `integratedSystem = system`; never null |
 | Name | Built by the implementation per [secret-format-and-naming.md](./secret-format-and-naming.md) |
-| Errors | `HpcException` with `SPRING_CONFIGURATION_ERROR` for not found, access denied, store unreachable / SDK error, no `SecretString`, invalid JSON, non-object, missing/empty/non-string `username` or `password`, extra key |
+| Errors | `HpcException` with `SPRING_CONFIGURATION_ERROR` for not found, access denied, store unreachable or host AWS credentials not loadable / SDK error, no `SecretString`, invalid JSON, non-object, missing/empty/non-string `username` or `password`, extra key |
 | Error message | Contains system, secret name and (where applicable) key name; never a value; never the SDK/Jackson message text |
 | Logging | Info/debug with secret name only |
 | Thread safety | Safe for concurrent calls (SDK v2 client is thread-safe) |

@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
@@ -98,5 +100,30 @@ public class HpcTrinoConnectionDAOImplTest {
 		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
 		assertFalse(e.getMessage().contains(USERNAME));
 		assertFalse(e.getMessage().contains(PASSWORD));
+		verify(dataSource, times(1)).restart();
+	}
+
+	/**
+	 * After a successful connect, a failed connect with rejected credentials (e.g. a runtime reload
+	 * after a bad rotation) restores the previous credentials and restarts the pool.
+	 *
+	 * @throws Exception on unexpected failure.
+	 */
+	@Test
+	public void testConnectFailureRestoresPreviousCredentials() throws Exception {
+		when(dataSource.getUsername()).thenReturn(USERNAME);
+		when(dataSource.getPassword()).thenReturn(PASSWORD);
+		when(dataSource.getConnection()).thenThrow(new SQLException("Authentication failed"));
+
+		assertThrows(HpcException.class, () -> trinoConnectionDAO.connect("rejected-user", "rejected-pass"));
+
+		InOrder order = inOrder(dataSource);
+		order.verify(dataSource).setUsername("rejected-user");
+		order.verify(dataSource).setPassword("rejected-pass");
+		order.verify(dataSource).restart();
+		order.verify(dataSource).getConnection();
+		order.verify(dataSource).setUsername(USERNAME);
+		order.verify(dataSource).setPassword(PASSWORD);
+		order.verify(dataSource).restart();
 	}
 }

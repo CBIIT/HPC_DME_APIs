@@ -63,6 +63,38 @@ public class HpcSystemAccountLocator {
 
 	}
 
+	/**
+	 * A snapshot of the system accounts maps. Published as one unit on reload (the maps are not
+	 * modified after publication), so a reader never mixes maps from different reloads.
+	 */
+	private static final class SystemAccounts {
+
+		// System accounts for which there is only 1 account per system.
+		private final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> singularSystemAccounts;
+
+		// System accounts for data transfer for which there is only 1 account per data transfer type.
+		private final Map<HpcDataTransferType, HpcIntegratedSystemAccount> singularDataTransferAccounts;
+
+		// System accounts for data transfer for which there are more than 1 account per data transfer
+		// type, grouped by classifier.
+		private final Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> multiDataTransferAccounts;
+
+		/**
+		 * Constructor.
+		 *
+		 * @param singularSystemAccounts       The system accounts with 1 account per system.
+		 * @param singularDataTransferAccounts The data transfer accounts with 1 account per type.
+		 * @param multiDataTransferAccounts    The pooled data transfer accounts by type and classifier.
+		 */
+		private SystemAccounts(Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> singularSystemAccounts,
+				Map<HpcDataTransferType, HpcIntegratedSystemAccount> singularDataTransferAccounts,
+				Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> multiDataTransferAccounts) {
+			this.singularSystemAccounts = singularSystemAccounts;
+			this.singularDataTransferAccounts = singularDataTransferAccounts;
+			this.multiDataTransferAccounts = multiDataTransferAccounts;
+		}
+	}
+
 	private static final String DOC_CLASSIFIER_DEFAULT = "DEFAULT";
 	private static final String PROPERTY_NAME_CLASSIFIER = "classifier";
 
@@ -72,22 +104,10 @@ public class HpcSystemAccountLocator {
 	// The logger instance.
 	private final Logger logger = LoggerFactory.getLogger(this.getClass().getName());
 
-	// singularSystemAccounts contains data about system accounts for which there is
-	// only 1
-	// account per system. Replaced (not modified) on reload.
-	private volatile Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> singularSystemAccounts = new ConcurrentHashMap<HpcIntegratedSystem, HpcIntegratedSystemAccount>();
-
-	// Map data transfer type to a 'credentials' structure.
-
-	// singularDataTransferAccounts contains data about system accounts for data
-	// transfer for which
-	// there is only 1 account per data transfer type. Replaced (not modified) on reload.
-	private volatile Map<HpcDataTransferType, HpcIntegratedSystemAccount> singularDataTransferAccounts = new ConcurrentHashMap<HpcDataTransferType, HpcIntegratedSystemAccount>();
-
-	// multiDataTransferAccounts contains data about system accounts for data
-	// transfer for which
-	// there are more than 1 account per data transfer type. Replaced (not modified) on reload.
-	private volatile Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> multiDataTransferAccounts = new ConcurrentHashMap<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>>();
+	// The published system accounts (singular system, singular data transfer and pooled data
+	// transfer accounts). Replaced as a whole (not modified) on reload; readers capture it once.
+	private volatile SystemAccounts systemAccounts = new SystemAccounts(new ConcurrentHashMap<>(),
+			new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
 
 	// System Accounts DAO
 	@Autowired
@@ -128,11 +148,15 @@ public class HpcSystemAccountLocator {
 	 * Reload the system accounts. Called by Spring as init-method, and after a system account is
 	 * registered. New maps are built from the DB, the AWS account(s) credentials are replaced with
 	 * the AWS secret (if an AWS account is configured), the Trino secret is applied to the Trino
-	 * connection pool (if Trino is available), and only then the new maps are published. On any
-	 * failure, the previously published maps remain in use.
+	 * connection pool (if Trino is available), and only then the new maps are published, as one
+	 * unit. If loading the accounts, reading a secret or connecting to Trino fails, the previously
+	 * published maps remain in use (and the Trino pool keeps its previous credentials). The data
+	 * management configuration is reloaded after the new maps are published; if that fails, the new
+	 * maps remain published.
 	 *
 	 * @throws HpcException If the system accounts can't be loaded, a secret can't be read or is
-	 *                      invalid, or the Trino connection fails.
+	 *                      invalid, the Trino connection fails, or the data management configuration
+	 *                      can't be reloaded.
 	 */
 	public synchronized void reload() throws HpcException {
 		final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> newSingularSystemAccounts = initSystemAccountsData();
@@ -164,10 +188,9 @@ public class HpcSystemAccountLocator {
 			trinoConnectionDAO.connect(trinoCredentials.getUsername(), trinoCredentials.getPassword());
 		}
 
-		// Publish the new maps.
-		singularSystemAccounts = newSingularSystemAccounts;
-		singularDataTransferAccounts = newSingularDataTransferAccounts;
-		multiDataTransferAccounts = newMultiDataTransferAccounts;
+		// Publish the new maps as one unit.
+		systemAccounts = new SystemAccounts(newSingularSystemAccounts, newSingularDataTransferAccounts,
+				newMultiDataTransferAccounts);
 
 		this.dataMgmtConfigLocator.reload();
 	}
@@ -181,6 +204,7 @@ public class HpcSystemAccountLocator {
 	 */
 	public HpcIntegratedSystemAccount getSystemAccount(HpcIntegratedSystem system) throws HpcException {
 		HpcIntegratedSystemAccount retSysAcct = null;
+		final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> singularSystemAccounts = systemAccounts.singularSystemAccounts;
 
 		if (null != singularSystemAccounts.get(system)) {
 			retSysAcct = singularSystemAccounts.get(system);
@@ -205,13 +229,14 @@ public class HpcSystemAccountLocator {
 	public HpcIntegratedSystemAccount getSystemAccount(HpcDataTransferType dataTransferType, String hpcDataMgmtConfigId)
 			throws HpcException {
 		HpcIntegratedSystemAccount retSysAcct = null;
+		final SystemAccounts accounts = systemAccounts;
 
-		if (null != singularDataTransferAccounts.get(dataTransferType)) {
-			retSysAcct = singularDataTransferAccounts.get(dataTransferType);
-		} else if (null != multiDataTransferAccounts.get(dataTransferType)) {
+		if (null != accounts.singularDataTransferAccounts.get(dataTransferType)) {
+			retSysAcct = accounts.singularDataTransferAccounts.get(dataTransferType);
+		} else if (null != accounts.multiDataTransferAccounts.get(dataTransferType)) {
 			// Assumption: GLOBUS is 1 and only data transfer type having multiple system
 			// accounts supporting it
-			retSysAcct = obtainPooledGlobusAppAcctInfo(hpcDataMgmtConfigId);
+			retSysAcct = obtainPooledGlobusAppAcctInfo(accounts, hpcDataMgmtConfigId);
 		}
 
 		return retSysAcct;
@@ -226,7 +251,7 @@ public class HpcSystemAccountLocator {
 	 */
 	public int getSystemAccountCount(String hpcDataMgmtConfigId) throws HpcException {
 
-		List<PooledSystemAccountWrapper> pool = accessProperPool(hpcDataMgmtConfigId);
+		List<PooledSystemAccountWrapper> pool = accessProperPool(systemAccounts, hpcDataMgmtConfigId);
 		return pool != null ? pool.size() : 0;
 	}
 
@@ -312,14 +337,21 @@ public class HpcSystemAccountLocator {
 		}
 	}
 
-	// Logic for selecting which "pool" of Globus app accounts to utilize based on
-	// HPC Data Mgmt
-	// Configuration ID
-	private List<PooledSystemAccountWrapper> accessProperPool(String hpcDataMgmtConfigId) throws HpcException {
+	/**
+	 * Select which pool of Globus app accounts to use, based on the data management configuration's
+	 * DOC (or the default classifier).
+	 *
+	 * @param accounts            The system accounts snapshot to select from.
+	 * @param hpcDataMgmtConfigId The ID of specific data management configuration.
+	 * @return The pool of Globus app accounts, or null if there is none for the classifier.
+	 * @throws HpcException If the data management configuration can't be looked up.
+	 */
+	private List<PooledSystemAccountWrapper> accessProperPool(SystemAccounts accounts, String hpcDataMgmtConfigId)
+			throws HpcException {
 		logger.info(
 				String.format("accessProperPool: entered with received hpcDataMgmtConfigId = %s", hpcDataMgmtConfigId));
 		String docClassifier = null;
-		final Map<String, List<PooledSystemAccountWrapper>> classifier2PoolMap = multiDataTransferAccounts
+		final Map<String, List<PooledSystemAccountWrapper>> classifier2PoolMap = accounts.multiDataTransferAccounts
 				.get(HpcDataTransferType.GLOBUS);
 		final HpcDataManagementConfiguration dmConfig = this.dataMgmtConfigLocator.get(hpcDataMgmtConfigId);
 
@@ -345,10 +377,20 @@ public class HpcSystemAccountLocator {
 		return retProperPool;
 	}
 
-	private HpcIntegratedSystemAccount obtainPooledGlobusAppAcctInfo(String hpcDataMgmtConfigId) throws HpcException {
+	/**
+	 * Get the least used Globus app account from the pool of the given data management
+	 * configuration.
+	 *
+	 * @param accounts            The system accounts snapshot to select from.
+	 * @param hpcDataMgmtConfigId The ID of specific data management configuration.
+	 * @return The Globus app account.
+	 * @throws HpcException If no account can be obtained from the pool.
+	 */
+	private HpcIntegratedSystemAccount obtainPooledGlobusAppAcctInfo(SystemAccounts accounts,
+			String hpcDataMgmtConfigId) throws HpcException {
 		logger.info(String.format("obtainPooledGlobusAppAcctInfo: received hpcDataMgmtConfigId = %s.",
 				hpcDataMgmtConfigId));
-		final List<PooledSystemAccountWrapper> theGlobusAcctsPool = accessProperPool(hpcDataMgmtConfigId);
+		final List<PooledSystemAccountWrapper> theGlobusAcctsPool = accessProperPool(accounts, hpcDataMgmtConfigId);
 
 		// Choose PooledSystemAccountWrapper instance from pool that has least active tasks from DB
 		final PooledSystemAccountWrapper wrapperObj = selectLeastUsedGlobusAccount(theGlobusAcctsPool);
