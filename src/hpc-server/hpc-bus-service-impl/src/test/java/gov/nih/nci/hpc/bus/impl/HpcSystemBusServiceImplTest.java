@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -216,44 +219,75 @@ class HpcSystemBusServiceImplTest {
         assertEquals(6, item.getTask().getPercentComplete());
     }
 
-    @Test
-    void testProcessExternalDownloadTaskCreatesDownloadItemsForReturnedFiles() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testProcessExternalDownloadTaskCreatesDownloadItemsForReturnedFiles(boolean appendCollectionName)
+            throws Exception {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("external-task-id", "/external/collection");
         downloadTask.setType(HpcDownloadTaskType.COLLECTION);
         downloadTask.setExternalArchiveFlag(true);
         downloadTask.setAppendPathToDownloadDestination(false);
-        downloadTask.setAppendCollectionNameToDownloadDestination(false);
-        HpcS3DownloadDestination s3Destination = new HpcS3DownloadDestination();
-        HpcFileLocation destinationLocation = new HpcFileLocation();
-        destinationLocation.setFileContainerId("destination-bucket");
-        destinationLocation.setFileId("downloads");
-        s3Destination.setDestinationLocation(destinationLocation);
-        downloadTask.setS3DownloadDestination(s3Destination);
+        downloadTask.setAppendCollectionNameToDownloadDestination(appendCollectionName);
+        downloadTask.setS3DownloadDestination(s3DownloadDestination());
         HpcBulkDataObjectRegistrationResponseDTO registrationResponse = new HpcBulkDataObjectRegistrationResponseDTO();
         registrationResponse.getDataObjectRegistrationItems().add(
                 registrationItem("/external/collection/sub1/result.txt"));
         registrationResponse.getDataObjectRegistrationItems().add(
                 registrationItem("/external/collection/sub2/result.txt"));
+        registrationResponse.getDataObjectRegistrationItems().add(registrationItem("/external/collection/root.txt"));
         when(dataManagementBusService.getCollectionFilesFromExternalSource(downloadTask.getPath(), downloadTask.getUserId())).thenReturn(registrationResponse);
 
-        HpcDataObjectDownloadResponseDTO downloadResponse = new HpcDataObjectDownloadResponseDTO();
-        downloadResponse.setTaskId("download-task-id");
-        when(dataManagementBusService.downloadDataObject(anyString(), any(), isNull(), eq(downloadTask.getUserId()),
-            isNull(), eq(false), eq(downloadTask.getId()), eq(true))).thenReturn(downloadResponse);
+        stubObjectDownloads(downloadTask, true);
 
         List<HpcCollectionDownloadTaskItem> items = invokeProcessExternalDownloadTask(downloadTask);
 
-        assertEquals(2, items.size());
-        assertEquals("/external/collection/sub1/result.txt", items.get(0).getPath());
-        assertEquals("/external/collection/sub2/result.txt", items.get(1).getPath());
-        assertEquals("download-task-id", items.get(0).getDataObjectDownloadTaskId());
+        assertEquals(List.of("/external/collection/sub1/result.txt", "/external/collection/sub2/result.txt",
+                "/external/collection/root.txt"), items.stream().map(HpcCollectionDownloadTaskItem::getPath).toList());
+        assertEquals("object-download-task-id", items.get(0).getDataObjectDownloadTaskId());
         ArgumentCaptor<HpcDownloadRequestDTO> requestCaptor = ArgumentCaptor.forClass(HpcDownloadRequestDTO.class);
-        verify(dataManagementBusService, times(2)).downloadDataObject(anyString(), requestCaptor.capture(), isNull(),
+        verify(dataManagementBusService, times(3)).downloadDataObject(anyString(), requestCaptor.capture(), isNull(),
             eq(downloadTask.getUserId()), isNull(), eq(false), eq(downloadTask.getId()), eq(true));
-        assertEquals(List.of("downloads/sub1/result.txt", "downloads/sub2/result.txt"),
+        String base = appendCollectionName ? "downloads/collection" : "downloads";
+        assertEquals(List.of(base + "/sub1/result.txt", base + "/sub2/result.txt", base + "/root.txt"),
                 requestCaptor.getAllValues().stream()
                         .map(request -> request.getS3DownloadDestination().getDestinationLocation().getFileId())
                         .toList());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "false, false, downloads/one.txt, downloads/two.txt",
+        "true, false, downloads/external/first/one.txt, downloads/external/second/two.txt",
+        "false, true, downloads/first/one.txt, downloads/second/two.txt"
+    })
+    void testProcessCollectionDownloadTasksSubmitsEveryExternalDataObject(boolean appendPath,
+            boolean appendCollectionName, String firstDestination, String secondDestination) throws HpcException {
+        HpcCollectionDownloadTask downloadTask = receivedCollectionDownloadTask();
+        downloadTask.setType(HpcDownloadTaskType.DATA_OBJECT_LIST);
+        downloadTask.setExternalArchiveFlag(true);
+        downloadTask.setAppendPathToDownloadDestination(appendPath);
+        downloadTask.setAppendCollectionNameToDownloadDestination(appendCollectionName);
+        downloadTask.setS3DownloadDestination(s3DownloadDestination());
+        List<String> paths = List.of("/external/first/one.txt", "/external/second/two.txt");
+        downloadTask.getDataObjectPaths().addAll(paths);
+        stubObjectDownloads(downloadTask, true);
+        service.collectionDownloadTaskExecutor = Runnable::run;
+        executeAsSystemAccount();
+
+        service.processCollectionDownloadTasks();
+
+        ArgumentCaptor<String> pathCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<HpcDownloadRequestDTO> requestCaptor = ArgumentCaptor.forClass(HpcDownloadRequestDTO.class);
+        verify(dataManagementBusService, times(paths.size())).downloadDataObject(pathCaptor.capture(),
+                requestCaptor.capture(), isNull(), eq(downloadTask.getUserId()), isNull(), eq(false),
+                eq(downloadTask.getId()), eq(true));
+        verifyNoMoreInteractions(dataManagementBusService);
+        assertEquals(paths, pathCaptor.getAllValues());
+        assertEquals(List.of(firstDestination, secondDestination), requestCaptor.getAllValues().stream()
+                .map(request -> request.getS3DownloadDestination().getDestinationLocation().getFileId())
+                .toList());
+        verify(dataTransferService).updateCollectionDownloadTask(downloadTask);
+        assertEquals(HpcCollectionDownloadTaskStatus.ACTIVE, downloadTask.getStatus());
     }
 
     @Test
@@ -309,7 +343,7 @@ class HpcSystemBusServiceImplTest {
         when(metadataService.getCollectionSystemGeneratedMetadata("/collection/root")).thenReturn(metadata);
         when(dataManagementService.getFullCollection("/collection/root", null))
             .thenReturn(collectionWithFiles("/collection/root/file-one", "/collection/root/file-two"));
-        stubObjectDownloads(downloadTask);
+        stubObjectDownloads(downloadTask, false);
 
         List<HpcCollectionDownloadTaskItem> items = invokeProcessInternalDownloadTask(downloadTask);
 
@@ -325,7 +359,7 @@ class HpcSystemBusServiceImplTest {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("data-object-task-id", "/objects");
         downloadTask.setType(HpcDownloadTaskType.DATA_OBJECT_LIST);
         downloadTask.getDataObjectPaths().addAll(List.of("/objects/one", "/objects/two"));
-        stubObjectDownloads(downloadTask);
+        stubObjectDownloads(downloadTask, false);
 
         List<HpcCollectionDownloadTaskItem> items = invokeProcessInternalDownloadTask(downloadTask);
 
@@ -347,7 +381,7 @@ class HpcSystemBusServiceImplTest {
             .thenReturn(collectionWithFiles("/collections/one/file"));
         when(dataManagementService.getFullCollection("/collections/two", null))
             .thenReturn(collectionWithFiles("/collections/two/file"));
-        stubObjectDownloads(downloadTask);
+        stubObjectDownloads(downloadTask, false);
 
         List<HpcCollectionDownloadTaskItem> items = invokeProcessInternalDownloadTask(downloadTask);
 
@@ -571,11 +605,21 @@ class HpcSystemBusServiceImplTest {
         return collection;
     }
 
-    private void stubObjectDownloads(HpcCollectionDownloadTask downloadTask) throws HpcException {
+    private HpcS3DownloadDestination s3DownloadDestination() {
+        HpcS3DownloadDestination destination = new HpcS3DownloadDestination();
+        HpcFileLocation location = new HpcFileLocation();
+        location.setFileContainerId("destination-bucket");
+        location.setFileId("downloads");
+        destination.setDestinationLocation(location);
+        return destination;
+    }
+
+    private void stubObjectDownloads(HpcCollectionDownloadTask downloadTask, boolean externalArchiveFlag)
+            throws HpcException {
         HpcDataObjectDownloadResponseDTO response = new HpcDataObjectDownloadResponseDTO();
         response.setTaskId("object-download-task-id");
         when(dataManagementBusService.downloadDataObject(anyString(), any(), isNull(), eq(downloadTask.getUserId()),
-                isNull(), eq(false), eq(downloadTask.getId()), eq(false))).thenReturn(response);
+                isNull(), eq(false), eq(downloadTask.getId()), eq(externalArchiveFlag))).thenReturn(response);
     }
 
     @SuppressWarnings("unchecked")
