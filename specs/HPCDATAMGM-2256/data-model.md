@@ -16,7 +16,7 @@ domain enum value, and in-memory state.
 
 Validation (any failure → `HpcException`, `SPRING_CONFIGURATION_ERROR`, message names system, secret
 and key, never values): secret exists and is readable; `SecretString` present; valid JSON; JSON object;
-key set equals `{username, password}` (an extra key is named); each value is a non-empty string. The
+key set equals `{username, password}` (extra keys are counted, not named); each value is a non-empty string. The
 old formats (`AccessKeyId`/`SecretAccessKey`, `hpc.dao.trino.username`/`hpc.dao.trino.password`) fail
 as missing/extra keys.
 

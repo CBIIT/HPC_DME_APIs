@@ -132,7 +132,8 @@ public class HpcSecretsProxyImplTest {
 		stubSecret("{\"AccessKeyId\":\"test-key-id\",\"SecretAccessKey\":\"test-secret-key\"}");
 
 		HpcException e = assertConfigurationError(HpcIntegratedSystem.AWS, "DEV/AWS");
-		assertTrue(e.getMessage().contains("AccessKeyId"));
+		assertTrue(e.getMessage().contains("has 2 unexpected key(s)"));
+		assertFalse(e.getMessage().contains("AccessKeyId"));
 		assertFalse(e.getMessage().contains("test-key-id"));
 		assertFalse(e.getMessage().contains("test-secret-key"));
 	}
@@ -148,11 +149,13 @@ public class HpcSecretsProxyImplTest {
 				+ "\"}");
 
 		HpcException e = assertConfigurationError(HpcIntegratedSystem.TRINO, "DEV/TRINO");
-		assertTrue(e.getMessage().contains("hpc.dao.trino."));
+		assertTrue(e.getMessage().contains("has 2 unexpected key(s)"));
+		assertFalse(e.getMessage().contains("hpc.dao.trino."));
 	}
 
 	/**
-	 * An extra key (e.g. a non-secret configuration value) is rejected and named in the message.
+	 * An extra key (e.g. a non-secret configuration value) is rejected and counted, but not named, in
+	 * the message (a mis-provisioned key may itself be a secret).
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
@@ -162,8 +165,24 @@ public class HpcSecretsProxyImplTest {
 				+ "\",\"host\":\"test-host\"}");
 
 		HpcException e = assertConfigurationError(HpcIntegratedSystem.TRINO, "DEV/TRINO");
-		assertTrue(e.getMessage().contains("unexpected key: host"));
-		assertFalse(e.getMessage().contains("test-host"));
+		assertTrue(e.getMessage().contains("has 1 unexpected key(s)"));
+		assertFalse(e.getMessage().contains("host"));
+	}
+
+	/**
+	 * An extra key whose name is itself a secret (e.g. a password pasted as a key) is not echoed in
+	 * the message.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testSecretLookingExtraKeyNotEchoed() throws HpcException {
+		stubSecret("{\"username\":\"" + USERNAME + "\",\"password\":\"" + PASSWORD + "\",\"" + PASSWORD
+				+ "-copy\":\"x\"}");
+
+		HpcException e = assertConfigurationError(HpcIntegratedSystem.TRINO, "DEV/TRINO");
+		assertTrue(e.getMessage().contains("has 1 unexpected key(s)"));
+		assertFalse(e.getMessage().contains(PASSWORD));
 	}
 
 	/**

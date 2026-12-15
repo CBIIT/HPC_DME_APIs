@@ -40,7 +40,9 @@ import software.amazon.awssdk.services.secretsmanager.model.ResourceNotFoundExce
  *
  * <p>Secrets are named <code>&lt;environment prefix&gt;/&lt;integrated system&gt;[/&lt;discriminator&gt;]</code>
  * and hold a JSON object with exactly the keys <code>username</code> and <code>password</code>.
- * Error messages name the system, the secret and the key, and never include a secret value.
+ * Error messages name the system, the secret and, for a missing or invalid value, the key (username
+ * or password). They never include a secret value or the name of an unexpected key, which may itself
+ * be a secret.
  *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
@@ -164,12 +166,18 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 			throw configurationError(system, secretName, "is not a JSON object");
 		}
 
+		int unexpectedKeyCount = 0;
 		Iterator<String> keys = secret.fieldNames();
 		while (keys.hasNext()) {
 			String key = keys.next();
 			if (!USERNAME_KEY.equals(key) && !PASSWORD_KEY.equals(key)) {
-				throw configurationError(system, secretName, "has an unexpected key: " + key);
+				unexpectedKeyCount++;
 			}
+		}
+		if (unexpectedKeyCount > 0) {
+			// The unexpected key names are not included: a mis-provisioned key may itself be a secret.
+			throw configurationError(system, secretName, "has " + unexpectedKeyCount
+					+ " unexpected key(s); only the keys username and password are allowed");
 		}
 
 		HpcIntegratedSystemAccount account = new HpcIntegratedSystemAccount();

@@ -70,7 +70,7 @@ credential properties, `useSecretsManager` and `secretName` are removed; one non
 | TN-010 | SDK v2; remove v1 Secrets Manager client and dependency | Detailed Design § poms; Security § dependencies | PASS |
 | TN-011 | Persistence layer does not call up into app services | Detailed Design § `HpcTrinoConnectionDAO` (app → DAO call); `depends-on` removed | PASS |
 | TN-012 | No schema change; works with/without nullable/cleared columns | Database Design N/A; Detailed Design § `HpcSystemAccountDAOImpl` null-safe decrypt; AWS row credentials ignored | PASS |
-| TN-013 | Only true secrets in store; extra key invalid until a story extends the format | Detailed Design § strict key set, error names the unexpected key; non-secret Trino settings stay in properties | PASS |
+| TN-013 | Only true secrets in store; extra key invalid until a story extends the format | Detailed Design § strict key set, error counts (doesn't name) unexpected keys; non-secret Trino settings stay in properties | PASS |
 
 ## Project Structure
 
@@ -171,7 +171,7 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
 | hpc-server/hpc-integration-impl | `s3.v1.impl.*` → `aws.s3.v1.impl.*`; `s3.v2.impl.*` → `aws.s3.v2.impl.*` | moved | Package convention `integration.<party>.<service>[.<version>].impl` (research D11); `git mv` + `package` lines only |
 | hpc-server/hpc-integration-impl | `pom.xml` | modified | + `software.amazon.awssdk:secretsmanager`; + JUnit 5/Mockito test deps |
 | hpc-server/hpc-integration-impl | `hpc-integration-beans-configuration.xml` | modified | Bean `hpcSecretsProxy` with `${hpc.integration.secrets.environmentPrefix}`, `${hpc.service.systemAccount.aws.region}`; S3 bean class names → `aws.s3.v2.impl` (and the commented-out v1 beans → `aws.s3.v1.impl`) |
-| hpc-server/hpc-integration-impl | `HpcSecretsProxyImplTest` | new | Valid; name with/without discriminator; invalid prefix/discriminator; missing/empty/non-string field; extra key (named); old AWS and Trino formats; non-object; invalid JSON; binary-only; ResourceNotFound, AccessDenied, SdkClientException; assert no value in any message |
+| hpc-server/hpc-integration-impl | `HpcSecretsProxyImplTest` | new | Valid; name with/without discriminator; invalid prefix/discriminator; missing/empty/non-string field; extra key (counted, not named); old AWS and Trino formats; non-object; invalid JSON; binary-only; ResourceNotFound, AccessDenied, SdkClientException; assert no value in any message |
 | hpc-server/hpc-dao-api | `HpcTrinoConnectionDAO` | new | `void connect(String username, String password) throws HpcException` |
 | hpc-server/hpc-dao-impl | `trino.impl.HpcTrinoConnectionDAOImpl` | new | `@Qualifier("hpcTrinoDataSource") BasicDataSource`; synchronized: set username/password, `restart()`, run a bounded `SELECT 1` (the driver connects lazily), restore the previous credentials on failure; `DATABASE_ERROR`/`VAST` on failure (no values) – keeps `VAST` to match the existing Trino DAO; `TRINO` is used only to name the secret (FR-005) |
 | hpc-server/hpc-dao-impl | `trino.impl.HpcAutoTieringDAOImpl` | modified | Remove private `dbConnect` (and now-unused `trinoAvailable`/logger if unused) – connection test moves to `connect` |

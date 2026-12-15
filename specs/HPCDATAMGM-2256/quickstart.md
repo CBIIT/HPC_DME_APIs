@@ -49,7 +49,7 @@ scheduler and scheduler-migration (`/hpc-deploy`).
 | 2 | `grep -E 'trino\.(username\|password)\|useSecretsManager\|aws\.secretName'` on deployed properties | No matches | SC-002, AC 10 |
 | 3 | Back up the `AWS` row (`CREATE TABLE HPC_SYSTEM_ACCOUNT_AWS_BAK AS SELECT * FROM HPC_SYSTEM_ACCOUNT WHERE SYSTEM = 'AWS'`; values stay encrypted); set its `USERNAME`/`PASSWORD` to invalid values; restart; repeat #1; then restore the original values from the backup and drop it (the previous release needs them for rollback) | Still works | SC-001, AC 9 |
 | 4 | Rotate `DEV/AWS` and `DEV/TRINO` to new valid credentials; restart all 3 apps (registering a system account reloads only the API server, not the schedulers); repeat #1; compare the `AWS` row before/after | Works; row unchanged | SC-004, AC 5 |
-| 5 | One at a time: delete/rename secret; old format; missing `password`; empty `username`; extra key `host`; deny IAM read; wrong region | App fails to start; error names system, secret, key; no value in logs | SC-005, AC 8 |
+| 5 | One at a time: delete/rename secret; old format; missing `password`; empty `username`; extra key `host`; deny IAM read; wrong region | App fails to start; error names system, secret and the `username`/`password` field where applicable (extra keys counted, not named); no value in logs | SC-005, AC 8 |
 | 6 | `hpc.dao.trino.available=false`, with and without `DEV/TRINO` | Starts; no `DEV/TRINO` read in CloudTrail/logs | SC-006, AC 6 |
 | 7 | Remove the `AWS` row (test DB only), with and without `DEV/AWS` | Starts; AWS secret not read | SC-006, AC 7 |
 | 8 | DEV1 and DEV2 both `DEV`; a second prefix (e.g. `DEVX`) with its own secrets | Same-prefix apps read identical secrets; `DEVX` app reads only `DEVX/*` | SC-003, AC 4 |

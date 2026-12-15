@@ -23,7 +23,7 @@ HpcIntegratedSystemAccount getSystemAccountCredentials(HpcIntegratedSystem syste
 
 Example messages (shape, not literal):
 - `Secret DEV/AWS for system AWS was not found in the secrets store`
-- `Secret DEV/TRINO for system TRINO has an unexpected key: host`
+- `Secret DEV/TRINO for system TRINO has 1 unexpected key(s); only the keys username and password are allowed` (unexpected key names are never included: a key may itself be a secret)
 - `Secret DEV/AWS for system AWS is missing or has an empty value for key: password`
 
 ## `gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO` (hpc-dao-api)
