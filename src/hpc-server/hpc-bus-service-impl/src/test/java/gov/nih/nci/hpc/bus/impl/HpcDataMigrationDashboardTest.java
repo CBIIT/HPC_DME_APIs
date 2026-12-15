@@ -221,7 +221,7 @@ class HpcDataMigrationDashboardTest {
     }
 
     @Test
-    void ownerRowsUseMoveRenameLabelAndHideRetryLineageIds() throws HpcException {
+    void ownerRowsExposeOriginalTypeAndMoveRenameFlagAndHideRetryLineageIds() throws HpcException {
         when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.USER, "owner"));
         when(dataMigrationService.countDashboardMigrationTasks(true, "owner", null, null, null, null, null))
                 .thenReturn(1);
@@ -229,7 +229,7 @@ class HpcDataMigrationDashboardTest {
                 .thenReturn(0);
         HpcDataMigrationTask task = new HpcDataMigrationTask();
         task.setId("task-1");
-        task.setType(HpcDataMigrationType.DATA_OBJECT);
+        task.setType(HpcDataMigrationType.COLLECTION);
         task.setAlignArchivePath(true);
         task.setRetryTaskId("task-2");
         task.setRetryUserId("another-owner");
@@ -257,7 +257,8 @@ class HpcDataMigrationDashboardTest {
         var summary = busService.getMigrationTaskSummary(1, 200, "mine", null, null, null, null, null, null, null);
 
         var row = summary.getTasks().get(0);
-        assertEquals("Move / Rename", row.getTypeLabel());
+        assertEquals("COLLECTION", row.getType());
+        assertTrue(row.getAlignArchivePath());
         assertNull(row.getRetryTaskId());
         assertNull(row.getRetryUserId());
         assertEquals("from-config", row.getSourceConfigurationId());
@@ -333,7 +334,8 @@ class HpcDataMigrationDashboardTest {
 
         var migrated = busService.getMigrationTaskDetail("move", 1, 200, null);
         assertEquals(42L, migrated.getTotalMigratedBytes());
-        assertEquals("Move / Rename", migrated.getTask().getTypeLabel());
+        assertEquals("DATA_OBJECT", migrated.getTask().getType());
+        assertTrue(migrated.getTask().getAlignArchivePath());
         assertEquals(created, migrated.getTask().getCreated());
         assertEquals(completed, migrated.getTask().getCompleted());
         assertEquals(1, migrated.getTotalCount());

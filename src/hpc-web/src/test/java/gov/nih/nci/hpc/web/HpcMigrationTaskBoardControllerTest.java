@@ -16,6 +16,7 @@ import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,14 +31,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class HpcMigrationTaskBoardControllerTest {
     private static final String TASK = """
             {"taskId":"bulk","type":"COLLECTION","status":"IN_PROGRESS","active":true,"percentComplete":25,
-             "created":"2026-01-02T03:04:00Z",
+             "created":"2026-01-02T03:04:00Z","alignArchivePath":false,
              "sourceConfigurationId":"from-config","sourceBucket":"dme-cloudian","sourceStorageClass":"GLACIER_IR",
              "sourceObjectId":"/dme/bulk","sourcePosixPath":"/mnt/archive",
              "targetConfigurationId":"unresolved-config"}
             """;
     private static final String MOVE = """
             {"taskId":"move","type":"DATA_OBJECT","typeLabel":"Move / Rename","result":"COMPLETED",
-             "active":false,"path":"/collection/renamed.txt","size":42,
+             "active":false,"path":"/collection/renamed.txt","size":42,"alignArchivePath":true,
              "created":"2026-01-03T05:06:00Z","completed":"2026-01-04T07:08:00Z"}
             """;
 
@@ -286,6 +287,9 @@ class HpcMigrationTaskBoardControllerTest {
                             "/dme/migrationtask?taskId=bulk&amp;scope=mine&amp;boardPage=2&amp;pageSize=200")))
                     .andExpect(content().string(containsString(
                             "/dme/migrationtask?taskId=move&amp;scope=mine&amp;boardPage=2&amp;pageSize=200")))
+                    .andExpect(content().string(containsString(">Move/Rename</th>")))
+                    .andExpect(content().string(matchesPattern("(?s).*<td>DATA_OBJECT</td>\\s*<td>Yes</td>.*")))
+                    .andExpect(content().string(matchesPattern("(?s).*<td>COLLECTION</td>\\s*<td></td>.*")))
                     .andExpect(content().string(containsString("title=\"from-config\"")))
                     .andExpect(content().string(containsString(">dme-cloudian<")))
                     .andExpect(content().string(containsString(">(GLACIER_IR)<")))
@@ -301,6 +305,7 @@ class HpcMigrationTaskBoardControllerTest {
                     .andExpect(content().string(containsString("1 items migrated successfully out of 201")))
                     .andExpect(content().string(containsString("1200 bytes")))
                     .andExpect(content().string(containsString(">2026-01-02 03:04<")))
+                    .andExpect(content().string(matchesPattern("(?s).*<dt>Move/Rename</dt>\\s*<dd></dd>.*")))
                     .andExpect(content().string(containsString("<dd>-</dd>")))
                     .andExpect(content().string(containsString(">IN_PROGRESS<")))
                     .andExpect(content().string(containsString(">COMPLETED<")))
@@ -318,7 +323,8 @@ class HpcMigrationTaskBoardControllerTest {
 
             mvc.perform(get("/migrationtask?taskId=move&boardPage=2").session(session))
                     .andExpect(status().isOk())
-                    .andExpect(content().string(containsString(">Move / Rename<")))
+                    .andExpect(content().string(containsString("<dt>Type</dt><dd>DATA_OBJECT</dd>")))
+                    .andExpect(content().string(matchesPattern("(?s).*<dt>Move/Rename</dt>\\s*<dd>Yes</dd>.*")))
                     .andExpect(content().string(containsString(">2026-01-03 05:06<")))
                     .andExpect(content().string(containsString(">2026-01-04 07:08<")))
                     .andExpect(content().string(containsString("Total files: <span>1</span>")))

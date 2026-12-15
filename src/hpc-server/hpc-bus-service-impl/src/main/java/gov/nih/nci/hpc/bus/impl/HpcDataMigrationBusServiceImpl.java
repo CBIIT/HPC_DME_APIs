@@ -1797,6 +1797,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             row.setParentTaskId(task.getParentId());
             row.setType(task.getType() != null ? task.getType().value() : null);
             row.setTypeLabel(migrationTypeLabel(task.getType(), task.getAlignArchivePath()));
+            row.setAlignArchivePath(task.getAlignArchivePath());
             row.setStatus(task.getStatus() != null ? task.getStatus().value() : null);
             row.setUserId(admin ? task.getUserId() : null);
             row.setPath(task.getPath());
@@ -1819,6 +1820,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             row.setParentTaskId(result.getParentId());
             row.setType(result.getType() != null ? result.getType().value() : null);
             row.setTypeLabel(migrationTypeLabel(result.getType(), result.getAlignArchivePath()));
+            row.setAlignArchivePath(result.getAlignArchivePath());
             row.setResult(result.getResult() != null ? result.getResult().value() : null);
             row.setUserId(admin ? result.getUserId() : null);
             row.setPath(result.getPath());

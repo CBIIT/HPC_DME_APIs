@@ -62,7 +62,8 @@
 				<div class="panel-body">
 					<dl class="dl-horizontal">
 						<dt>Task ID</dt><dd th:text="${task.taskId}"></dd>
-						<dt>Type</dt><dd th:text="${task.typeLabel ?: task.type}"></dd>
+						<dt>Type</dt><dd th:text="${task.typeLabel == null or task.typeLabel == 'Move / Rename' ? task.type : task.typeLabel}"></dd>
+						<dt>Move/Rename</dt><dd th:text="${task.alignArchivePath == true ? 'Yes' : ''}"></dd>
 						<dt>Status</dt><dd th:text="${task.active ? task.status : task.result}"></dd>
 						<dt>Created</dt>
 						<dd th:text="${task.created != null ? #calendars.format(task.created, 'yyyy-MM-dd HH:mm') : '-'}"></dd>

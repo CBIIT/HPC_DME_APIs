@@ -252,6 +252,7 @@ thead input {
 											<th class="column-heading" th:if="${admin}">User</th>
 											<th class="column-heading">Task ID</th>
 											<th class="column-heading">Type</th>
+											<th class="column-heading">Move/Rename</th>
 											<th class="column-heading">Status / Result</th>
 											<th class="column-heading">Path</th>
 											<th class="column-heading">From Archive</th>
@@ -271,7 +272,8 @@ thead input {
 												<a th:href="@{/migrationtask(taskId=${task.taskId},scope=${scope},boardPage=${page},pageSize=${pageSize},summaryFilter=${summaryFilter})}"
 													th:text="${task.taskId}"></a>
 											</td>
-											<td th:text="${task.typeLabel != null ? task.typeLabel : task.type}"></td>
+											<td th:text="${task.typeLabel == null or task.typeLabel == 'Move / Rename' ? task.type : task.typeLabel}"></td>
+											<td th:text="${task.alignArchivePath == true ? 'Yes' : ''}"></td>
 											<td>
 												<span th:text="${task.active ? task.status : task.result}"></span>
 												<span class="label label-warning" th:if="${task.longRunning == true}"
