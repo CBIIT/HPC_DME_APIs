@@ -47,14 +47,18 @@ scheduler and scheduler-migration (`/hpc-deploy`).
 |---|----------|----------|--------|
 | 1 | Start all 3 apps; run an auto-tiering (Trino) search and an AWS S3 archive upload + download | Success; logs show secret names, no values | SC-001, AC 1 |
 | 2 | `grep -E 'trino\.(username\|password)\|useSecretsManager\|aws\.secretName'` on deployed properties | No matches | SC-002, AC 10 |
-| 3 | Set the `AWS` row `USERNAME`/`PASSWORD` to invalid values (or NULL after the optional step); restart; repeat #1 | Still works | SC-001, AC 9 |
+| 3 | Back up the `AWS` row (`CREATE TABLE HPC_SYSTEM_ACCOUNT_AWS_BAK AS SELECT * FROM HPC_SYSTEM_ACCOUNT WHERE SYSTEM = 'AWS'`; values stay encrypted); set its `USERNAME`/`PASSWORD` to invalid values; restart; repeat #1; then restore the original values from the backup and drop it (the previous release needs them for rollback) | Still works | SC-001, AC 9 |
 | 4 | Rotate `DEV/AWS` and `DEV/TRINO` to new valid credentials; restart all 3 apps (registering a system account reloads only the API server, not the schedulers); repeat #1; compare the `AWS` row before/after | Works; row unchanged | SC-004, AC 5 |
 | 5 | One at a time: delete/rename secret; old format; missing `password`; empty `username`; extra key `host`; deny IAM read; wrong region | App fails to start; error names system, secret, key; no value in logs | SC-005, AC 8 |
 | 6 | `hpc.dao.trino.available=false`, with and without `DEV/TRINO` | Starts; no `DEV/TRINO` read in CloudTrail/logs | SC-006, AC 6 |
 | 7 | Remove the `AWS` row (test DB only), with and without `DEV/AWS` | Starts; AWS secret not read | SC-006, AC 7 |
 | 8 | DEV1 and DEV2 both `DEV`; a second prefix (e.g. `DEVX`) with its own secrets | Same-prefix apps read identical secrets; `DEVX` app reads only `DEVX/*` | SC-003, AC 4 |
 
-## 5. Optional operational SQL (after verification)
+## 5. Optional operational SQL (after the rollback window closes)
+
+The previous release reads its old-format secret, and so the S3 credentials, with the `AWS` row's
+credentials. Clear the row only after every environment that uses it has migrated and the rollback
+window has closed; until then a rollback needs valid values in the row.
 
 ```sql
 ALTER TABLE HPC_SYSTEM_ACCOUNT MODIFY (USERNAME NULL, PASSWORD NULL);

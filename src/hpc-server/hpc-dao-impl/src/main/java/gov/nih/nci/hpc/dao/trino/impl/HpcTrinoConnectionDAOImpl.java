@@ -10,6 +10,7 @@ package gov.nih.nci.hpc.dao.trino.impl;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 
 import org.apache.commons.dbcp2.BasicDataSource;
 import org.slf4j.Logger;
@@ -26,11 +27,22 @@ import gov.nih.nci.hpc.exception.HpcException;
  * HPC Trino Connection DAO Implementation.
  *
  * <p>Applies the Trino credentials (read from the secrets store) to the Trino (VAST catalog)
- * connection pool and tests a connection.
+ * connection pool and verifies them with a test query.
  *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
 public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
+	// ---------------------------------------------------------------------//
+	// Constants
+	// ---------------------------------------------------------------------//
+
+	// SQL Queries.
+	// The Trino JDBC driver connects lazily, so a query is needed to verify the endpoint and credentials.
+	private static final String TEST_QUERY_SQL = "SELECT 1";
+
+	// The test query timeout (seconds).
+	private static final int TEST_QUERY_TIMEOUT_SECONDS = 30;
+
 	// ---------------------------------------------------------------------//
 	// Instance members
 	// ---------------------------------------------------------------------//
@@ -67,7 +79,10 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 				dataSource.setUsername(username);
 				dataSource.setPassword(password);
 				dataSource.restart();
-				try (Connection connection = dataSource.getConnection()) {
+				try (Connection connection = dataSource.getConnection();
+						Statement statement = connection.createStatement()) {
+					statement.setQueryTimeout(TEST_QUERY_TIMEOUT_SECONDS);
+					statement.execute(TEST_QUERY_SQL);
 					logger.info("Connected to Trino DB at {}", dataSource.getUrl());
 				}
 

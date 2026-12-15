@@ -173,7 +173,7 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
 | hpc-server/hpc-integration-impl | `hpc-integration-beans-configuration.xml` | modified | Bean `hpcSecretsProxy` with `${hpc.integration.secrets.environmentPrefix}`, `${hpc.service.systemAccount.aws.region}`; S3 bean class names → `aws.s3.v2.impl` (and the commented-out v1 beans → `aws.s3.v1.impl`) |
 | hpc-server/hpc-integration-impl | `HpcSecretsProxyImplTest` | new | Valid; name with/without discriminator; invalid prefix/discriminator; missing/empty/non-string field; extra key (named); old AWS and Trino formats; non-object; invalid JSON; binary-only; ResourceNotFound, AccessDenied, SdkClientException; assert no value in any message |
 | hpc-server/hpc-dao-api | `HpcTrinoConnectionDAO` | new | `void connect(String username, String password) throws HpcException` |
-| hpc-server/hpc-dao-impl | `trino.impl.HpcTrinoConnectionDAOImpl` | new | `@Qualifier("hpcTrinoDataSource") BasicDataSource`; synchronized: set username/password, `restart()`, open+close a test connection; `DATABASE_ERROR`/`VAST` on failure (no values) – keeps `VAST` to match the existing Trino DAO; `TRINO` is used only to name the secret (FR-005) |
+| hpc-server/hpc-dao-impl | `trino.impl.HpcTrinoConnectionDAOImpl` | new | `@Qualifier("hpcTrinoDataSource") BasicDataSource`; synchronized: set username/password, `restart()`, run a bounded `SELECT 1` (the driver connects lazily), restore the previous credentials on failure; `DATABASE_ERROR`/`VAST` on failure (no values) – keeps `VAST` to match the existing Trino DAO; `TRINO` is used only to name the secret (FR-005) |
 | hpc-server/hpc-dao-impl | `trino.impl.HpcAutoTieringDAOImpl` | modified | Remove private `dbConnect` (and now-unused `trinoAvailable`/logger if unused) – connection test moves to `connect` |
 | hpc-server/hpc-dao-impl | `oracle.impl.HpcSystemAccountDAOImpl` | modified | Row mapper decrypts `PASSWORD` only if bytes non-null/non-empty, else `null` (TN-012) |
 | hpc-server/hpc-dao-impl | `hpc-dao-impl-beans-configuration.xml` | modified | Remove `username`/`password` from `hpcTrinoDataSource`; remove `init-method`/`depends-on` (+ comment) from `hpcTrinoAutoTieringDAO`; add bean `hpcTrinoConnectionDAO` |
@@ -259,8 +259,13 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
   read (FR-010).
 - In-flight transfers keep the credentials they started with; old AWS key must stay active until all 3
   apps have reloaded (Admin Guide rotation procedure).
-- Rollback: redeploy the previous release with its old properties and old-format secrets, which are kept
-  until the release is verified (spec Operational Impact).
+- Mixed-version rollout (e.g. DEV1 migrated, DEV2 still on the previous release, sharing one key): a
+  rotation that updates only `<prefix>/AWS` leaves the old-format secret stale. Until every consumer has
+  migrated, either update both secret formats and reload every app (new and previous release) before
+  the old key is deactivated, or defer the rotation.
+- Rollback: redeploy the previous release with its old properties, old-format secrets and `AWS` row
+  credentials (it reads the old secret with them), which are kept until every environment has migrated
+  and the rollback window has closed (spec Operational Impact).
 
 ### Security
 
@@ -292,7 +297,8 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
   apps; (4) deploy API, scheduler, scheduler-migration (any order); (5) verify Trino and the AWS archive;
   (6) update the key-rotation automation before its next run; (7) after every environment that uses
   the old secrets has migrated and the rollback window has closed, delete the old secrets; optionally
-  make columns nullable and clear the AWS row.
+  make columns nullable and clear the AWS row (not earlier: the previous release needs the row). Until
+  then, key rotations must update both secret formats and reload all apps, or be deferred.
 
 ## Complexity Tracking
 

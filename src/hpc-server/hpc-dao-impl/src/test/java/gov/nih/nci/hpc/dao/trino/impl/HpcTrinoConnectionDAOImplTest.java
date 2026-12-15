@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 
 import org.apache.commons.dbcp2.BasicDataSource;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,10 @@ public class HpcTrinoConnectionDAOImplTest {
 	@Mock
 	private Connection connection = null;
 
+	// The mocked Trino statement.
+	@Mock
+	private Statement statement = null;
+
 	// The DAO under test.
 	@InjectMocks
 	private HpcTrinoConnectionDAOImpl trinoConnectionDAO = null;
@@ -66,22 +71,55 @@ public class HpcTrinoConnectionDAOImplTest {
 	// ---------------------------------------------------------------------//
 
 	/**
-	 * Connect sets the credentials, restarts the pool, then opens and closes one test connection.
+	 * Connect sets the credentials, restarts the pool, then runs a bounded test query (the Trino
+	 * driver connects lazily) and closes the statement and connection.
 	 *
 	 * @throws Exception on unexpected failure.
 	 */
 	@Test
 	public void testConnect() throws Exception {
 		when(dataSource.getConnection()).thenReturn(connection);
+		when(connection.createStatement()).thenReturn(statement);
 
 		trinoConnectionDAO.connect(USERNAME, PASSWORD);
 
-		InOrder order = inOrder(dataSource, connection);
+		InOrder order = inOrder(dataSource, connection, statement);
 		order.verify(dataSource).setUsername(USERNAME);
 		order.verify(dataSource).setPassword(PASSWORD);
 		order.verify(dataSource).restart();
 		order.verify(dataSource).getConnection();
+		order.verify(statement).setQueryTimeout(30);
+		order.verify(statement).execute("SELECT 1");
+		order.verify(statement).close();
 		order.verify(connection).close();
+	}
+
+	/**
+	 * Credentials rejected (or an unreachable endpoint) only detected by the test query, because the
+	 * driver connects lazily, fail the connect and restore the previous credentials.
+	 *
+	 * @throws Exception on unexpected failure.
+	 */
+	@Test
+	public void testConnectTestQueryFailureRestoresPreviousCredentials() throws Exception {
+		when(dataSource.getUsername()).thenReturn(USERNAME);
+		when(dataSource.getPassword()).thenReturn(PASSWORD);
+		when(dataSource.getConnection()).thenReturn(connection);
+		when(connection.createStatement()).thenReturn(statement);
+		when(statement.execute("SELECT 1")).thenThrow(new SQLException("Authentication failed"));
+
+		HpcException e = assertThrows(HpcException.class,
+				() -> trinoConnectionDAO.connect("rejected-user", "rejected-pass"));
+
+		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
+		verify(connection).close();
+		InOrder order = inOrder(dataSource);
+		order.verify(dataSource).setUsername("rejected-user");
+		order.verify(dataSource).setPassword("rejected-pass");
+		order.verify(dataSource).restart();
+		order.verify(dataSource).setUsername(USERNAME);
+		order.verify(dataSource).setPassword(PASSWORD);
+		order.verify(dataSource).restart();
 	}
 
 	/**
