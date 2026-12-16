@@ -69,8 +69,8 @@
 						<dd th:text="${task.created != null ? #calendars.format(task.created, 'yyyy-MM-dd HH:mm') : '-'}"></dd>
 						<dt>Completed</dt>
 						<dd th:text="${task.completed != null ? #calendars.format(task.completed, 'yyyy-MM-dd HH:mm') : '-'}"></dd>
-						<th:block th:if="${task.path}">
-							<dt>Path</dt><dd th:text="${task.path}"></dd>
+						<th:block th:if="${!#strings.isEmpty(task.path)}">
+							<dt>Path</dt><dd th:insert="~{migrationpath :: link(${task.path}, ${task.type})}"></dd>
 						</th:block>
 						<dt>From Archive</dt>
 						<dd th:insert="~{migrationarchive :: archive(${task.sourceConfigurationId}, ${task.sourceBucket}, ${task.sourceObjectId}, ${task.sourceStorageClass}, ${task.sourcePosixPath})}"></dd>
@@ -116,7 +116,7 @@
 							</thead>
 							<tbody>
 								<tr th:each="file : ${detail.files}" style="word-wrap: break-word; overflow-wrap: anywhere;">
-									<td th:text="${file.path}"></td>
+									<td th:insert="~{migrationpath :: link(${file.path}, ${file.type})}"></td>
 									<td th:insert="~{migrationarchive :: archive(${file.sourceConfigurationId}, ${file.sourceBucket}, ${file.sourceObjectId}, ${file.sourceStorageClass}, ${file.sourcePosixPath})}"></td>
 									<td th:insert="~{migrationarchive :: archive(${file.targetConfigurationId}, ${file.targetBucket}, ${file.targetObjectId}, ${file.targetStorageClass}, ${file.targetPosixPath})}"></td>
 									<td th:text="${file.size}"></td>

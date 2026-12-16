@@ -331,6 +331,7 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
 
     private static boolean isRetryable(HpcMigrationTaskSummaryRowDTO task) {
         return !task.getActive() && task.getResult() != null
+                && !Boolean.TRUE.equals(task.getAlignArchivePath())
                 && !HpcDataMigrationResult.COMPLETED.value().equals(task.getResult())
                 && List.of("DATA_OBJECT", "COLLECTION", "DATA_OBJECT_LIST", "COLLECTION_LIST").contains(task.getType());
     }

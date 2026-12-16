@@ -279,7 +279,7 @@ thead input {
 												<span class="label label-warning" th:if="${task.longRunning == true}"
 													aria-label="Long-running task">Long-running</span>
 											</td>
-											<td th:text="${task.path}"></td>
+											<td th:insert="~{migrationpath :: link(${task.path}, ${task.type})}"></td>
 											<td th:title="${task.sourceConfigurationId}"
 												th:insert="~{migrationarchive :: archive(${task.sourceConfigurationId}, ${task.sourceBucket}, ${task.sourceObjectId}, ${task.sourceStorageClass}, ${task.sourcePosixPath})}"></td>
 											<td th:title="${task.targetConfigurationId}"

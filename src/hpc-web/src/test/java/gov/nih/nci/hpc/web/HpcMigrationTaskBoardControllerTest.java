@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class HpcMigrationTaskBoardControllerTest {
     private static final String TASK = """
             {"taskId":"bulk","type":"COLLECTION","status":"IN_PROGRESS","active":true,"percentComplete":25,
-             "created":"2026-01-02T03:04:00Z","alignArchivePath":false,
+             "created":"2026-01-02T03:04:00Z","alignArchivePath":false,"path":"/dme/project",
              "sourceConfigurationId":"from-config","sourceBucket":"dme-cloudian","sourceStorageClass":"GLACIER_IR",
              "sourceObjectId":"/dme/bulk","sourcePosixPath":"/mnt/archive",
              "targetConfigurationId":"unresolved-config"}
@@ -43,7 +43,7 @@ class HpcMigrationTaskBoardControllerTest {
             """;
 
     private static final String FAILED = """
-            {"taskId":"failed","type":"COLLECTION","result":"FAILED","active":false}
+            {"taskId":"failed","type":"COLLECTION","result":"FAILED","active":false,"alignArchivePath":false}
             """;
 
     private static final String SINGLE_FAILED = """
@@ -150,11 +150,17 @@ class HpcMigrationTaskBoardControllerTest {
             mvc.perform(get("/migrationtask?taskId=failed&scope=mine").session(session))
                     .andExpect(content().string(containsString("fa fa-repeat")))
                     .andExpect(content().string(containsString("fa fa-refresh")))
+                    .andExpect(content().string(not(containsString("action=displayOnly"))))
                     .andExpect(content().string(not(containsString("items migrated successfully"))));
             mvc.perform(get("/migrationtask?taskId=single&scope=mine").session(session))
                     .andExpect(content().string(containsString("fa fa-repeat")))
                     .andExpect(content().string(containsString("fa fa-refresh")));
             mvc.perform(get("/migrationtask?taskId=move&scope=mine").session(session))
+                    .andExpect(content().string(not(containsString("fa fa-refresh"))));
+            mvc.perform(get("/migrationtask?taskId=failed-move&scope=mine").session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("<dt>Move/Rename</dt><dd>Yes</dd>")))
+                    .andExpect(content().string(not(containsString("fa fa-repeat"))))
                     .andExpect(content().string(not(containsString("fa fa-refresh"))));
 
             var result = mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "failed")
@@ -287,6 +293,10 @@ class HpcMigrationTaskBoardControllerTest {
                             "/dme/migrationtask?taskId=bulk&amp;scope=mine&amp;boardPage=2&amp;pageSize=200")))
                     .andExpect(content().string(containsString(
                             "/dme/migrationtask?taskId=move&amp;scope=mine&amp;boardPage=2&amp;pageSize=200")))
+                    .andExpect(content().string(matchesPattern("(?s).*<a href=\"/dme/collection\\?path=/dme/project"
+                            + "&amp;action=displayOnly\" target=\"_blank\"\\s+rel=\"noopener\">/dme/project</a>.*")))
+                    .andExpect(content().string(matchesPattern("(?s).*<a href=\"/dme/datafile\\?path=/collection/renamed\\.txt"
+                            + "&amp;action=displayOnly\" target=\"_blank\"\\s+rel=\"noopener\">/collection/renamed\\.txt</a>.*")))
                     .andExpect(content().string(containsString(">Move/Rename</th>")))
                     .andExpect(content().string(matchesPattern("(?s).*<td>DATA_OBJECT</td>\\s*<td>Yes</td>.*")))
                     .andExpect(content().string(matchesPattern("(?s).*<td>COLLECTION</td>\\s*<td></td>.*")))
@@ -309,7 +319,12 @@ class HpcMigrationTaskBoardControllerTest {
                     .andExpect(content().string(containsString("<dd>-</dd>")))
                     .andExpect(content().string(containsString(">IN_PROGRESS<")))
                     .andExpect(content().string(containsString(">COMPLETED<")))
-                    .andExpect(content().string(containsString("/a&lt;&amp;.txt")))
+                    .andExpect(content().string(matchesPattern("(?s).*<dt>Path</dt>\\s*<dd>\\s*"
+                            + "<a href=\"/dme/collection\\?path=/dme/project&amp;action=displayOnly\""
+                            + " target=\"_blank\"\\s+rel=\"noopener\">/dme/project</a>\\s*</dd>.*")))
+                    .andExpect(content().string(matchesPattern("(?s).*<td>\\s*"
+                            + "<a href=\"/dme/datafile\\?path=/a%2B%3C%26\\.txt&amp;action=displayOnly\""
+                            + " target=\"_blank\"\\s+rel=\"noopener\">/a\\+&lt;&amp;\\.txt</a>\\s*</td>.*")))
                     .andExpect(content().string(containsString("From Archive")))
                     .andExpect(content().string(containsString("<span>/dme/bulk</span>")))
                     .andExpect(content().string(containsString("title=\"to-config\"")))
@@ -328,7 +343,9 @@ class HpcMigrationTaskBoardControllerTest {
                     .andExpect(content().string(containsString(">2026-01-03 05:06<")))
                     .andExpect(content().string(containsString(">2026-01-04 07:08<")))
                     .andExpect(content().string(containsString("Total files: <span>1</span>")))
-                    .andExpect(content().string(containsString("<td>/collection/renamed.txt</td>")))
+                    .andExpect(content().string(matchesPattern("(?s).*<td>\\s*"
+                            + "<a href=\"/datafile\\?path=/collection/renamed\\.txt&amp;action=displayOnly\""
+                            + " target=\"_blank\"\\s+rel=\"noopener\">/collection/renamed\\.txt</a>\\s*</td>.*")))
                     .andExpect(content().string(containsString("<td>COMPLETED</td>")))
                     .andExpect(content().string(containsString(">42 B<")));
 
@@ -628,8 +645,8 @@ class HpcMigrationTaskBoardControllerTest {
                 case "/tasks/bulk" -> """
                         {"task":%s,"page":1,"pageSize":200,"totalCount":201,"totalMigratedBytes":1200,
                          "successfulItemCount":1,
-                         "files":[{"taskId":"file","type":"DATA_OBJECT","result":"COMPLETED",
-                                   "active":false,"size":1200,"path":"/a<&.txt",
+                         "files":[{"taskId":"file","type":"DATA_OBJECT_METADATA_UPDATE","result":"COMPLETED",
+                                   "active":false,"size":1200,"path":"/a+<&.txt",
                                    "targetConfigurationId":"to-config","targetBucket":"dme-target",
                                    "targetObjectId":"/dme/a.txt"}]}
                         """.formatted(TASK);
@@ -640,6 +657,10 @@ class HpcMigrationTaskBoardControllerTest {
                 case "/tasks/failed" -> """
                         {"task":%s,"files":[],"page":1,"pageSize":200,"totalCount":0}
                         """.formatted(FAILED);
+                case "/tasks/failed-move" -> """
+                        {"task":{"taskId":"failed-move","type":"COLLECTION","result":"FAILED","active":false,
+                                 "alignArchivePath":true},"files":[],"page":1,"pageSize":200,"totalCount":0}
+                        """;
                 case "/tasks/single" -> """
                         {"task":%s,"files":[],"page":1,"pageSize":200,"totalCount":0}
                         """.formatted(SINGLE_FAILED);
