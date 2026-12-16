@@ -1760,7 +1760,7 @@ private Map<String, Long> dataObjectUploadBytesTransferred = new java.util.concu
 			HpcGoogleDownloadDestination googleCloudStorageDownloadDestination,
 			HpcAsperaDownloadDestination asperaDownloadDestination, HpcBoxDownloadDestination boxDownloadDestination,
 			String userId, String configurationId, boolean appendPathToDownloadDestination,
-			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag, Long externalCollectionSize) throws HpcException {
+			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag) throws HpcException {
 
 		// Validate the download destination.
 		validateDownloadDestination(globusDownloadDestination, s3DownloadDestination, googleDriveDownloadDestination,
@@ -1789,12 +1789,8 @@ private Map<String, Long> dataObjectUploadBytesTransferred = new java.util.concu
 		downloadTask.setAppendPathToDownloadDestination(appendPathToDownloadDestination);
 		downloadTask.setAppendCollectionNameToDownloadDestination(appendCollectionNameToDownloadDestination);
 		downloadTask.setExternalArchiveFlag(externalArchiveFlag);
-		if(externalArchiveFlag){
-			downloadTask.setDataSize(externalCollectionSize);
-		} else {
-			Long collectionSize = metadataService.getCollectionSizeForPath(dataManagementProxy.getAbsolutePath(path));
-			downloadTask.setDataSize(collectionSize != null ? collectionSize : 0L);
-		}
+		Long collectionSize = metadataService.getCollectionSizeForPath(dataManagementProxy.getAbsolutePath(path));
+		downloadTask.setDataSize(collectionSize != null ? collectionSize : 0L);
 		// Persist the request.
 		dataDownloadDAO.upsertCollectionDownloadTask(downloadTask);
 		return downloadTask;
@@ -1807,7 +1803,7 @@ private Map<String, Long> dataObjectUploadBytesTransferred = new java.util.concu
 			HpcGoogleDownloadDestination googleCloudStorageDownloadDestination,
 			HpcAsperaDownloadDestination asperaDownloadDestination, HpcBoxDownloadDestination boxDownloadDestination,
 			String userId, String configurationId, boolean appendPathToDownloadDestination,
-			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag, Long externalArchiveCollectionListSize) throws HpcException {
+			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag) throws HpcException {
 		// Validate the download destination.
 		validateDownloadDestination(globusDownloadDestination, s3DownloadDestination, googleDriveDownloadDestination,
 				googleCloudStorageDownloadDestination, asperaDownloadDestination, boxDownloadDestination, null,
@@ -1831,11 +1827,8 @@ private Map<String, Long> dataObjectUploadBytesTransferred = new java.util.concu
 		downloadTask.setAppendCollectionNameToDownloadDestination(appendCollectionNameToDownloadDestination);
 		downloadTask.setExternalArchiveFlag(externalArchiveFlag);
 		downloadTask.setDoc(dataManagementService.getDataManagementConfiguration(configurationId).getDoc());
-		if(externalArchiveFlag){
-			downloadTask.setDataSize(externalArchiveCollectionListSize);
-		} else {
-			downloadTask.setDataSize(getTotalSizeOfCollectionPaths(collectionPaths));
-		}
+		downloadTask.setDataSize(getTotalSizeOfCollectionPaths(collectionPaths));
+
 		// Persist the request.
 		dataDownloadDAO.upsertCollectionDownloadTask(downloadTask);
 		return downloadTask;
@@ -1848,7 +1841,7 @@ private Map<String, Long> dataObjectUploadBytesTransferred = new java.util.concu
 			HpcGoogleDownloadDestination googleCloudStorageDownloadDestination,
 			HpcAsperaDownloadDestination asperaDownloadDestination, HpcBoxDownloadDestination boxDownloadDestination,
 			String userId, String configurationId, boolean appendPathToDownloadDestination,
-			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag, Long externalArchiveDataObjectListSize) throws HpcException {
+			boolean appendCollectionNameToDownloadDestination, boolean externalArchiveFlag) throws HpcException {
 
 		// Validate the requested destination location. Note: we use the configuration
 		// ID of one data object path. At this time, there is no need to validate for
@@ -1873,11 +1866,7 @@ private Map<String, Long> dataObjectUploadBytesTransferred = new java.util.concu
 		downloadTask.setStatus(HpcCollectionDownloadTaskStatus.RECEIVED);
 		downloadTask.setConfigurationId(configurationId);
 		downloadTask.setDoc(dataManagementService.getDataManagementConfiguration(configurationId).getDoc());
-		if(externalArchiveFlag){
-			downloadTask.setDataSize(externalArchiveDataObjectListSize);
-		} else {
-			downloadTask.setDataSize(getTotalSizeOfDataObjectPaths(dataObjectPaths));
-		}
+		downloadTask.setDataSize(getTotalSizeOfDataObjectPaths(dataObjectPaths));
 		downloadTask.setAppendPathToDownloadDestination(appendPathToDownloadDestination);
 		downloadTask.setAppendCollectionNameToDownloadDestination(appendCollectionNameToDownloadDestination);
 		downloadTask.setExternalArchiveFlag(externalArchiveFlag);
