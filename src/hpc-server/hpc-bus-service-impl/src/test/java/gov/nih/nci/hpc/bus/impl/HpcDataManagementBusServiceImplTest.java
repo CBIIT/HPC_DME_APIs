@@ -972,7 +972,7 @@ class HpcDataManagementBusServiceImplTest {
 
         assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, exception.getErrorType());
         assertEquals("Collection path " + path + " contains no objects.", exception.getMessage());
-        verify(dataTransferService, times(2)).getPathAttributes(any(HpcFileLocation.class));
+        verify(dataTransferService).getPathAttributes(any(HpcFileLocation.class));
         verify(dataTransferService, times(2)).listDirectory(any(HpcFileLocation.class), isNull(),
                 eq("dm-config"), isNull());
         verifyNoMoreInteractions(dataTransferService);
