@@ -124,7 +124,7 @@ export default function Header() {
                                 <ul className="sub dropdown-menu" aria-labelledby="manage_dropdown">
                                     <li><a href="/subscribe">Notifications</a></li>
                                     <li><a href="/downloadtasks">Download Tasks</a></li>
-                                    <li><a href="/migrationtasks">Migration Tasks</a></li>
+                                    {isAdmin || isGroupAdmin ? <li><a href="/migrationtasks">Migration Tasks</a></li> : null}
                                     <li><a href="/uploadtasks">Registration Tasks</a></li>
                                     {isLowerTier && isCurator ? <li><a href="/review">Review</a></li> : null}
                                 </ul>
