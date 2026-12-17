@@ -207,8 +207,13 @@ jobs:
 
           target_host="${{ matrix.host }}"
 
-          sudo -iu "$RUNNER_SSH_USER" ssh -o IdentitiesOnly=yes "${SSH_USER}@${target_host}" \
-            "sudo /sbin/service '${REMOTE_TOMCAT}' stop"
+          sudo -iu "$RUNNER_SSH_USER" \
+            ssh \
+              -o BatchMode=yes \
+              -o ConnectTimeout=15 \
+              -o IdentitiesOnly=yes \
+              "${SSH_USER}@${target_host}" \
+              "sudo -n /sbin/service '${REMOTE_TOMCAT}' stop"
           echo "Tomcat stopped on ${target_host}."
 
       - name: Remove applications directory
