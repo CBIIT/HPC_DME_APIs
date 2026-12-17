@@ -184,13 +184,21 @@ jobs:
 
           echo "Target host: ${target_host}"
           echo "Remote deploy user: ${SSH_USER}"
+          echo "Runner SSH user: ${RUNNER_SSH_USER}"
 
-          # The runner image already has the SSH key; just trust the target host key
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          ssh-keyscan -T 15 -H "$target_host" >> ~/.ssh/known_hosts
+          #sudo -iu "$RUNNER_SSH_USER" bash -lc 'mkdir -p ~/.ssh && chmod 700 ~/.ssh'
 
-          ssh -o BatchMode=yes -o ConnectTimeout=15 \
-            "${SSH_USER}@${target_host}" "echo SSH connection OK"
+          #echo "Scanning host key for ${target_host}..."
+          #sudo -iu "$RUNNER_SSH_USER" bash -lc "ssh-keyscan -T 15 -H '$target_host' >> ~/.ssh/known_hosts"
+
+          #echo "Testing SSH connection as ${RUNNER_SSH_USER}..."
+          sudo -iu "$RUNNER_SSH_USER" ssh -i"/home/${RUNNER_SSH_USER}/.ssh/id_rsa" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=no \
+            "${SSH_USER}@${target_host}" \
+            "echo SSH connection OK"
 
       - name: Stop Tomcat 
         shell: bash
