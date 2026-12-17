@@ -98,7 +98,7 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
       #TOMCAT_HOME: /local/content/tomcat/dme-project
-      REMOTE_TOMCAT: tomcat-dme-project
+      REMOTE_TOMCAT: tomcat-ncifhpcdmsvcp.service
       MAX_WAIT_TIME: 20
       APP: hpc-server
       APP1: hpc-scheduler
