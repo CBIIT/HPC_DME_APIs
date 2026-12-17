@@ -35,6 +35,7 @@
 					<div class="pull-right migration-retry" th:if="${retryable}">
 						<form th:action="@{/migrationtask/retry}" method="POST" style="display:inline;"
 							onsubmit="return confirmMigrationRetry(this, 'Retry the failed items of this migration task?');">
+							<input type="hidden" name="csrfToken" th:value="${retryCsrfToken}" />
 							<input type="hidden" name="taskId" th:value="${task.taskId}" />
 							<input type="hidden" name="type" th:value="${task.type}" />
 							<input type="hidden" name="failedItemsOnly" value="true" />
@@ -47,6 +48,7 @@
 						</form>
 						<form th:action="@{/migrationtask/retry}" method="POST" style="display:inline;"
 							onsubmit="return confirmMigrationRetry(this, 'Rerun the full migration for this task?');">
+							<input type="hidden" name="csrfToken" th:value="${retryCsrfToken}" />
 							<input type="hidden" name="taskId" th:value="${task.taskId}" />
 							<input type="hidden" name="type" th:value="${task.type}" />
 							<input type="hidden" name="failedItemsOnly" value="false" />

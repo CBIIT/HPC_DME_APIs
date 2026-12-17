@@ -26,21 +26,28 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
 @Controller
 public class HpcMigrationTaskBoardController extends AbstractHpcController {
     private static final Logger LOGGER = LoggerFactory.getLogger(HpcMigrationTaskBoardController.class);
     private static final String BOARD_FILTER_QUERY = "migrationBoardFilterQuery";
+    private static final String RETRY_CSRF_TOKEN = "migrationRetryCsrfToken";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     @Value("${gov.nih.nci.hpc.server.migration.tasks}")
     private String migrationTasksURL;
@@ -179,7 +186,20 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
                 var detail = response.get();
                 model.addAttribute("detail", detail);
                 model.addAttribute("task", detail.getTask());
-                model.addAttribute("retryable", admin && isRetryable(detail.getTask()));
+                boolean retryable = admin && isRetryable(detail.getTask());
+                model.addAttribute("retryable", retryable);
+                if (retryable) {
+                    synchronized (session) {
+                        String csrfToken = (String) session.getAttribute(RETRY_CSRF_TOKEN);
+                        if (csrfToken == null) {
+                            byte[] bytes = new byte[32];
+                            SECURE_RANDOM.nextBytes(bytes);
+                            csrfToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+                            session.setAttribute(RETRY_CSRF_TOKEN, csrfToken);
+                        }
+                        model.addAttribute("retryCsrfToken", csrfToken);
+                    }
+                }
                 model.addAttribute("totalPages",
                         Math.max(1, (int) Math.ceil((double) detail.getTotalCount() / detail.getPageSize())));
                 Long bytes = detail.getTotalMigratedBytes();
@@ -273,12 +293,19 @@ public class HpcMigrationTaskBoardController extends AbstractHpcController {
             @RequestParam(defaultValue = "true") boolean failedItemsOnly,
             @RequestParam(defaultValue = "1") int boardPage, @RequestParam(defaultValue = "200") int pageSize,
             @RequestParam(required = false) String scope, @RequestParam(required = false) String summaryFilter,
-            HttpSession session,
+            @RequestParam(required = false) String csrfToken,
+            HttpSession session, HttpServletResponse servletResponse,
             RedirectAttributes redirectAttributes) {
         String authToken = (String) session.getAttribute("hpcUserToken");
         HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");
         if (authToken == null || user == null) {
             return "redirect:/";
+        }
+        String expectedToken = (String) session.getAttribute(RETRY_CSRF_TOKEN);
+        if (expectedToken == null || csrfToken == null || !MessageDigest.isEqual(
+                expectedToken.getBytes(StandardCharsets.UTF_8), csrfToken.getBytes(StandardCharsets.UTF_8))) {
+            servletResponse.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return null;
         }
         boolean admin = HpcIdentityUtil.isUserSystemAdmin(session);
         String effectiveScope = effectiveScope(admin, scope);

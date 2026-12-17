@@ -21,6 +21,8 @@ import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
@@ -147,11 +149,36 @@ class HpcMigrationTaskBoardControllerTest {
             session.setAttribute("hpcUser", admin);
             session.setAttribute("hpcUserToken", "fixture");
 
-            mvc.perform(get("/migrationtask?taskId=failed&scope=mine").session(session))
+            mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "failed")
+                    .param("type", "COLLECTION").param("csrfToken", "attacker"))
+                    .andExpect(status().isForbidden());
+            assertNull(lastRetry);
+
+            var detailPage = mvc.perform(get("/migrationtask?taskId=failed&scope=mine").session(session))
                     .andExpect(content().string(containsString("fa fa-repeat")))
                     .andExpect(content().string(containsString("fa fa-refresh")))
                     .andExpect(content().string(not(containsString("action=displayOnly"))))
-                    .andExpect(content().string(not(containsString("items migrated successfully"))));
+                    .andExpect(content().string(not(containsString("items migrated successfully"))))
+                    .andReturn().getResponse().getContentAsString();
+            String csrfToken = (String) session.getAttribute("migrationRetryCsrfToken");
+            assertEquals(2, detailPage.split("name=\"csrfToken\" value=\"" + csrfToken + "\"", -1).length - 1);
+
+            var otherSession = new MockHttpSession();
+            otherSession.setAttribute("hpcUser", admin);
+            otherSession.setAttribute("hpcUserToken", "fixture");
+            mvc.perform(get("/migrationtask?taskId=failed&scope=mine").session(otherSession))
+                    .andExpect(status().isOk());
+            String otherToken = (String) otherSession.getAttribute("migrationRetryCsrfToken");
+            assertNotEquals(csrfToken, otherToken);
+            for (String invalidToken : new String[] {"", "attacker", otherToken}) {
+                mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "failed")
+                        .param("type", "COLLECTION").param("csrfToken", invalidToken))
+                        .andExpect(status().isForbidden());
+            }
+            mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "failed")
+                    .param("type", "COLLECTION"))
+                    .andExpect(status().isForbidden());
+            assertNull(lastRetry);
             mvc.perform(get("/migrationtask?taskId=single&scope=mine").session(session))
                     .andExpect(content().string(containsString("fa fa-repeat")))
                     .andExpect(content().string(containsString("fa fa-refresh")));
@@ -165,6 +192,7 @@ class HpcMigrationTaskBoardControllerTest {
 
             var result = mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "failed")
                     .param("type", "COLLECTION").param("failedItemsOnly", "true").param("scope", "mine")
+                    .param("csrfToken", csrfToken)
                     .param("boardPage", "2"))
                     .andExpect(redirectedUrl("/migrationtask?scope=mine&boardPage=2&pageSize=200&taskId=failed"))
                     .andExpect(flash().attribute("retryTaskId", "new-task"))
@@ -177,25 +205,27 @@ class HpcMigrationTaskBoardControllerTest {
                             "href=\"/migrationtask?taskId=new-task&amp;scope=mine&amp;boardPage=2&amp;pageSize=200\"")));
 
             mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "failed")
-                    .param("type", "COLLECTION").param("failedItemsOnly", "false").param("scope", "mine"))
+                    .param("type", "COLLECTION").param("failedItemsOnly", "false").param("scope", "mine")
+                    .param("csrfToken", csrfToken))
                     .andExpect(flash().attribute("retryFailedItemsOnly", false));
             assertEquals("POST /collection/migrate/failed/retry?failedItemsOnly=false", lastRetry);
 
             mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "single")
-                    .param("type", "DATA_OBJECT").param("failedItemsOnly", "true").param("scope", "mine"))
+                    .param("type", "DATA_OBJECT").param("failedItemsOnly", "true").param("scope", "mine")
+                    .param("csrfToken", csrfToken))
                     .andExpect(flash().attribute("retryTaskId", "new-task"))
                     .andExpect(flash().attribute("retryFailedItemsOnly", true));
             assertEquals("POST /dataObject/migrate/single/retry?null", lastRetry);
 
             mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "done")
-                    .param("type", "COLLECTION").param("scope", "mine"))
+                    .param("type", "COLLECTION").param("scope", "mine").param("csrfToken", csrfToken))
                     .andExpect(flash().attribute("retryError",
                             "Retry migration request is not successful: Collection migration task already completed"));
 
             admin.setUserRole("USER");
             lastRetry = null;
             mvc.perform(post("/migrationtask/retry").session(session).param("taskId", "failed")
-                    .param("type", "COLLECTION").param("scope", "mine"))
+                    .param("type", "COLLECTION").param("scope", "mine").param("csrfToken", csrfToken))
                     .andExpect(flash().attribute("retryError", "Only system administrators can retry migration tasks."));
             assertEquals(null, lastRetry);
             mvc.perform(get("/migrationtask?taskId=failed&scope=mine").session(session))
