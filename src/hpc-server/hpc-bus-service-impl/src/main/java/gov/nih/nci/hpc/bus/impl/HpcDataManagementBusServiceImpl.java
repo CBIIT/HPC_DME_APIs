@@ -1038,8 +1038,13 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			throw new HpcException("Download archive link base path is not configured as property: hpc.bus.downloadArchiveLinkBasePath", HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 
-		if (downloadRequest.getDataObjectPaths().stream().anyMatch(path -> path != null && path.contains(","))
-				|| downloadRequest.getCollectionPaths().stream().anyMatch(path -> path != null && path.contains(","))) {
+		if (downloadRequest.getDataObjectPaths().stream().anyMatch(path -> path == null)
+				|| downloadRequest.getCollectionPaths().stream().anyMatch(path -> path == null)) {
+			throw new HpcException("External download paths must not be null",
+					HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		if (downloadRequest.getDataObjectPaths().stream().anyMatch(path -> path.contains(","))
+				|| downloadRequest.getCollectionPaths().stream().anyMatch(path -> path.contains(","))) {
 			throw new HpcException("External download paths must not contain commas",
 					HpcErrorType.INVALID_REQUEST_INPUT);
 		}
