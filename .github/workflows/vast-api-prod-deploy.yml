@@ -32,9 +32,9 @@ jobs:
   prepare:
     name: Prepare selected server matrix
     runs-on:
-      #group: cbiit-global-runners
+      group: cbiit-global-runners
       #labels: [nonprod-org-runner]
-      labels: [fargate-al2023-s-nonprod]
+      labels: [prod-org-runner]
     outputs:
       matrix: ${{ steps.selected_servers.outputs.matrix }}
       use_specific_run: ${{ steps.check_build.outputs.use_specific_run }}
@@ -89,9 +89,9 @@ jobs:
     name: Deploy to ${{ matrix.name }}
     needs: prepare
     runs-on:
-      #group: cbiit-global-runners
+      group: cbiit-global-runners
       #labels: [nonprod-org-runner]
-      labels: [fargate-al2023-s-nonprod]
+      labels: [prod-org-runner]
     environment: ${{ inputs.environment }}
     strategy:
       fail-fast: false
