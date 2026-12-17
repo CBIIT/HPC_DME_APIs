@@ -94,7 +94,7 @@ public class HpcMigrationTaskExcelExporter {
                 }
                 Optional<HpcMigrationTaskDetailDTO> nextPage = pageLoader.apply(++pageNumber);
                 if (nextPage.isEmpty()) {
-                    break;
+                        throw new IOException("Migration task disappeared while loading export page " + pageNumber);
                 }
                 currentPage = nextPage.get();
             }
