@@ -1886,7 +1886,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
         try {
             return dataManagementService.getS3ArchiveConfiguration(configurationId);
         } catch (HpcException e) {
-            logger.warn("Migration dashboard could not resolve S3 archive configuration {}", configurationId);
+            logger.debug("Migration dashboard could not resolve S3 archive configuration {}", configurationId);
             return null;
         }
     }
