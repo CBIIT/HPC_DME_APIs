@@ -1791,8 +1791,16 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             Calendar longRunningBefore, boolean includeLongRunning) {
         HpcMigrationTaskSummaryRowDTO row = new HpcMigrationTaskSummaryRowDTO();
         row.setActive(taskStatus.getInProgress());
+        HpcFileLocation recordedSource;
+        HpcFileLocation recordedTarget;
+        String metadataSourceBucket;
+        String metadataTargetBucket;
         if (taskStatus.getInProgress()) {
             HpcDataMigrationTask task = taskStatus.getTask();
+            recordedSource = task.getFromS3ArchiveLocation();
+            recordedTarget = task.getToS3ArchiveLocation();
+            metadataSourceBucket = task.getMetadataFromArchiveFileContainerId();
+            metadataTargetBucket = task.getMetadataToArchiveFileContainerId();
             row.setTaskId(task.getId());
             row.setParentTaskId(task.getParentId());
             row.setType(task.getType() != null ? task.getType().value() : null);
@@ -1816,6 +1824,10 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             }
         } else {
             HpcDataMigrationTaskResult result = taskStatus.getResult();
+            recordedSource = result.getFromS3ArchiveLocation();
+            recordedTarget = result.getToS3ArchiveLocation();
+            metadataSourceBucket = result.getMetadataFromArchiveFileContainerId();
+            metadataTargetBucket = result.getMetadataToArchiveFileContainerId();
             row.setTaskId(result.getId());
             row.setParentTaskId(result.getParentId());
             row.setType(result.getType() != null ? result.getType().value() : null);
@@ -1842,22 +1854,34 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             }
         }
         HpcDataTransferConfiguration source = dashboardArchiveConfiguration(row.getSourceConfigurationId());
+        HpcFileLocation sourceLocation = source != null ? archiveLocation(source) : null;
+        row.setSourceBucket(dashboardBucket(recordedSource, metadataSourceBucket, sourceLocation));
+        row.setSourceObjectId(dashboardObjectId(recordedSource, sourceLocation));
         if (source != null) {
-            HpcFileLocation sourceLocation = archiveLocation(source);
-            row.setSourceBucket(sourceLocation != null ? StringUtils.trimToNull(sourceLocation.getFileContainerId()) : null);
-            row.setSourceObjectId(sourceLocation != null ? StringUtils.trimToNull(sourceLocation.getFileId()) : null);
             row.setSourceStorageClass(StringUtils.trimToNull(source.getStorageClass()));
             row.setSourcePosixPath(archivePosixPath(source));
         }
         HpcDataTransferConfiguration target = dashboardArchiveConfiguration(row.getTargetConfigurationId());
+        HpcFileLocation targetLocation = target != null ? archiveLocation(target) : null;
+        row.setTargetBucket(dashboardBucket(recordedTarget, metadataTargetBucket, targetLocation));
+        row.setTargetObjectId(dashboardObjectId(recordedTarget, targetLocation));
         if (target != null) {
-            HpcFileLocation targetLocation = archiveLocation(target);
-            row.setTargetBucket(targetLocation != null ? StringUtils.trimToNull(targetLocation.getFileContainerId()) : null);
-            row.setTargetObjectId(targetLocation != null ? StringUtils.trimToNull(targetLocation.getFileId()) : null);
             row.setTargetStorageClass(StringUtils.trimToNull(target.getStorageClass()));
             row.setTargetPosixPath(archivePosixPath(target));
         }
         return row;
+    }
+
+    private String dashboardBucket(HpcFileLocation recorded, String metadataBucket, HpcFileLocation configured) {
+        return StringUtils.firstNonBlank(
+                recorded != null ? StringUtils.trimToNull(recorded.getFileContainerId()) : null,
+                StringUtils.trimToNull(metadataBucket),
+                configured != null ? StringUtils.trimToNull(configured.getFileContainerId()) : null);
+    }
+
+    private String dashboardObjectId(HpcFileLocation recorded, HpcFileLocation configured) {
+        return StringUtils.firstNonBlank(recorded != null ? StringUtils.trimToNull(recorded.getFileId()) : null,
+                configured != null ? StringUtils.trimToNull(configured.getFileId()) : null);
     }
 
     /**

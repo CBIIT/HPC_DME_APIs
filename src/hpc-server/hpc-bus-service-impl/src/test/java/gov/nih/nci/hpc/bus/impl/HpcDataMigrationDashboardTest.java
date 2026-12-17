@@ -306,6 +306,53 @@ class HpcDataMigrationDashboardTest {
     }
 
     @Test
+    void detailPrefersRecordedLocationsAndMetadataBucketsToConfigurationDefaults() throws HpcException {
+        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
+        HpcDataTransferConfiguration config = new HpcDataTransferConfiguration();
+        HpcArchive archive = new HpcArchive();
+        archive.setFileLocation(location("default-bucket", "default-key"));
+        config.setBaseArchiveDestination(archive);
+        when(dataManagementService.getS3ArchiveConfiguration("config")).thenReturn(config);
+        when(dataManagementService.getS3ArchiveConfiguration("missing"))
+                .thenThrow(new HpcException("missing", HpcErrorType.INVALID_REQUEST_INPUT));
+
+        HpcDataMigrationTaskStatus active = activeTask("bulk", HpcDataMigrationStatus.IN_PROGRESS, null);
+        active.getTask().setFromS3ArchiveConfigurationId("config");
+        active.getTask().setToS3ArchiveConfigurationId("missing");
+        active.getTask().setMetadataFromArchiveFileContainerId("metadata-from");
+        active.getTask().setMetadataToArchiveFileContainerId("metadata-to");
+        active.getTask().setFromS3ArchiveLocation(location("recorded-from", "from-key"));
+        when(dataMigrationService.getDashboardMigrationTask("bulk", null)).thenReturn(active);
+
+        HpcDataMigrationTaskStatus file = completedFile("file", HpcDataMigrationType.DATA_OBJECT_METADATA_UPDATE,
+                HpcDataMigrationResult.COMPLETED, null);
+        file.getResult().setFromS3ArchiveConfigurationId("config");
+        file.getResult().setToS3ArchiveConfigurationId("missing");
+        file.getResult().setMetadataFromArchiveFileContainerId("metadata-from");
+        file.getResult().setMetadataToArchiveFileContainerId("metadata-to");
+        file.getResult().setFromS3ArchiveLocation(location("actual-from", "actual-from-key"));
+        file.getResult().setToS3ArchiveLocation(location("actual-to", "actual-to-key"));
+        HpcMigrationTaskFiles files = new HpcMigrationTaskFiles();
+        files.getFiles().add(file);
+        when(dataMigrationService.getDashboardMigrationTaskFiles("bulk", null, 0, 200)).thenReturn(files);
+
+        var detail = busService.getMigrationTaskDetail("bulk", 1, 200, "all");
+        assertEquals("recorded-from", detail.getTask().getSourceBucket());
+        assertEquals("from-key", detail.getTask().getSourceObjectId());
+        assertEquals("metadata-to", detail.getTask().getTargetBucket());
+        assertNull(detail.getTask().getTargetObjectId());
+        var row = detail.getFiles().getFirst();
+        assertEquals("actual-from", row.getSourceBucket());
+        assertEquals("actual-from-key", row.getSourceObjectId());
+        assertEquals("actual-to", row.getTargetBucket());
+        assertEquals("actual-to-key", row.getTargetObjectId());
+
+        active.getTask().setFromS3ArchiveLocation(null);
+        assertEquals("metadata-from", busService.getMigrationTaskDetail("bulk", 1, 200, "all")
+                .getTask().getSourceBucket());
+    }
+
+    @Test
     void detailDoesNotQueryChildrenOfAnInvisibleTask() throws HpcException {
         when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "owner"));
 
@@ -360,6 +407,13 @@ class HpcDataMigrationDashboardTest {
         status.setInProgress(false);
         status.setResult(file);
         return status;
+    }
+
+    private HpcFileLocation location(String bucket, String fileId) {
+        HpcFileLocation location = new HpcFileLocation();
+        location.setFileContainerId(bucket);
+        location.setFileId(fileId);
+        return location;
     }
 
     private HpcDataMigrationTaskStatus activeTask(String id, HpcDataMigrationStatus migrationStatus,

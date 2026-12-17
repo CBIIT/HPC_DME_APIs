@@ -142,6 +142,12 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 			TASK.ID, TASK.PARENT_ID, TASK.USER_ID, TASK.PATH, TASK.CONFIGURATION_ID,
 			TASK.FROM_S3_ARCHIVE_CONFIGURATION_ID, TASK.TO_S3_ARCHIVE_CONFIGURATION_ID, TASK.TYPE,
 			TASK.CREATED, TASK.SERVER_ID, TASK.ALIGN_ARCHIVE_PATH, TASK.RETRY_TASK_ID, TASK.RETRY_USER_ID,
+			TASK.METADATA_FROM_ARCHIVE_FILE_CONTAINER_ID, TASK.METADATA_TO_ARCHIVE_FILE_CONTAINER_ID,
+			TASK.FROM_S3_ARCHIVE_LOCATION_FILE_CONTAINER_ID, TASK.FROM_S3_ARCHIVE_LOCATION_FILE_ID,
+			""";
+
+	private static final String DASHBOARD_RESULT_LOCATION_COLUMNS = """
+			TASK.TO_S3_ARCHIVE_LOCATION_FILE_CONTAINER_ID, TASK.TO_S3_ARCHIVE_LOCATION_FILE_ID,
 			""";
 
 	private static final String DASHBOARD_PAGE_SIZES_SQL = """
@@ -327,6 +333,9 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 				task.setConfigurationId(rs.getString("CONFIGURATION_ID"));
 				task.setFromS3ArchiveConfigurationId(rs.getString("FROM_S3_ARCHIVE_CONFIGURATION_ID"));
 				task.setToS3ArchiveConfigurationId(rs.getString("TO_S3_ARCHIVE_CONFIGURATION_ID"));
+				task.setMetadataFromArchiveFileContainerId(rs.getString("METADATA_FROM_ARCHIVE_FILE_CONTAINER_ID"));
+				task.setMetadataToArchiveFileContainerId(rs.getString("METADATA_TO_ARCHIVE_FILE_CONTAINER_ID"));
+				task.setFromS3ArchiveLocation(dashboardLocation(rs, "FROM"));
 				task.setType(HpcDataMigrationType.fromValue(rs.getString("TYPE")));
 				task.setStatus(HpcDataMigrationStatus.fromValue(rs.getString("STATUS")));
 				task.setInProcess(rs.getBoolean("IN_PROCESS"));
@@ -349,6 +358,10 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 				result.setConfigurationId(rs.getString("CONFIGURATION_ID"));
 				result.setFromS3ArchiveConfigurationId(rs.getString("FROM_S3_ARCHIVE_CONFIGURATION_ID"));
 				result.setToS3ArchiveConfigurationId(rs.getString("TO_S3_ARCHIVE_CONFIGURATION_ID"));
+				result.setMetadataFromArchiveFileContainerId(rs.getString("METADATA_FROM_ARCHIVE_FILE_CONTAINER_ID"));
+				result.setMetadataToArchiveFileContainerId(rs.getString("METADATA_TO_ARCHIVE_FILE_CONTAINER_ID"));
+				result.setFromS3ArchiveLocation(dashboardLocation(rs, "FROM"));
+				result.setToS3ArchiveLocation(dashboardLocation(rs, "TO"));
 				result.setType(HpcDataMigrationType.fromValue(rs.getString("TYPE")));
 				result.setResult(HpcDataMigrationResult.fromValue(rs.getString("RESULT")));
 				result.setMessage(rs.getString("MESSAGE"));
@@ -365,6 +378,18 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 			}
 			return taskStatus;
 		};
+	}
+
+	private HpcFileLocation dashboardLocation(java.sql.ResultSet rs, String direction) throws java.sql.SQLException {
+		String bucket = rs.getString(direction + "_S3_ARCHIVE_LOCATION_FILE_CONTAINER_ID");
+		String fileId = rs.getString(direction + "_S3_ARCHIVE_LOCATION_FILE_ID");
+		if (StringUtils.isBlank(bucket) && StringUtils.isBlank(fileId)) {
+			return null;
+		}
+		HpcFileLocation location = new HpcFileLocation();
+		location.setFileContainerId(bucket);
+		location.setFileId(fileId);
+		return location;
 	}
 
 	private Calendar dashboardTimestamp(Timestamp timestamp) {
@@ -435,7 +460,7 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 		try {
 			List<Object> parameters = new ArrayList<>();
 			String columns = DASHBOARD_TASK_COLUMNS + (active ? "TASK.STATUS, TASK.IN_PROCESS, TASK.PERCENT_COMPLETE, "
-					: "TASK.RESULT, TASK.COMPLETED, TASK.MESSAGE, ");
+					: DASHBOARD_RESULT_LOCATION_COLUMNS + "TASK.RESULT, TASK.COMPLETED, TASK.MESSAGE, ");
 			StringBuilder sql = new StringBuilder("with paged_tasks as (select ").append(columns)
 					.append("TASK.DATA_SIZE from ").append(active ? "HPC_DATA_MIGRATION_TASK" : "HPC_DATA_MIGRATION_TASK_RESULT")
 					.append(" TASK where TASK.PARENT_ID is null");
@@ -958,10 +983,11 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 	 */
 	private String dashboardDetailRows(String predicate, String userId) {
       String where = " where " + predicate + (userId != null ? " and TASK.USER_ID = ?" : "");
-      return "select " + DASHBOARD_TASK_COLUMNS
+      return "select " + DASHBOARD_TASK_COLUMNS + DASHBOARD_RESULT_LOCATION_COLUMNS
               + "TASK.DATA_SIZE, 0 as ACTIVE, null as STATUS, TASK.RESULT, TASK.COMPLETED, TASK.MESSAGE, "
               + "null as IN_PROCESS, null as PERCENT_COMPLETE from HPC_DATA_MIGRATION_TASK_RESULT TASK" + where
               + " union all select " + DASHBOARD_TASK_COLUMNS
+              + "null, null, "
               + "TASK.DATA_SIZE, 1, TASK.STATUS, null, null, null, TASK.IN_PROCESS, TASK.PERCENT_COMPLETE "
               + "from HPC_DATA_MIGRATION_TASK TASK" + where
               + " and not exists (select 1 from HPC_DATA_MIGRATION_TASK_RESULT RESULT where RESULT.ID = TASK.ID)";

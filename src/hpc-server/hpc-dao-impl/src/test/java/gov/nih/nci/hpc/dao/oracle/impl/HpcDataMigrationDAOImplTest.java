@@ -1,6 +1,7 @@
 package gov.nih.nci.hpc.dao.oracle.impl;
 
 import gov.nih.nci.hpc.domain.model.HpcDataMigrationTaskResult;
+import gov.nih.nci.hpc.domain.model.HpcDataMigrationTaskStatus;
 import org.junit.Assert;
 import org.junit.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -8,7 +9,9 @@ import org.springframework.jdbc.core.RowMapper;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.List;
 import java.util.Map;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -88,6 +91,70 @@ public class HpcDataMigrationDAOImplTest {
         assertEquals(4, count);
     }
 
+    @Test
+    public void dashboardQueriesAndMappersPreserveArchiveFields() throws Exception {
+        CapturingJdbcTemplate jdbcTemplate = new CapturingJdbcTemplate();
+        HpcDataMigrationDAOImpl dao = dao(jdbcTemplate);
+        for (boolean active : new boolean[] {true, false}) {
+            dao.getDashboardMigrationTasks(active, null, null, null, null, null, null, 0, 10);
+            Assert.assertTrue(jdbcTemplate.sql.contains("TASK.METADATA_FROM_ARCHIVE_FILE_CONTAINER_ID"));
+            Assert.assertTrue(jdbcTemplate.sql.contains("TASK.METADATA_TO_ARCHIVE_FILE_CONTAINER_ID"));
+            Assert.assertTrue(jdbcTemplate.sql.contains("TASK.FROM_S3_ARCHIVE_LOCATION_FILE_ID"));
+            assertEquals(!active, jdbcTemplate.sql.contains("TASK.TO_S3_ARCHIVE_LOCATION_FILE_ID"));
+        }
+
+        Method detailRows = HpcDataMigrationDAOImpl.class.getDeclaredMethod("dashboardDetailRows", String.class,
+                String.class);
+        detailRows.setAccessible(true);
+        String sql = (String) detailRows.invoke(dao, "TASK.ID = ?", null);
+        Assert.assertTrue(sql.contains("TASK.TO_S3_ARCHIVE_LOCATION_FILE_CONTAINER_ID"));
+        Assert.assertTrue(sql.contains("TASK.TO_S3_ARCHIVE_LOCATION_FILE_ID"));
+        Assert.assertTrue(sql.contains("null, null, TASK.DATA_SIZE, 1, TASK.STATUS"));
+
+        Method mapperMethod = HpcDataMigrationDAOImpl.class.getDeclaredMethod("dashboardMigrationTaskRowMapper",
+                boolean.class);
+        mapperMethod.setAccessible(true);
+        for (boolean active : new boolean[] {true, false}) {
+            @SuppressWarnings("unchecked")
+            RowMapper<HpcDataMigrationTaskStatus> mapper =
+                    (RowMapper<HpcDataMigrationTaskStatus>) mapperMethod.invoke(dao, active);
+            HpcDataMigrationTaskStatus status = mapper.mapRow(dashboardResultSet(), 0);
+            if (active) {
+                assertEquals("metadata-from", status.getTask().getMetadataFromArchiveFileContainerId());
+                assertEquals("metadata-to", status.getTask().getMetadataToArchiveFileContainerId());
+                assertEquals("recorded-from", status.getTask().getFromS3ArchiveLocation().getFileContainerId());
+                assertEquals("from-key", status.getTask().getFromS3ArchiveLocation().getFileId());
+            } else {
+                assertEquals("metadata-from", status.getResult().getMetadataFromArchiveFileContainerId());
+                assertEquals("metadata-to", status.getResult().getMetadataToArchiveFileContainerId());
+                assertEquals("recorded-from", status.getResult().getFromS3ArchiveLocation().getFileContainerId());
+                assertEquals("from-key", status.getResult().getFromS3ArchiveLocation().getFileId());
+                assertEquals("recorded-to", status.getResult().getToS3ArchiveLocation().getFileContainerId());
+                assertEquals("to-key", status.getResult().getToS3ArchiveLocation().getFileId());
+            }
+        }
+    }
+
+    private ResultSet dashboardResultSet() {
+        Map<String, String> values = Map.of(
+                "TYPE", "DATA_OBJECT", "STATUS", "IN_PROGRESS", "RESULT", "COMPLETED",
+                "METADATA_FROM_ARCHIVE_FILE_CONTAINER_ID", "metadata-from",
+                "METADATA_TO_ARCHIVE_FILE_CONTAINER_ID", "metadata-to",
+                "FROM_S3_ARCHIVE_LOCATION_FILE_CONTAINER_ID", "recorded-from",
+                "FROM_S3_ARCHIVE_LOCATION_FILE_ID", "from-key",
+                "TO_S3_ARCHIVE_LOCATION_FILE_CONTAINER_ID", "recorded-to",
+                "TO_S3_ARCHIVE_LOCATION_FILE_ID", "to-key");
+        return (ResultSet) Proxy.newProxyInstance(ResultSet.class.getClassLoader(), new Class<?>[] {ResultSet.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getString" -> values.get((String) args[0]);
+                    case "getTimestamp" -> null;
+                    case "getBoolean", "wasNull" -> false;
+                    case "getInt" -> 0;
+                    case "getLong" -> 0L;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
     private HpcDataMigrationDAOImpl dao(JdbcTemplate jdbcTemplate) throws Exception {
         Constructor<HpcDataMigrationDAOImpl> constructor = HpcDataMigrationDAOImpl.class.getDeclaredConstructor();
         constructor.setAccessible(true);
@@ -116,6 +183,13 @@ public class HpcDataMigrationDAOImplTest {
     private static class CapturingJdbcTemplate extends JdbcTemplate {
         private String sql;
         private Object[] parameters;
+
+        @Override
+        public <T> List<T> query(String sql, RowMapper<T> rowMapper, Object... args) {
+            this.sql = sql;
+            parameters = args;
+            return List.of();
+        }
 
         @Override
         public <T> T queryForObject(String sql, RowMapper<T> rowMapper, Object... args) {
