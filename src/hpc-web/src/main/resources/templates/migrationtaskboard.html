@@ -29,6 +29,11 @@ thead input {
 
 .migration-error {
 	color: #a94442;
+	display: block;
+	max-width: 16em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 #migrationFilterToggle {
@@ -246,7 +251,7 @@ thead input {
 							<p class="text-muted" th:if="${totalCount == 0}" style="padding: 10px;">No migration tasks found.</p>
 
 							<div th:if="${totalCount > 0}">
-								<table id="resultsGrid" class="display cell-border" style="width: 100%">
+								<table id="resultsGrid" class="display compact cell-border" style="width: 100%">
 									<thead>
 										<tr>
 											<th class="column-heading" th:if="${admin}">User</th>
@@ -289,7 +294,8 @@ thead input {
 											<td th:text="${task.size}"></td>
 											<td th:text="${task.active and task.percentComplete != null ? task.percentComplete + '%' : ''}"></td>
 											<td th:if="${admin}" th:text="${task.serverId}"></td>
-											<td class="migration-error" th:text="${task.errorMessage}"></td>
+											<td><span class="migration-error" th:title="${task.errorMessage}"
+												th:text="${task.errorMessage}"></span></td>
 										</tr>
 									</tbody>
 								</table>
