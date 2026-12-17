@@ -72,6 +72,12 @@
 
 	</div>
 	<div th:insert="~{footer :: footer}"></div>
+	<script>
+		try {
+			sessionStorage.removeItem("dme.editSearchCriteria");
+		} catch (e) {
+		}
+	</script>
 
 </body>
 </html>

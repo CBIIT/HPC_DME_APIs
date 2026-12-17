@@ -25,6 +25,9 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -84,11 +87,17 @@ public class HpcEditSearchController extends AbstractHpcController {
 	@Value("${gov.nih.nci.hpc.server.user.group}")
     private String userGroupServiceURL;
 	
+	private static final String RESTORE_VIEW = "editsearchrestore";
+
 	/**
-	 * GET action to edit a saved search
+	 * GET action to edit a saved search (queryName provided) or the current search
+	 * criteria (no queryName). The current criteria are taken from the user session;
+	 * if the session no longer has them (e.g. after an SSO re-login), the restore
+	 * view re-submits the copy the results page kept in the browser.
 	 * 
 	 * @param body
 	 * @param queryName
+	 * @param restored
 	 * @param model
 	 * @param bindingResult
 	 * @param session
@@ -96,8 +105,18 @@ public class HpcEditSearchController extends AbstractHpcController {
 	 * @return
 	 */
 	@RequestMapping(method = RequestMethod.GET)
-	public String home(@RequestBody(required = false) String body, @RequestParam String queryName, Model model,
+	public String home(@RequestBody(required = false) String body,
+			@RequestParam(required = false) String queryName,
+			@RequestParam(required = false, defaultValue = "false") boolean restored, Model model,
 			BindingResult bindingResult, HttpSession session, HttpServletRequest request) {
+		if (StringUtils.isBlank(queryName)) {
+			HpcSearch currentSearch = (HpcSearch) session.getAttribute("hpcSearch");
+			if (currentSearch != null)
+				return editCurrentSearch(currentSearch, model, bindingResult, session, request);
+			// Restore already attempted (e.g. session cookie not retained): start a new search.
+			return restored ? "redirect:/criteria" : RESTORE_VIEW;
+		}
+
 		HpcNamedCompoundMetadataQueryDTO query = null;
 		HpcSearch hpcSearch = new HpcSearch();
 		HpcSaveSearch hpcSaveSearch = new HpcSaveSearch();
@@ -168,12 +187,44 @@ public class HpcEditSearchController extends AbstractHpcController {
 	public String execute(@Valid @ModelAttribute("hpcSearch") HpcSearch search, Model model,
 			BindingResult bindingResult, HttpSession session, HttpServletRequest request,
 			RedirectAttributes redirectAttrs) {
+		HpcSearch hpcSearch = (HpcSearch) session.getAttribute("hpcSearch");
+		if (hpcSearch == null)
+			return RESTORE_VIEW;
+		return editCurrentSearch(hpcSearch, model, bindingResult, session, request);
+	}
+
+	/**
+	 * POST action to put back into the user session the search criteria kept by the
+	 * browser, so they can be edited after the session was lost (e.g. SSO re-login).
+	 * 
+	 * @param search  The search criteria saved by the search results page.
+	 * @param session
+	 * @return 204 if restored, 400 if no criteria were given, 401 if no user session.
+	 */
+	@RequestMapping(value = "/restore", method = RequestMethod.POST, consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<Void> restore(@RequestBody HpcSearch search, HttpSession session) {
+		if (session.getAttribute("hpcUser") == null)
+			return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+		if (search == null || (StringUtils.isBlank(search.getQueryName()) && ArrayUtils.isEmpty(search.getAttrName())))
+			return ResponseEntity.badRequest().build();
+
+		// The encryption key is never kept by the browser; the user re-enters it if needed.
+		search.setUserKey(null);
+		search.setActionType(null);
+		search.setPageNumber(1);
+		search.setTotalSize(0);
+		session.setAttribute("hpcSearch", search);
+		session.removeAttribute("compoundQuery");
+		return ResponseEntity.noContent().build();
+	}
+
+	private String editCurrentSearch(HpcSearch hpcSearch, Model model, BindingResult bindingResult,
+			HttpSession session, HttpServletRequest request) {
 
 		HpcSaveSearch hpcSaveSearch = (HpcSaveSearch) session.getAttribute("hpcSaveSearch");
 		if(hpcSaveSearch == null)
 			hpcSaveSearch = new HpcSaveSearch();
 		HpcNamedCompoundMetadataQueryDTO query = null;
-		HpcSearch hpcSearch = (HpcSearch) session.getAttribute("hpcSearch");
 
 		String authToken = (String) session.getAttribute("hpcUserToken");
 		HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+<title>NCI Data Management Environment</title>
+<link href="css/bootstrap.min.css" rel="stylesheet" />
+<link href="css/style.css" rel="stylesheet" />
+</head>
+<body>
+	<div class="container">
+		<p>Restoring your search criteria...</p>
+	</div>
+	<!-- The user session no longer has the search criteria (e.g. after an SSO re-login).
+	     Put back the copy saved by the search results page, then reopen the edit page. -->
+	<script th:inline="javascript">
+	/*<![CDATA[*/
+	(function() {
+		var restoreUrl = /*[[@{/editSearch/restore}]]*/ "/editSearch/restore";
+		var editUrl = /*[[@{/editSearch(restored=true)}]]*/ "/editSearch?restored=true";
+		var criteriaUrl = /*[[@{/criteria}]]*/ "/criteria";
+		var saved = null;
+		try {
+			saved = sessionStorage.getItem("dme.editSearchCriteria");
+		} catch (e) {
+			saved = null;
+		}
+		if (!saved || !window.fetch) {
+			window.location.replace(criteriaUrl);
+			return;
+		}
+		fetch(restoreUrl, {
+			method: "POST",
+			credentials: "same-origin",
+			headers: { "Content-Type": "application/json" },
+			body: saved
+		}).then(function(response) {
+			window.location.replace(response.status === 204 ? editUrl : criteriaUrl);
+		}).catch(function() {
+			window.location.replace(criteriaUrl);
+		});
+	})();
+	/*]]>*/
+	</script>
+</body>
+</html>

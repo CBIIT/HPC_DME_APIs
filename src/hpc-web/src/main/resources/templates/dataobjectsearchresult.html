@@ -575,8 +575,9 @@
 					</form>
 					<form class="form-horizontal" id="editsearchform" action="#"
 						role="form" th:action="@{/editSearch}" th:object="${hpcSearch}"
-						method="post">
-					</form> 
+						method="get">
+					</form>
+					<script th:replace="~{editsearchcriteria :: save}"></script> 
 				</div>
 				<!--/col-->
 
