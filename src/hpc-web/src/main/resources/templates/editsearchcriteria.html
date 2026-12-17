@@ -33,5 +33,56 @@
 	})();
 	/*]]>*/
 	</script>
+
+	<!-- Shows the "repeat the action" notice after the results were reloaded, and reloads the results
+	     when a search-results AJAX action (Save Search Criteria, Email Export) lost the user session:
+	     AJAX can't follow the SSO login redirect, and the server answers code 440
+	     (HpcSearchUtil.SEARCH_NOT_IN_SESSION_CODE) when the search is no longer in the session. -->
+	<script th:fragment="session" th:inline="javascript">
+	/*<![CDATA[*/
+	(function() {
+		var notice = /*[[${sessionNotice}]]*/ null;
+		var resultsUrl = /*[[@{/criteria/results(notice=true)}]]*/ "/criteria/results?notice=true";
+		if (notice) {
+			window.addEventListener("load", function() {
+				setTimeout(function() { alert(notice); }, 0);
+			});
+		}
+		if (!window.jQuery)
+			return;
+
+		function parseJson(xhr) {
+			if (xhr.responseJSON)
+				return xhr.responseJSON;
+			try {
+				return JSON.parse(xhr.responseText);
+			} catch (e) {
+				return null;
+			}
+		}
+
+		function isSessionLost(xhr, settings) {
+			if (xhr.statusText === "abort")
+				return false;
+			if (xhr.status === 0 || xhr.status === 401 || xhr.status === 403)
+				return true;
+			var isModal = (settings.type || "GET").toUpperCase() === "GET";
+			if (isModal)
+				return xhr.status !== 200 || (xhr.responseText || "").indexOf("saveCriteriaForm") < 0;
+			var json = parseJson(xhr);
+			// An HTML page instead of JSON is the login page.
+			return json === null ? /^\s*</.test(xhr.responseText || "") : json.code === "440";
+		}
+
+		jQuery(document).ajaxComplete(function(event, xhr, settings) {
+			var url = settings.url || "";
+			if (url.indexOf("/savesearch") !== 0)
+				return;
+			if (isSessionLost(xhr, settings))
+				window.location.href = resultsUrl;
+		});
+	})();
+	/*]]>*/
+	</script>
 </body>
 </html>

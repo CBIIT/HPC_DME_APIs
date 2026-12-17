@@ -577,7 +577,8 @@
 						role="form" th:action="@{/editSearch}" th:object="${hpcSearch}"
 						method="get">
 					</form>
-					<script th:replace="~{editsearchcriteria :: save}"></script> 
+					<script th:replace="~{editsearchcriteria :: save}"></script>
+					<script th:replace="~{editsearchcriteria :: session}"></script> 
 				</div>
 				<!--/col-->
 

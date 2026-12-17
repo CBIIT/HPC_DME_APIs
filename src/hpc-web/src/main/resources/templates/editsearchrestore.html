@@ -10,12 +10,13 @@
 		<p>Restoring your search criteria...</p>
 	</div>
 	<!-- The user session no longer has the search criteria (e.g. after an SSO re-login).
-	     Put back the copy saved by the search results page, then reopen the edit page. -->
+	     Put back the copy saved by the search results page, then go on to the target page
+	     (the edit page, or the re-run search results). -->
 	<script th:inline="javascript">
 	/*<![CDATA[*/
 	(function() {
 		var restoreUrl = /*[[@{/editSearch/restore}]]*/ "/editSearch/restore";
-		var editUrl = /*[[@{/editSearch(restored=true)}]]*/ "/editSearch?restored=true";
+		var targetUrl = /*[[${restoreTarget != null ? restoreTarget : '/editSearch?restored=true'}]]*/ "/editSearch?restored=true";
 		var criteriaUrl = /*[[@{/criteria}]]*/ "/criteria";
 		var saved = null;
 		try {
@@ -33,7 +34,7 @@
 			headers: { "Content-Type": "application/json" },
 			body: saved
 		}).then(function(response) {
-			window.location.replace(response.status === 204 ? editUrl : criteriaUrl);
+			window.location.replace(response.status === 204 ? targetUrl : criteriaUrl);
 		}).catch(function() {
 			window.location.replace(criteriaUrl);
 		});

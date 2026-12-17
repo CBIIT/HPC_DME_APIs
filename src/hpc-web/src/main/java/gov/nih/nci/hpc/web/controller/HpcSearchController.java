@@ -190,10 +190,14 @@ public class HpcSearchController extends AbstractHpcController {
 			return "dashboard";
 	}
 
-	@RequestMapping(value = "/export", method = RequestMethod.POST)
+	@RequestMapping(value = "/export", method = { RequestMethod.GET, RequestMethod.POST })
 	@SuppressWarnings("unchecked")
 	public String export(@Valid @ModelAttribute("hpcSearch") HpcSearch search, Model model, HttpSession session,
-			HttpServletRequest request, HttpServletResponse response, BindingResult bindingResult) {
+			HttpServletRequest request, HttpServletResponse response, BindingResult bindingResult,
+			RedirectAttributes redirectAttrs) {
+
+		if (StringUtils.isBlank(search.getQueryName()))
+			return HpcSearchUtil.REDIRECT_TO_SEARCH_RESULTS;
 
 		HpcNamedCompoundMetadataQueryDTO query = null;
 
@@ -213,7 +217,10 @@ public class HpcSearchController extends AbstractHpcController {
 			
 		} catch (Exception e) {
 			log.error("Failed to export search results: ", e);
-			return "forward:/search";
+			// The request may be a GET, so redirect to the saved-search results instead of forwarding.
+			redirectAttrs.addAttribute("queryName", search.getQueryName());
+			redirectAttrs.addAttribute("page", 1);
+			return "redirect:/search";
 		}
 		return null;
 	}

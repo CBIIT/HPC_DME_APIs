@@ -46,6 +46,14 @@ public class HpcSearchUtil {
     private static Gson gson = new Gson();
     private static Logger logger = LoggerFactory.getLogger(HpcSearchUtil.class);
 
+    // A search-results action lost its request data or the search it applies to
+    // (e.g. a POST replayed as a GET after an SSO re-login): reload the results and let the user repeat it.
+    public static final String REDIRECT_TO_SEARCH_RESULTS = "redirect:/criteria/results?notice=true";
+    public static final String SESSION_RENEWED_NOTICE =
+        "Your session was renewed and your search results were reloaded. Please repeat the action.";
+    // AJAX response code when the search is no longer in the user session.
+    public static final String SEARCH_NOT_IN_SESSION_CODE = "440";
+
 
 	public static void processResponseResults(HpcSearch search, Response restResponse, Model model, HttpSession session)
 			throws JsonParseException, IOException {

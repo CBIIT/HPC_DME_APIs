@@ -429,16 +429,15 @@ app.controller('MainCtrl', ['$scope', '$http', '$interval', function ($scope, $h
             	deselectedColumns.push(col.field);
           }  
  		});
-		if(source == "'search'" || source == 'search')
-			document.getElementById("simplesearchform").action = "/search/export";
-		else
-			document.getElementById("simplesearchform").action = "/criteria/export";
-		
-		document.getElementById("simplesearchform").elements.namedItem("pageSize").value = parseInt(currentPageSize);
-		document.getElementById("simplesearchform").elements.namedItem("pageNumber").value = parseInt(currentPage);
-		document.getElementById("simplesearchform").elements.namedItem("queryName").value = queryName;
-		document.getElementById("simplesearchform").elements.namedItem("deselectedColumns").value = deselectedColumns;
-		document.getElementById("simplesearchform").submit();
+		var exportUrl = (source == "'search'" || source == 'search') ? "/search/export" : "/criteria/export";
+		// GET, so the export survives an SSO login redirect.
+		window.location.href = exportUrl + "?" + $.param({
+			actionType: "pagination",
+			pageSize: parseInt(currentPageSize),
+			pageNumber: parseInt(currentPage),
+			queryName: queryName == null ? "" : queryName,
+			deselectedColumns: deselectedColumns.join(",")
+		});
     };
 
     $scope.exportByEmail = function() {
@@ -813,7 +812,8 @@ window.onclick = function(event) {
 						role="form" th:action="@{/editSearch}" th:object="${hpcSearch}"
 						method="get">
 					</form>
-					<script th:replace="~{editsearchcriteria :: save}"></script> 
+					<script th:replace="~{editsearchcriteria :: save}"></script>
+					<script th:replace="~{editsearchcriteria :: session}"></script> 
 				</div>
 				<!--/col-->
 
