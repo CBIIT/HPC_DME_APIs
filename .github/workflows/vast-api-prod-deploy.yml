@@ -103,7 +103,7 @@ jobs:
       APP: hpc-server
       APP1: hpc-scheduler
       APP2: hpc-scheduler-migration
-      DIST: /local/content/tomcat/dme-project/webapps
+      DIST: /local/content/tomcat/ncifhpcdmsvcp/webapps
       UNIT: hpc-server.war
       UNIT1: hpc-scheduler.war
       UNIT2: hpc-scheduler-migration.war
