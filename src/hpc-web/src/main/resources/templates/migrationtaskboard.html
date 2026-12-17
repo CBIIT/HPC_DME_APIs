@@ -346,14 +346,16 @@ thead input {
 	var migrationPageSize = /*[[${pageSize}]]*/ 200;
 	var migrationFilterQuery = /*[[${filterQuery}]]*/ '';
 
+	var migrationTasksUrl = /*[[@{/migrationtasks}]]*/ '/migrationtasks';
+
 	function displayAll() {
 		var checkBox = document.getElementById("allcheckbox");
 		var scope = checkBox && checkBox.checked ? "all" : "mine";
-		window.location.href = "/migrationtasks?scope=" + scope + "&page=1&pageSize=" + migrationPageSize + migrationFilterQuery;
+		window.location.href = migrationTasksUrl + "?scope=" + scope + "&page=1&pageSize=" + migrationPageSize + migrationFilterQuery;
 	}
 
 	function changePageSize(pageSize) {
-		window.location.href = "/migrationtasks?scope=" + migrationScope + "&page=1&pageSize=" + pageSize + migrationFilterQuery;
+		window.location.href = migrationTasksUrl + "?scope=" + migrationScope + "&page=1&pageSize=" + pageSize + migrationFilterQuery;
 	}
 
 	$(document).ready(function() {
