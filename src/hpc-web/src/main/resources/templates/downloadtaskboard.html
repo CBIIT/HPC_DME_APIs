@@ -305,7 +305,7 @@ tfoot input {
 									<td class="retryUserIdWidth" th:text="${result.retryUserId}"></td>
 									<td class="dataSizeWidth" th:attr="data-order=${result.dataSize}"
 										th:text="${result.externalArchiveFlag == true and result.type != 'DATA_OBJECT'
-											and result.status != 'COMPLETED' ? '' : result.humanReadableSize}"></td>
+											and #strings.isEmpty(result.completed) ? '' : result.humanReadableSize}"></td>
 									<td class="errorWidth" style="word-break:break-all;" th:text="${result.error}"></td>
 									<td style="visibility: hidden;" th:text="${result.displayPath}"></td>
 									<td style="visibility: hidden;" th:text="${result.sortCreated}"></td>
