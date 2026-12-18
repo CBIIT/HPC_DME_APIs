@@ -111,7 +111,8 @@ public class HpcEditSearchController extends AbstractHpcController {
 			BindingResult bindingResult, HttpSession session, HttpServletRequest request) {
 		if (StringUtils.isBlank(queryName)) {
 			HpcSearch currentSearch = (HpcSearch) session.getAttribute("hpcSearch");
-			if (currentSearch != null)
+			if (currentSearch != null && (StringUtils.isNotBlank(currentSearch.getQueryName())
+					|| !ArrayUtils.isEmpty(currentSearch.getAttrName())))
 				return editCurrentSearch(currentSearch, model, bindingResult, session, request);
 			// Restore already attempted (e.g. session cookie not retained): start a new search.
 			return restored ? "redirect:/criteria" : RESTORE_VIEW;
