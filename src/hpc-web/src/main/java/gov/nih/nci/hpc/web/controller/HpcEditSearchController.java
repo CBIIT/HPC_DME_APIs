@@ -197,10 +197,7 @@ public class HpcEditSearchController extends AbstractHpcController {
 	public String execute(@Valid @ModelAttribute("hpcSearch") HpcSearch search, Model model,
 			BindingResult bindingResult, HttpSession session, HttpServletRequest request,
 			RedirectAttributes redirectAttrs) {
-		HpcSearch hpcSearch = (HpcSearch) session.getAttribute("hpcSearch");
-		if (hpcSearch == null)
-			return RESTORE_VIEW;
-		return editCurrentSearch(hpcSearch, model, bindingResult, session, request);
+		return "redirect:/editSearch";
 	}
 
 	/**
@@ -235,7 +232,8 @@ public class HpcEditSearchController extends AbstractHpcController {
 		HpcSaveSearch savedSearch = new HpcSaveSearch();
 		savedSearch.setCriteriaName(snapshot.getCriteriaName());
 		session.setAttribute("hpcSaveSearch", savedSearch);
-		HpcSearchUtil.clearCachedSelectedRows(session);
+		HpcSearchUtil.clearCachedSelectedRows(session);
+
 		session.removeAttribute("compoundQuery");
 		return ResponseEntity.noContent().build();
 	}
