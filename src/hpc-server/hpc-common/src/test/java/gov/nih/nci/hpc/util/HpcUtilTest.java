@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.io.TempDir;
 
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
@@ -36,6 +37,7 @@ import gov.nih.nci.hpc.exception.HpcException;
 /**
  * HpcUtil exec() tests.
  */
+@DisabledOnOs(value = { org.junit.jupiter.api.condition.OS.WINDOWS }, disabledReason = "exec() tests are not supported on Windows")
 public class HpcUtilTest {
 
 	@TempDir

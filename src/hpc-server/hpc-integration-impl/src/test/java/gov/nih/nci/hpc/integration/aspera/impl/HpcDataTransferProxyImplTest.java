@@ -34,6 +34,7 @@ import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.io.TempDir;
 
 import gov.nih.nci.hpc.domain.datatransfer.HpcAsperaAccount;
@@ -48,6 +49,7 @@ import gov.nih.nci.hpc.integration.HpcDataTransferProgressListener;
  * Aspera data transfer proxy tests. A fake 'ascp' script records the arguments
  * it was called with.
  */
+@DisabledOnOs(value = { org.junit.jupiter.api.condition.OS.WINDOWS }, disabledReason = "Aspera tests are not supported on Windows")
 public class HpcDataTransferProxyImplTest {
 
 	private static final String ARCHIVE_CONTENT = "archive content";
