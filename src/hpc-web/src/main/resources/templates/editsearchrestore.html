@@ -2,8 +2,8 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
 <title>NCI Data Management Environment</title>
-<link href="css/bootstrap.min.css" rel="stylesheet" />
-<link href="css/style.css" rel="stylesheet" />
+<link th:href="@{/css/bootstrap.min.css}" rel="stylesheet" />
+<link th:href="@{/css/style.css}" rel="stylesheet" />
 </head>
 <body>
 	<div class="container">
@@ -18,9 +18,16 @@
 		var restoreUrl = /*[[@{/editSearch/restore}]]*/ "/editSearch/restore";
 		var targetUrl = /*[[${restoreTarget != null ? restoreTarget : '/editSearch?restored=true'}]]*/ "/editSearch?restored=true";
 		var criteriaUrl = /*[[@{/criteria}]]*/ "/criteria";
+		var userId = /*[[${session.hpcUserId}]]*/ null;
 		var saved = null;
+		var snapshot = null;
 		try {
 			saved = sessionStorage.getItem("dme.editSearchCriteria");
+			snapshot = JSON.parse(saved);
+			if (!snapshot || !userId || snapshot.userId !== userId || !snapshot.searchId) {
+				sessionStorage.removeItem("dme.editSearchCriteria");
+				saved = null;
+			}
 		} catch (e) {
 			saved = null;
 		}
@@ -34,7 +41,9 @@
 			headers: { "Content-Type": "application/json" },
 			body: saved
 		}).then(function(response) {
-			window.location.replace(response.status === 204 ? targetUrl : criteriaUrl);
+			window.location.replace(response.status === 204
+				? targetUrl + (targetUrl.indexOf("?") < 0 ? "?" : "&") + "searchId=" + encodeURIComponent(snapshot.searchId)
+				: criteriaUrl);
 		}).catch(function() {
 			window.location.replace(criteriaUrl);
 		});

@@ -13,6 +13,7 @@
 			levelOperator: /*[[${session.hpcSearch.levelOperator}]]*/ null,
 			selfAttributeOnly: /*[[${session.hpcSearch.selfAttributeOnly}]]*/ null,
 			encrypted: /*[[${session.hpcSearch.encrypted}]]*/ null,
+			decryptRequested: /*[[${!#strings.isEmpty(session.hpcSearch.userKey)}]]*/ false,
 			attrName: /*[[${session.hpcSearch.attrName}]]*/ null,
 			operator: /*[[${session.hpcSearch.operator}]]*/ null,
 			attrValue: /*[[${session.hpcSearch.attrValue}]]*/ null,
@@ -32,8 +33,22 @@
 					criteria.attrValue[i] = "";
 			}
 		}
+		var snapshot = {
+			userId: /*[[${session.hpcUserId}]]*/ null,
+			searchId: /*[[${session.hpcSearchId}]]*/ null,
+			criteriaName: /*[[${session.hpcSaveSearch != null ? session.hpcSaveSearch.criteriaName : null}]]*/ null,
+			search: criteria
+		};
+		var form = document.getElementById("editsearchform");
+		if (form && snapshot.searchId) {
+			var input = document.createElement("input");
+			input.type = "hidden";
+			input.name = "searchId";
+			input.value = snapshot.searchId;
+			form.appendChild(input);
+		}
 		try {
-			sessionStorage.setItem("dme.editSearchCriteria", JSON.stringify(criteria));
+			sessionStorage.setItem("dme.editSearchCriteria", JSON.stringify(snapshot));
 		} catch (e) {
 			// Storage unavailable (e.g. disabled by the browser); editing still works while the session is active.
 		}
@@ -50,6 +65,9 @@
 	(function() {
 		var notice = /*[[${sessionNotice}]]*/ null;
 		var resultsUrl = /*[[@{/criteria/results(notice=true)}]]*/ "/criteria/results?notice=true";
+		var searchId = /*[[${session.hpcSearchId}]]*/ null;
+		if (searchId)
+			resultsUrl += "&searchId=" + encodeURIComponent(searchId);
 		if (notice) {
 			window.addEventListener("load", function() {
 				setTimeout(function() { alert(notice); }, 0);

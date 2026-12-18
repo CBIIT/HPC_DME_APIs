@@ -16,6 +16,7 @@ import java.util.TreeMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -274,6 +275,8 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 			}
 		}
 
+		session.setAttribute("hpcSearchId", UUID.randomUUID().toString());
+		session.setAttribute("hpcSearchUserId", session.getAttribute("hpcUserId"));
 		if (search.getSearchType().equals("collection"))
 			return search.isDetailed() ? "collectionsearchresultdetail" : "collectionsearchresult";
 		else
@@ -299,13 +302,17 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 	@RequestMapping(value = "/results", method = RequestMethod.GET)
 	public String results(@RequestBody(required = false) String body,
 			@RequestParam(required = false, defaultValue = "false") boolean restored,
+			@RequestParam(required = false) String searchId,
 			@RequestParam(required = false, defaultValue = "false") boolean notice, Model model,
 			BindingResult bindingResult, HttpSession session, HttpServletRequest request,
 			RedirectAttributes redirectAttrs) {
 		HpcSearch current = (HpcSearch) session.getAttribute("hpcSearch");
 		boolean savedSearch = current != null && StringUtils.isNotBlank(current.getQueryName())
 				&& current.getAttrValue() == null;
-		if (current == null || (!savedSearch && ArrayUtils.isEmpty(current.getAttrName()))) {
+		if ((StringUtils.isNotBlank(searchId) && (!searchId.equals(session.getAttribute("hpcSearchId"))
+				|| !StringUtils.equals((String) session.getAttribute("hpcUserId"),
+						(String) session.getAttribute("hpcSearchUserId"))))
+				|| current == null || (!savedSearch && ArrayUtils.isEmpty(current.getAttrName()))) {
 			if (restored)
 				return "redirect:/criteria";
 			model.addAttribute("restoreTarget", "/criteria/results?restored=true" + (notice ? "&notice=true" : ""));
@@ -331,7 +338,8 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 		page.setDeselectedColumns(current.getDeselectedColumns());
 		page.setGlobalMetadataSearchText(current.getGlobalMetadataSearchText());
 		page.setSearchPathOrMetadata(current.getSearchPathOrMetadata());
-		if (ArrayUtils.contains(current.getEncrypted(), true) && StringUtils.isBlank(current.getUserKey()))
+		if ((current.isDecryptRequested() || ArrayUtils.contains(current.getEncrypted(), true))
+				&& StringUtils.isBlank(current.getUserKey()))
 			return "redirect:/editSearch";
 		return search(page, model, bindingResult, session, request, redirectAttrs);
 	}

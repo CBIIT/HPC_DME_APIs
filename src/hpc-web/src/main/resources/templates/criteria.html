@@ -794,6 +794,10 @@ if(searchCriteria.level) {
 }
 
 	$(document).ready(function() {
+		if (userInSecGroup && searchCriteria.decryptRequested) {
+			$('#encryptedMetadata').prop('checked', true);
+			$('#key').show().focus();
+		}
 		$('select.operator').change();
 	});
 	

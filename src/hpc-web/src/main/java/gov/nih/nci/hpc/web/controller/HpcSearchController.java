@@ -112,6 +112,8 @@ public class HpcSearchController extends AbstractHpcController {
 			hpcSaveSearch.setFrequency(query.getNamedCompoundQuery().getFrequency());
 		}
 		session.setAttribute("hpcSearch", search);
+		session.setAttribute("hpcSearchId", java.util.UUID.randomUUID().toString());
+		session.setAttribute("hpcSearchUserId", session.getAttribute("hpcUserId"));
 		session.setAttribute("hpcSaveSearch", hpcSaveSearch);
 		HpcSearchUtil.cacheSelectedRows(session, request, model);
 
@@ -171,6 +173,8 @@ public class HpcSearchController extends AbstractHpcController {
 			search.getDeselectedColumns().addAll(query.getNamedCompoundQuery().getDeselectedColumns());
 		}
 		session.setAttribute("hpcSearch", search);
+		session.setAttribute("hpcSearchId", java.util.UUID.randomUUID().toString());
+		session.setAttribute("hpcSearchUserId", session.getAttribute("hpcUserId"));
 
 		if (query == null)
 			return "dashboard";

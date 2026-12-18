@@ -61,6 +61,7 @@ import gov.nih.nci.hpc.web.model.HpcLogin;
 import gov.nih.nci.hpc.web.model.HpcMetadataHierarchy;
 import gov.nih.nci.hpc.web.model.HpcSaveSearch;
 import gov.nih.nci.hpc.web.model.HpcSearch;
+import gov.nih.nci.hpc.web.model.HpcSearchSnapshot;
 import gov.nih.nci.hpc.web.util.HpcClientUtil;
 import gov.nih.nci.hpc.web.util.HpcCompoundSearchParser;
 import gov.nih.nci.hpc.web.util.HpcSearchUtil;
@@ -107,11 +108,15 @@ public class HpcEditSearchController extends AbstractHpcController {
 	@RequestMapping(method = RequestMethod.GET)
 	public String home(@RequestBody(required = false) String body,
 			@RequestParam(required = false) String queryName,
+			@RequestParam(required = false) String searchId,
 			@RequestParam(required = false, defaultValue = "false") boolean restored, Model model,
 			BindingResult bindingResult, HttpSession session, HttpServletRequest request) {
 		if (StringUtils.isBlank(queryName)) {
 			HpcSearch currentSearch = (HpcSearch) session.getAttribute("hpcSearch");
-			if (currentSearch != null && (StringUtils.isNotBlank(currentSearch.getQueryName())
+			if ((StringUtils.isBlank(searchId) || (searchId.equals(session.getAttribute("hpcSearchId"))
+					&& StringUtils.equals((String) session.getAttribute("hpcUserId"),
+							(String) session.getAttribute("hpcSearchUserId"))))
+					&& currentSearch != null && (StringUtils.isNotBlank(currentSearch.getQueryName())
 					|| !ArrayUtils.isEmpty(currentSearch.getAttrName())))
 				return editCurrentSearch(currentSearch, model, bindingResult, session, request);
 			// Restore already attempted (e.g. session cookie not retained): start a new search.
@@ -203,10 +208,16 @@ public class HpcEditSearchController extends AbstractHpcController {
 	 * @return 204 if restored, 400 if no criteria were given, 401 if no user session.
 	 */
 	@RequestMapping(value = "/restore", method = RequestMethod.POST, consumes = MediaType.APPLICATION_JSON_VALUE)
-	public ResponseEntity<Void> restore(@RequestBody HpcSearch search, HttpSession session) {
-		if (session.getAttribute("hpcUser") == null)
+	public ResponseEntity<Void> restore(@RequestBody HpcSearchSnapshot snapshot, HttpSession session) {
+		String userId = (String) session.getAttribute("hpcUserId");
+		if (session.getAttribute("hpcUser") == null || StringUtils.isBlank(userId))
 			return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+		if (snapshot == null || !userId.equals(snapshot.getUserId()))
+			return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+		HpcSearch search = snapshot.getSearch();
 		if (search == null || (StringUtils.isBlank(search.getQueryName()) && ArrayUtils.isEmpty(search.getAttrName())))
+			return ResponseEntity.badRequest().build();
+		if (StringUtils.isBlank(snapshot.getSearchId()))
 			return ResponseEntity.badRequest().build();
 
 		// The encryption key is never kept by the browser; the user re-enters it if needed.
@@ -215,6 +226,11 @@ public class HpcEditSearchController extends AbstractHpcController {
 		search.setPageNumber(1);
 		search.setTotalSize(0);
 		session.setAttribute("hpcSearch", search);
+		session.setAttribute("hpcSearchId", snapshot.getSearchId());
+		session.setAttribute("hpcSearchUserId", userId);
+		HpcSaveSearch savedSearch = new HpcSaveSearch();
+		savedSearch.setCriteriaName(snapshot.getCriteriaName());
+		session.setAttribute("hpcSaveSearch", savedSearch);
 		session.removeAttribute("compoundQuery");
 		return ResponseEntity.noContent().build();
 	}

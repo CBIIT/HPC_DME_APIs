@@ -11,6 +11,7 @@ public class HpcSearch {
 	private boolean[] selfAttributeOnly;
 	private boolean[] encrypted;
 	private String userKey;
+	private boolean decryptRequested;
 	private String[] attrName;
 	private String[] operator;
 	private String[] attrValue;
@@ -169,6 +170,14 @@ public class HpcSearch {
     public void setUserKey(String userKey) {
       this.userKey = userKey;
     }
+
+	public boolean isDecryptRequested() {
+		return decryptRequested;
+	}
+
+	public void setDecryptRequested(boolean decryptRequested) {
+		this.decryptRequested = decryptRequested;
+	}
     
     public long getTotalSize() {
 	  return totalSize;
