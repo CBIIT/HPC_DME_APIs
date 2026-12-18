@@ -28,12 +28,17 @@ import gov.nih.nci.hpc.domain.error.HpcErrorType;
 import gov.nih.nci.hpc.domain.error.HpcRequestRejectReason;
 import gov.nih.nci.hpc.domain.metadata.*;
 import gov.nih.nci.hpc.domain.model.*;
+import gov.nih.nci.hpc.domain.user.HpcUserRole;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDataObjectListDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDataObjectRegistrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcBulkMigrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcMetadataMigrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcMigrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamigration.HpcMigrationResponseDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskDetailDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskSummaryDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskSummaryCountsDTO;
+import gov.nih.nci.hpc.dto.datamigration.HpcMigrationTaskSummaryRowDTO;
 import gov.nih.nci.hpc.dto.datasearch.HpcCompoundMetadataQueryDTO;
 import gov.nih.nci.hpc.exception.HpcException;
 import gov.nih.nci.hpc.service.*;
@@ -45,6 +50,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -121,6 +127,175 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
     // ---------------------------------------------------------------------//
     // HpcDataMigrationBusService Interface Implementation
     // ---------------------------------------------------------------------//
+
+    @Override
+    public HpcMigrationTaskSummaryDTO getMigrationTaskSummary(int page, int pageSize, String scope, String userId,
+            String type, String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+            String summaryFilter) throws HpcException {
+        long started = System.nanoTime();
+        int offset = dashboardPageOffset(page, pageSize);
+        if (createdFrom != null && createdTo != null && !createdFrom.before(createdTo)) {
+            throw new HpcException("createdFrom must be earlier than createdTo", HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        if (type != null && !isMigrationType(type)) {
+            throw new HpcException("Unknown migration type: " + type, HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        if (statusOrResult != null && !isMigrationState(statusOrResult)) {
+            throw new HpcException("Unknown migration status or result: " + statusOrResult,
+                    HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        if (!isDashboardSummaryFilter(summaryFilter)) {
+            throw new HpcException("Unknown migration task summary filter: " + summaryFilter,
+                    HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        var invoker = dashboardInvoker(scope);
+        boolean admin = HpcUserRole.SYSTEM_ADMIN.equals(invoker.getUserRole());
+        String effectiveScope = !admin || "mine".equals(scope) ? "mine" : "all";
+        String scopedUserId;
+        if ("mine".equals(effectiveScope)) {
+            scopedUserId = invoker.getNciAccount().getUserId();
+        } else {
+            scopedUserId = userId;
+        }
+        String scopedConfigurationId = admin ? configurationId : null;
+
+        Calendar longRunningBefore = null;
+        int activeCount;
+        int completedCount;
+        if (summaryFilter == null) {
+            activeCount = dataMigrationService.countDashboardMigrationTasks(true, scopedUserId, type,
+                    statusOrResult, scopedConfigurationId, createdFrom, createdTo);
+            completedCount = dataMigrationService.countDashboardMigrationTasks(false, scopedUserId, type,
+                    statusOrResult, scopedConfigurationId, createdFrom, createdTo);
+        } else {
+            longRunningBefore = dashboardLongRunningCutoff();
+            Map<String, Integer> counts = dataMigrationService.getDashboardMigrationTaskSummaryCounts(scopedUserId,
+                    type, statusOrResult, scopedConfigurationId, createdFrom, createdTo, longRunningBefore);
+            HpcMigrationTaskSummaryCountsDTO summaryCounts = new HpcMigrationTaskSummaryCountsDTO();
+            summaryCounts.setCompletedCount(counts.get("completed"));
+            summaryCounts.setFailedCount(counts.get("failed"));
+            summaryCounts.setLongRunningCount(counts.get("long-running"));
+
+            switch (summaryFilter) {
+                case "all" -> {
+                    activeCount = dataMigrationService.countDashboardMigrationTasks(true, scopedUserId, type,
+                            statusOrResult, scopedConfigurationId, createdFrom, createdTo);
+                    completedCount = dataMigrationService.countDashboardMigrationTasks(false, scopedUserId, type,
+                            statusOrResult, scopedConfigurationId, createdFrom, createdTo);
+                }
+                case "completed", "failed" -> {
+                    activeCount = 0;
+                    completedCount = "completed".equals(summaryFilter)
+                            ? summaryCounts.getCompletedCount() : summaryCounts.getFailedCount();
+                }
+                case "long-running" -> {
+                    activeCount = summaryCounts.getLongRunningCount();
+                    completedCount = 0;
+                }
+                default -> throw new IllegalStateException("Validated summary filter became invalid");
+            }
+
+            HpcMigrationTaskSummaryDTO summary = buildDashboardTaskPage(page, pageSize, offset, activeCount,
+                    completedCount, scopedUserId, type, statusOrResult, scopedConfigurationId, createdFrom,
+                    createdTo, summaryFilter, longRunningBefore, admin, summaryCounts, invoker, effectiveScope,
+                    started);
+            return summary;
+        }
+
+        return buildDashboardTaskPage(page, pageSize, offset, activeCount, completedCount, scopedUserId, type,
+                statusOrResult, scopedConfigurationId, createdFrom, createdTo, null, null, admin, null, invoker,
+                effectiveScope, started);
+    }
+
+    
+    @Override
+    public HpcMigrationTaskDetailDTO getMigrationTaskDetail(String taskId, int page, int pageSize, String scope)
+            throws HpcException {
+        if (StringUtils.isBlank(taskId) || taskId.length() > 50) {
+            throw new HpcException("Invalid migration task ID", HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        int offset = dashboardPageOffset(page, pageSize);
+        var invoker = dashboardInvoker(scope);
+        boolean admin = HpcUserRole.SYSTEM_ADMIN.equals(invoker.getUserRole());
+        String userId = !admin || "mine".equals(scope) ? invoker.getNciAccount().getUserId() : null;
+        var taskStatus = dataMigrationService.getDashboardMigrationTask(taskId, userId);
+        if (taskStatus == null) {
+            return null;
+        }
+
+        HpcMigrationTaskDetailDTO detail = new HpcMigrationTaskDetailDTO();
+        HpcMigrationTaskSummaryRowDTO task = toDashboardRow(taskStatus, admin);
+        detail.setTask(task);
+        detail.setPage(page);
+        detail.setPageSize(pageSize);
+
+        if (HpcDataMigrationType.DATA_OBJECT.value().equals(task.getType())
+                || HpcDataMigrationType.DATA_OBJECT_METADATA_UPDATE.value().equals(task.getType())) {
+            detail.setTotalCount(1);
+            detail.setSuccessfulItemCount(
+                    HpcDataMigrationResult.COMPLETED.value().equals(task.getResult()) ? 1 : 0);
+            detail.setTotalMigratedBytes(0L);
+            if (HpcDataMigrationType.DATA_OBJECT.value().equals(task.getType())
+                    && HpcDataMigrationResult.COMPLETED.value().equals(task.getResult())) {
+                detail.setTotalMigratedBytes(task.getSize());
+            }
+            if (offset == 0) {
+                detail.getFiles().add(task);
+            }
+        } else {
+            var files = dataMigrationService.getDashboardMigrationTaskFiles(taskId, userId, offset, pageSize);
+            detail.setTotalCount(files.getTotalCount());
+            detail.setSuccessfulItemCount(files.getSuccessfulItemCount());
+            detail.setTotalMigratedBytes(files.getTotalMigratedBytes());
+            files.getFiles().forEach(file -> detail.getFiles().add(toDashboardRow(file, admin)));
+        }
+        return detail;
+    }
+    
+    private HpcMigrationTaskSummaryDTO buildDashboardTaskPage(int page, int pageSize, int offset, int activeCount,
+        int completedCount, String scopedUserId, String type, String statusOrResult, String scopedConfigurationId,
+        Calendar createdFrom, Calendar createdTo, String summaryFilter, Calendar longRunningBefore,
+        boolean admin, HpcMigrationTaskSummaryCountsDTO summaryCounts, HpcRequestInvoker invoker,
+        String effectiveScope, long started) throws HpcException {
+
+    HpcMigrationTaskSummaryDTO summary = new HpcMigrationTaskSummaryDTO();
+    summary.setPage(page);
+    summary.setPageSize(pageSize);
+    summary.setTotalCount(activeCount + completedCount);
+    summary.setSummaryCounts(summaryCounts);
+
+    if (offset < activeCount) {
+        List<HpcDataMigrationTaskStatus> activeTasks = getDashboardTaskPage(true, scopedUserId, type,
+                statusOrResult, scopedConfigurationId, createdFrom, createdTo, summaryFilter, longRunningBefore,
+                offset, pageSize);
+        activeTasks.forEach(taskStatus -> summary.getTasks().add(
+                toDashboardRow(taskStatus, admin, longRunningBefore, summaryFilter != null)));
+        int remaining = pageSize - activeTasks.size();
+        if (remaining > 0) {
+            List<HpcDataMigrationTaskStatus> completedTasks = getDashboardTaskPage(false, scopedUserId, type,
+                    statusOrResult, scopedConfigurationId, createdFrom, createdTo, summaryFilter,
+                    longRunningBefore, 0, remaining);
+            completedTasks.forEach(taskStatus -> summary.getTasks().add(
+                    toDashboardRow(taskStatus, admin, longRunningBefore, summaryFilter != null)));
+        }
+    } else {
+        int completedOffset = offset - activeCount;
+        if (completedOffset < completedCount) {
+            List<HpcDataMigrationTaskStatus> completedTasks = getDashboardTaskPage(false, scopedUserId, type,
+                    statusOrResult, scopedConfigurationId, createdFrom, createdTo, summaryFilter,
+                    longRunningBefore, completedOffset, pageSize);
+            completedTasks.forEach(taskStatus -> summary.getTasks().add(
+                    toDashboardRow(taskStatus, admin, longRunningBefore, summaryFilter != null)));
+        }
+    }
+    logger.info("Migration task summary: caller={}, scope={}, page={}, pageSize={}, type={}, state={}, "
+                    + "configurationId={}, totalCount={}, durationMs={}",
+            invoker.getNciAccount().getUserId(), effectiveScope, page, pageSize, type,
+            statusOrResult, scopedConfigurationId, summary.getTotalCount(),
+            (System.nanoTime() - started) / 1_000_000);
+    return summary;
+}
+
 
     @Override
     public HpcMigrationResponseDTO migrateDataObject(String path, HpcMigrationRequestDTO migrationRequest,
@@ -1503,4 +1678,318 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
 
         return registrationRequest;
     }
+    
+    /**
+     * Get a page of migration tasks for the dashboard.
+     * 
+     * @param active active tasks if true, completed tasks if false
+     * @param userId the user ID to filter tasks by, or null for all users
+     * @param type the migration type to filter tasks by, or null for all types
+     * @param statusOrResult the migration status or result to filter tasks by, or null for all statuses/results
+     * @param configurationId the S3 archive configuration ID to filter tasks by, or null for all configurations
+     * @param createdFrom the start of the creation date range to filter tasks by, or null for no lower bound
+     * @param createdTo the end of the creation date range to filter tasks by, or null for no upper bound
+     * @param summaryFilter the summary filter to apply to the tasks, or null for no filter
+     * @param longRunningBefore the cutoff date for long-running tasks, or null for no cutoff
+     * @param offset the offset of the first task to return
+     * @param limit the maximum number of tasks to return
+     * @return a list of migration task statuses for the dashboard
+     * @throws HpcException
+     */
+    private List<HpcDataMigrationTaskStatus> getDashboardTaskPage(boolean active, String userId, String type,
+        String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+        String summaryFilter, Calendar longRunningBefore, int offset, int limit) throws HpcException {
+      if (summaryFilter == null) {
+        return dataMigrationService.getDashboardMigrationTasks(active, userId, type, statusOrResult,
+            configurationId, createdFrom, createdTo, offset, limit);
+      }
+      return dataMigrationService.getDashboardMigrationTasks(active, userId, type, statusOrResult,
+          configurationId, createdFrom, createdTo, summaryFilter, longRunningBefore, offset, limit);
+    }
+
+    /**
+     * Check if the given summary filter is valid for the dashboard.
+     * 
+     * @param summaryFilter the summary filter to check
+     * @return true if the summary filter is valid, false otherwise
+     */
+    private boolean isDashboardSummaryFilter(String summaryFilter) {
+      return summaryFilter == null || "all".equals(summaryFilter) || "completed".equals(summaryFilter)
+          || "failed".equals(summaryFilter) || "long-running".equals(summaryFilter);
+    }
+
+    /**
+     * Get the cutoff date for long-running tasks on the dashboard.
+     * @return a Calendar object representing the cutoff date for long-running tasks (24 hours ago)
+     */
+    private Calendar dashboardLongRunningCutoff() {
+      Calendar cutoff = Calendar.getInstance();
+      cutoff.setTimeInMillis(System.currentTimeMillis() - 24L * 60 * 60 * 1000);
+      return cutoff;
+    }
+
+
+    /**
+     * Calculate the offset for pagination of migration tasks on the dashboard.
+     * 
+     * @param page the page number (1-based)
+     * @param pageSize the number of tasks per page
+     * @return the offset for the first task to return
+     * @throws HpcException
+     */
+    private int dashboardPageOffset(int page, int pageSize) throws HpcException {
+        if (page < 1 || pageSize < 1 || pageSize > 2000) {
+            throw new HpcException("Invalid migration task page or page size", HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        long offset = (long) (page - 1) * pageSize;
+        if (offset > Integer.MAX_VALUE) {
+            throw new HpcException("Migration task page is out of range", HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        return (int) offset;
+    }
+
+    /**
+     * Get the request invoker for the dashboard, validating the scope and user ID.
+     * @param scope the scope of the dashboard request ("all" or "mine")
+     * @return the request invoker for the dashboard
+     * @throws HpcException
+     */
+    private HpcRequestInvoker dashboardInvoker(String scope) throws HpcException {
+        if (scope != null && !scope.equals("all") && !scope.equals("mine")) {
+            throw new HpcException("Unknown migration task scope: " + scope, HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        var invoker = securityService.getRequestInvoker();
+        if (invoker == null || invoker.getNciAccount() == null
+                || StringUtils.isBlank(invoker.getNciAccount().getUserId())) {
+            throw new HpcException("Authenticated migration task owner is unavailable",
+                    HpcErrorType.INVALID_REQUEST_INPUT);
+        }
+        return invoker;
+    }
+
+    /**
+     * Convert a migration task status to a dashboard row DTO.
+     * 
+     * @param taskStatus the migration task status to convert
+     * @param admin whether the user is an admin (to include additional fields)
+     * @return
+     */
+    private HpcMigrationTaskSummaryRowDTO toDashboardRow(HpcDataMigrationTaskStatus taskStatus, boolean admin) {
+        return toDashboardRow(taskStatus, admin, null, false);
+    }
+
+    /**
+     * Convert a migration task status to a dashboard row DTO, with optional long-running check.
+     * 
+     * @param taskStatus the migration task status to convert
+     * @param admin whether the user is an admin (to include additional fields)
+     * @param longRunningBefore the cutoff date for long-running tasks, or null to skip the check
+     * @param includeLongRunning whether to include the long-running flag in the DTO
+     * @return
+     */
+    private HpcMigrationTaskSummaryRowDTO toDashboardRow(HpcDataMigrationTaskStatus taskStatus, boolean admin,
+            Calendar longRunningBefore, boolean includeLongRunning) {
+        HpcMigrationTaskSummaryRowDTO row = new HpcMigrationTaskSummaryRowDTO();
+        row.setActive(taskStatus.getInProgress());
+        HpcFileLocation recordedSource;
+        HpcFileLocation recordedTarget;
+        String metadataSourceBucket;
+        String metadataTargetBucket;
+        if (taskStatus.getInProgress()) {
+            HpcDataMigrationTask task = taskStatus.getTask();
+            recordedSource = task.getFromS3ArchiveLocation();
+            recordedTarget = task.getToS3ArchiveLocation();
+            metadataSourceBucket = task.getMetadataFromArchiveFileContainerId();
+            metadataTargetBucket = task.getMetadataToArchiveFileContainerId();
+            row.setTaskId(task.getId());
+            row.setParentTaskId(task.getParentId());
+            row.setType(task.getType() != null ? task.getType().value() : null);
+            row.setTypeLabel(migrationTypeLabel(task.getType(), task.getAlignArchivePath()));
+            row.setAlignArchivePath(task.getAlignArchivePath());
+            row.setStatus(task.getStatus() != null ? task.getStatus().value() : null);
+            row.setUserId(admin ? task.getUserId() : null);
+            row.setPath(task.getPath());
+            row.setSourceConfigurationId(task.getFromS3ArchiveConfigurationId());
+            row.setTargetConfigurationId(task.getToS3ArchiveConfigurationId());
+            row.setCreated(task.getCreated());
+            row.setSize(task.getSize());
+            row.setPercentComplete(task.getPercentComplete());
+            if (includeLongRunning) {
+                row.setLongRunning(isLongRunningTask(task, longRunningBefore));
+            }
+            row.setServerId(admin ? task.getServerId() : null);
+            if (admin) {
+                row.setRetryTaskId(task.getRetryTaskId());
+                row.setRetryUserId(task.getRetryUserId());
+            }
+        } else {
+            HpcDataMigrationTaskResult result = taskStatus.getResult();
+            recordedSource = result.getFromS3ArchiveLocation();
+            recordedTarget = result.getToS3ArchiveLocation();
+            metadataSourceBucket = result.getMetadataFromArchiveFileContainerId();
+            metadataTargetBucket = result.getMetadataToArchiveFileContainerId();
+            row.setTaskId(result.getId());
+            row.setParentTaskId(result.getParentId());
+            row.setType(result.getType() != null ? result.getType().value() : null);
+            row.setTypeLabel(migrationTypeLabel(result.getType(), result.getAlignArchivePath()));
+            row.setAlignArchivePath(result.getAlignArchivePath());
+            row.setResult(result.getResult() != null ? result.getResult().value() : null);
+            row.setUserId(admin ? result.getUserId() : null);
+            row.setPath(result.getPath());
+            row.setSourceConfigurationId(result.getFromS3ArchiveConfigurationId());
+            row.setTargetConfigurationId(result.getToS3ArchiveConfigurationId());
+            row.setCreated(result.getCreated());
+            row.setCompleted(result.getCompleted());
+            row.setSize(result.getSize());
+            if (includeLongRunning) {
+                row.setLongRunning(false);
+            }
+            row.setServerId(admin ? result.getServerId() : null);
+            if (admin) {
+                row.setRetryTaskId(result.getRetryTaskId());
+                row.setRetryUserId(result.getRetryUserId());
+                row.setErrorMessage(result.getMessage());
+            } else if (HpcDataMigrationResult.FAILED.equals(result.getResult())) {
+                row.setErrorMessage("Migration failed");
+            }
+        }
+        HpcDataTransferConfiguration source = dashboardArchiveConfiguration(row.getSourceConfigurationId());
+        HpcFileLocation sourceLocation = source != null ? archiveLocation(source) : null;
+        row.setSourceBucket(dashboardBucket(recordedSource, metadataSourceBucket, sourceLocation));
+        row.setSourceObjectId(dashboardObjectId(recordedSource, sourceLocation));
+        if (source != null) {
+            row.setSourceStorageClass(StringUtils.trimToNull(source.getStorageClass()));
+            row.setSourcePosixPath(archivePosixPath(source));
+        }
+        HpcDataTransferConfiguration target = dashboardArchiveConfiguration(row.getTargetConfigurationId());
+        HpcFileLocation targetLocation = target != null ? archiveLocation(target) : null;
+        row.setTargetBucket(dashboardBucket(recordedTarget, metadataTargetBucket, targetLocation));
+        row.setTargetObjectId(dashboardObjectId(recordedTarget, targetLocation));
+        if (target != null) {
+            row.setTargetStorageClass(StringUtils.trimToNull(target.getStorageClass()));
+            row.setTargetPosixPath(archivePosixPath(target));
+        }
+        return row;
+    }
+
+    private String dashboardBucket(HpcFileLocation recorded, String metadataBucket, HpcFileLocation configured) {
+        return StringUtils.firstNonBlank(
+                recorded != null ? StringUtils.trimToNull(recorded.getFileContainerId()) : null,
+                StringUtils.trimToNull(metadataBucket),
+                configured != null ? StringUtils.trimToNull(configured.getFileContainerId()) : null);
+    }
+
+    private String dashboardObjectId(HpcFileLocation recorded, HpcFileLocation configured) {
+        return StringUtils.firstNonBlank(recorded != null ? StringUtils.trimToNull(recorded.getFileId()) : null,
+                configured != null ? StringUtils.trimToNull(configured.getFileId()) : null);
+    }
+
+    /**
+     * Check if a migration task is considered long-running based on its creation date and status.
+     * 
+     * @param task the migration task to check
+     * @param cutoff the cutoff date for long-running tasks
+     * @return true if the task is long-running, false otherwise
+     */
+    private boolean isLongRunningTask(HpcDataMigrationTask task, Calendar cutoff) {
+        return task.getCreated() != null && cutoff != null && task.getCreated().compareTo(cutoff) <= 0
+                && (HpcDataMigrationStatus.RECEIVED.equals(task.getStatus())
+                        || HpcDataMigrationStatus.AUTO_TIERING_RECEIVED.equals(task.getStatus())
+                        || HpcDataMigrationStatus.IN_PROGRESS.equals(task.getStatus()));
+    }
+
+    /**
+     * Get the S3 archive configuration for the dashboard based on the configuration ID.
+     * @param configurationId the S3 archive configuration ID to look up
+     * @return the S3 archive configuration, or null if not found or if the ID is blank
+     */
+    private HpcDataTransferConfiguration dashboardArchiveConfiguration(String configurationId) {
+        if (StringUtils.isBlank(configurationId)) {
+            return null;
+        }
+        try {
+            return dataManagementService.getS3ArchiveConfiguration(configurationId);
+        } catch (HpcException e) {
+            logger.debug("Migration dashboard could not resolve S3 archive configuration {}", configurationId);
+            return null;
+        }
+    }
+
+    /**
+     * Get the archive location (bucket and object ID) from the S3 archive configuration.
+     * 
+     * @param configuration the S3 archive configuration to extract the location from
+     * @return the archive location, or null if not available
+     */
+    private HpcFileLocation archiveLocation(HpcDataTransferConfiguration configuration) {
+        return configuration.getBaseArchiveDestination() != null
+                ? configuration.getBaseArchiveDestination().getFileLocation()
+                : null;
+    }
+
+    /**
+     * Get the POSIX path from the S3 archive configuration if it is an external storage.
+     * 
+     * @param configuration the S3 archive configuration to extract the POSIX path from
+     * @return the POSIX path, or null if not available or not external storage
+     */
+    private String archivePosixPath(HpcDataTransferConfiguration configuration) {
+        return Boolean.TRUE.equals(configuration.getExternalStorage())
+                ? StringUtils.trimToNull(configuration.getPosixPath())
+                : null;
+    }
+
+    /**
+     * Get a human-readable label for the migration type, optionally considering whether the archive path is aligned.
+     * @param type the migration type to get the label for
+     * @param alignArchivePath whether the archive path is aligned (affects the label for certain types)
+     * @return the human-readable label for the migration type, or null if the type is null
+     */
+    private String migrationTypeLabel(HpcDataMigrationType type, Boolean alignArchivePath) {
+        if (type == null) {
+            return null;
+        }
+        return switch (type) {
+            case BULK_AUTO_TIERING -> "Auto-Tiering";
+            case BULK_METADATA_UPDATE, DATA_OBJECT_METADATA_UPDATE -> "Metadata Update";
+            case DATA_OBJECT, DATA_OBJECT_LIST, COLLECTION, COLLECTION_LIST ->
+                    Boolean.TRUE.equals(alignArchivePath) ? "Move / Rename" : type.value();
+        };
+    }
+
+    /**
+     * Check if the given type is a valid migration type.
+     * 
+     * @param type the migration type to check
+     * @return true if the type is a valid migration type, false otherwise
+     */
+    private boolean isMigrationType(String type) {
+        for (HpcDataMigrationType migrationType : HpcDataMigrationType.values()) {
+            if (migrationType.value().equals(type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Check if the given value is a valid migration status or result.
+     *  
+     * @param value the migration status or result to check
+     * @return true if the value is a valid migration status or result, false otherwise
+     */
+    private boolean isMigrationState(String value) {
+        for (HpcDataMigrationStatus status : HpcDataMigrationStatus.values()) {
+            if (status.value().equals(value)) {
+                return true;
+            }
+        }
+        for (HpcDataMigrationResult result : HpcDataMigrationResult.values()) {
+            if (result.value().equals(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 }
