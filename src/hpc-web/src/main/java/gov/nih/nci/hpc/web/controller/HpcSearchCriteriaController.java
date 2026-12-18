@@ -491,9 +491,8 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 			    try {
 			      attrValue = Base64.getEncoder().encodeToString(HpcEncryptionUtil.encrypt(search.getUserKey(), attrValue));
                 } catch (Exception e) {
-                  // To user, it will indicate no results found.
                   logger.error("Search with encrypted field failed due to ", e);
-                  attrValue = "";
+                  throw new IllegalArgumentException("Unable to encrypt search criteria. Check the encryption key.", e);
                 } 
 			}
 			String level = search.getLevel()[i];
