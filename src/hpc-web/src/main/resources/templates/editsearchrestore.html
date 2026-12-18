@@ -24,8 +24,11 @@
 		try {
 			saved = sessionStorage.getItem("dme.editSearchCriteria");
 			snapshot = JSON.parse(saved);
+			var requestedSearchId = new URLSearchParams(window.location.search).get("searchId");
 			if (!snapshot || !userId || snapshot.userId !== userId || !snapshot.searchId) {
 				sessionStorage.removeItem("dme.editSearchCriteria");
+				saved = null;
+			} else if (requestedSearchId && snapshot.searchId !== requestedSearchId) {
 				saved = null;
 			}
 		} catch (e) {
