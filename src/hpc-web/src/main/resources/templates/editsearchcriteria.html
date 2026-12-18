@@ -25,6 +25,13 @@
 			searchPathOrMetadata: /*[[${session.hpcSearch.searchPathOrMetadata}]]*/ null,
 			deselectedColumns: /*[[${session.hpcSearch.deselectedColumns}]]*/ null
 		};
+		// Do not keep plaintext values for encrypted attributes in browser storage.
+		if (criteria.encrypted && criteria.attrValue) {
+			for (var i = 0; i < criteria.encrypted.length && i < criteria.attrValue.length; i++) {
+				if (criteria.encrypted[i])
+					criteria.attrValue[i] = "";
+			}
+		}
 		try {
 			sessionStorage.setItem("dme.editSearchCriteria", JSON.stringify(criteria));
 		} catch (e) {
