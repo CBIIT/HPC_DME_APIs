@@ -61,6 +61,9 @@ thead input {
 
 .migration-summary-tile {
 	display: block;
+	position: relative;
+	z-index: 2;
+	cursor: pointer;
 	margin-bottom: 10px;
 	padding: 15px;
 	color: inherit;
@@ -227,8 +230,12 @@ thead input {
 											th:text="${summaryCounts.longRunningCount}"></span>
 									</a>
 								</div>
-								<div class="col-md-12" th:if="${summaryFilter != 'all'}">
+							</div>
+							<div class="row" th:if="${summaryCounts != null}">
+								<div class="col-sm-4" style="min-height: 40px; margin-bottom: 10px;">
 									<a class="btn btn-default btn-sm"
+										th:style="${summaryFilter == 'all'} ? 'visibility: hidden; pointer-events: none;' : ''"
+										th:attr="tabindex=${summaryFilter == 'all'} ? '-1' : null"
 										th:href="@{/migrationtasks(page=1,pageSize=${pageSize},scope=${scope},summaryFilter='all')} + ${filterOnlyQuery}">
 										Clear tile filter
 									</a>
