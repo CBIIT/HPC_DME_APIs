@@ -25,6 +25,7 @@ import java.util.Collections;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.io.TempDir;
 
 import gov.nih.nci.hpc.domain.datatransfer.HpcArchive;
@@ -38,6 +39,7 @@ import gov.nih.nci.hpc.exception.HpcException;
 /**
  * Globus data transfer proxy tests - POSIX archive file operations.
  */
+@DisabledOnOs(value = { org.junit.jupiter.api.condition.OS.WINDOWS }, disabledReason = "POSIX file permissions not supported on Windows")
 public class HpcDataTransferProxyImplTest {
 
 	private static final String ARCHIVE_CONTENT = "hello world";
