@@ -230,6 +230,11 @@ public class HpcDownloadFilesController extends AbstractHpcController {
 	public String getExternalPath(@RequestBody(required = false) String body, Model model, BindingResult bindingResult,
 			HttpSession session, HttpServletRequest request) {
 
+		// No transfer type or Globus callback parameters: the POST from the search results
+		// page was replayed as a GET (e.g. after an SSO re-login) and lost the selected files.
+		if (request.getParameterMap().isEmpty())
+			return HpcSearchUtil.REDIRECT_TO_SEARCH_RESULTS;
+
 		HpcUserDTO user = (HpcUserDTO) session.getAttribute("hpcUser");
 		String userId = (String) session.getAttribute("hpcUserId");
 		String authToken = (String) session.getAttribute("hpcUserToken");
