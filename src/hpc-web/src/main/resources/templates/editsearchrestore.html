@@ -2,8 +2,8 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
 <title>NCI Data Management Environment</title>
-<link href="css/bootstrap.min.css" rel="stylesheet" />
-<link href="css/style.css" rel="stylesheet" />
+<link th:href="@{/css/bootstrap.min.css}" href="css/bootstrap.min.css" rel="stylesheet" />
+<link th:href="@{/css/style.css}" href="css/style.css" rel="stylesheet" />
 </head>
 <body>
 	<div class="container">
@@ -28,13 +28,29 @@
 			window.location.replace(criteriaUrl);
 			return;
 		}
+		var savedCriteria;
+		try {
+			savedCriteria = JSON.parse(saved);
+		} catch (e) {
+			window.location.replace(criteriaUrl);
+			return;
+		}
 		fetch(restoreUrl, {
 			method: "POST",
 			credentials: "same-origin",
 			headers: { "Content-Type": "application/json" },
 			body: saved
 		}).then(function(response) {
-			window.location.replace(response.status === 204 ? targetUrl : criteriaUrl);
+			if (response.status === 403 || response.status === 401) {
+				try {
+					sessionStorage.removeItem("dme.editSearchCriteria");
+					sessionStorage.removeItem("dme.searchTabId");
+				} catch (e) {
+				}
+			}
+			var target = targetUrl + (targetUrl.indexOf("?") < 0 ? "?" : "&")
+					+ "tabId=" + encodeURIComponent(savedCriteria.tabId || "");
+			window.location.replace(response.status === 204 ? target : criteriaUrl);
 		}).catch(function() {
 			window.location.replace(criteriaUrl);
 		});

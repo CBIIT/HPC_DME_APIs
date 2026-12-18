@@ -107,11 +107,16 @@ public class HpcEditSearchController extends AbstractHpcController {
 	@RequestMapping(method = RequestMethod.GET)
 	public String home(@RequestBody(required = false) String body,
 			@RequestParam(required = false) String queryName,
+			@RequestParam(required = false) String tabId,
 			@RequestParam(required = false, defaultValue = "false") boolean restored, Model model,
 			BindingResult bindingResult, HttpSession session, HttpServletRequest request) {
 		if (StringUtils.isBlank(queryName)) {
 			HpcSearch currentSearch = (HpcSearch) session.getAttribute("hpcSearch");
-			if (currentSearch != null && (StringUtils.isNotBlank(currentSearch.getQueryName())
+			if (currentSearch != null
+					&& StringUtils.isNotBlank((String) session.getAttribute("hpcUserId"))
+					&& StringUtils.equals((String) session.getAttribute("hpcUserId"), currentSearch.getUserId())
+					&& (StringUtils.isBlank(tabId) || StringUtils.equals(tabId, currentSearch.getTabId()))
+					&& (StringUtils.isNotBlank(currentSearch.getQueryName())
 					|| !ArrayUtils.isEmpty(currentSearch.getAttrName())))
 				return editCurrentSearch(currentSearch, model, bindingResult, session, request);
 			// Restore already attempted (e.g. session cookie not retained): start a new search.
@@ -143,6 +148,8 @@ public class HpcEditSearchController extends AbstractHpcController {
 
 			// Re-populate hpcSearch based on compound query
 			hpcSearch = populateSearchCriteria(query.getNamedCompoundQuery().getCompoundQuery());
+			hpcSearch.setUserId(userId);
+			hpcSearch.setCriteriaName(queryName);
 			if(query.getNamedCompoundQuery().getCompoundQueryType().value().equalsIgnoreCase("collection"))
 				hpcSearch.setSearchType("collection");
 			else
@@ -204,9 +211,13 @@ public class HpcEditSearchController extends AbstractHpcController {
 	 */
 	@RequestMapping(value = "/restore", method = RequestMethod.POST, consumes = MediaType.APPLICATION_JSON_VALUE)
 	public ResponseEntity<Void> restore(@RequestBody HpcSearch search, HttpSession session) {
-		if (session.getAttribute("hpcUser") == null)
+		String userId = (String) session.getAttribute("hpcUserId");
+		if (session.getAttribute("hpcUser") == null || StringUtils.isBlank(userId))
 			return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-		if (search == null || (StringUtils.isBlank(search.getQueryName()) && ArrayUtils.isEmpty(search.getAttrName())))
+		if (search == null || !StringUtils.equals(userId, search.getUserId()))
+			return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+		if (StringUtils.isBlank(search.getTabId())
+				|| (StringUtils.isBlank(search.getQueryName()) && ArrayUtils.isEmpty(search.getAttrName())))
 			return ResponseEntity.badRequest().build();
 
 		// The encryption key is never kept by the browser; the user re-enters it if needed.
@@ -215,6 +226,9 @@ public class HpcEditSearchController extends AbstractHpcController {
 		search.setPageNumber(1);
 		search.setTotalSize(0);
 		session.setAttribute("hpcSearch", search);
+		HpcSaveSearch hpcSaveSearch = new HpcSaveSearch();
+		hpcSaveSearch.setCriteriaName(StringUtils.defaultIfBlank(search.getCriteriaName(), search.getQueryName()));
+		session.setAttribute("hpcSaveSearch", hpcSaveSearch);
 		session.removeAttribute("compoundQuery");
 		return ResponseEntity.noContent().build();
 	}
@@ -241,10 +255,14 @@ public class HpcEditSearchController extends AbstractHpcController {
 		try {
 			if (StringUtils.isNotBlank(hpcSearch.getQueryName()) && hpcSearch.getAttrValue() == null) {
 				String queryName = hpcSearch.getQueryName();
+				String tabId = hpcSearch.getTabId();
 				query = processSearch(hpcSearch, session, request, model, bindingResult);
 				if (query != null) {
 					// Re-populate hpcSearch based on compound query
 					hpcSearch = populateSearchCriteria(query.getNamedCompoundQuery().getCompoundQuery());
+					hpcSearch.setTabId(tabId);
+					hpcSearch.setUserId(userId);
+					hpcSearch.setCriteriaName(queryName);
 					if(query.getNamedCompoundQuery().getCompoundQueryType().value().equalsIgnoreCase("collection"))
 						hpcSearch.setSearchType("collection");
 					else
