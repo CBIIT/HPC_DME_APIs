@@ -331,6 +331,8 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 		page.setDeselectedColumns(current.getDeselectedColumns());
 		page.setGlobalMetadataSearchText(current.getGlobalMetadataSearchText());
 		page.setSearchPathOrMetadata(current.getSearchPathOrMetadata());
+		if (ArrayUtils.contains(current.getEncrypted(), true) && StringUtils.isBlank(current.getUserKey()))
+			return "redirect:/editSearch";
 		return search(page, model, bindingResult, session, request, redirectAttrs);
 	}
 
