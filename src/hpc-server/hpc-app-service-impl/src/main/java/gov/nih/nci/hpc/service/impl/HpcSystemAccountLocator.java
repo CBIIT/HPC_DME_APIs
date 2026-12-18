@@ -8,33 +8,20 @@
  */
 package gov.nih.nci.hpc.service.impl;
 
-import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.apache.commons.dbcp2.BasicDataSource;
-import org.apache.commons.lang3.StringUtils;
-import org.json.simple.JSONObject;
-import org.json.simple.parser.JSONParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-
-import com.amazonaws.auth.AWSStaticCredentialsProvider;
-import com.amazonaws.auth.BasicAWSCredentials;
-import com.amazonaws.services.secretsmanager.AWSSecretsManager;
-import com.amazonaws.services.secretsmanager.AWSSecretsManagerClientBuilder;
-import com.amazonaws.services.secretsmanager.model.GetSecretValueRequest;
-import com.amazonaws.services.secretsmanager.model.GetSecretValueResult;
 
 import gov.nih.nci.hpc.dao.HpcGlobusTransferTaskDAO;
 import gov.nih.nci.hpc.dao.HpcSystemAccountDAO;
+import gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO;
 import gov.nih.nci.hpc.domain.datatransfer.HpcDataTransferType;
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
 import gov.nih.nci.hpc.domain.model.HpcDataManagementConfiguration;
@@ -42,9 +29,13 @@ import gov.nih.nci.hpc.domain.user.HpcIntegratedSystem;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystemAccount;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystemAccountProperty;
 import gov.nih.nci.hpc.exception.HpcException;
+import gov.nih.nci.hpc.integration.HpcSecretsProxy;
 
 /**
  * HPC System Account Locator.
+ *
+ * <p>Loads the system accounts from the DB. The credentials of the AWS account(s) and of Trino are
+ * read from the secrets store (they are never read from or written to the DB or properties).
  *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
@@ -72,13 +63,40 @@ public class HpcSystemAccountLocator {
 
 	}
 
+	/**
+	 * A snapshot of the system accounts maps. Published as one unit on reload (the maps are not
+	 * modified after publication), so a reader never mixes maps from different reloads.
+	 */
+	private static final class SystemAccounts {
+
+		// System accounts for which there is only 1 account per system.
+		private final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> singularSystemAccounts;
+
+		// System accounts for data transfer for which there is only 1 account per data transfer type.
+		private final Map<HpcDataTransferType, HpcIntegratedSystemAccount> singularDataTransferAccounts;
+
+		// System accounts for data transfer for which there are more than 1 account per data transfer
+		// type, grouped by classifier.
+		private final Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> multiDataTransferAccounts;
+
+		/**
+		 * Constructor.
+		 *
+		 * @param singularSystemAccounts       The system accounts with 1 account per system.
+		 * @param singularDataTransferAccounts The data transfer accounts with 1 account per type.
+		 * @param multiDataTransferAccounts    The pooled data transfer accounts by type and classifier.
+		 */
+		private SystemAccounts(Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> singularSystemAccounts,
+				Map<HpcDataTransferType, HpcIntegratedSystemAccount> singularDataTransferAccounts,
+				Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> multiDataTransferAccounts) {
+			this.singularSystemAccounts = singularSystemAccounts;
+			this.singularDataTransferAccounts = singularDataTransferAccounts;
+			this.multiDataTransferAccounts = multiDataTransferAccounts;
+		}
+	}
+
 	private static final String DOC_CLASSIFIER_DEFAULT = "DEFAULT";
 	private static final String PROPERTY_NAME_CLASSIFIER = "classifier";
-
-	// The Trino credentials secret in the AWS Secrets Manager, and its keys.
-	private static final String TRINO_SECRET_NAME = "trino";
-	private static final String TRINO_USERNAME_KEY = "hpc.dao.trino.username";
-	private static final String TRINO_PASSWORD_KEY = "hpc.dao.trino.password";
 
 	// ---------------------------------------------------------------------//
 	// Instance members
@@ -86,22 +104,10 @@ public class HpcSystemAccountLocator {
 	// The logger instance.
 	private final Logger logger = LoggerFactory.getLogger(this.getClass().getName());
 
-	// singularSystemAccounts contains data about system accounts for which there is
-	// only 1
-	// account per system
-	private Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> singularSystemAccounts = new ConcurrentHashMap<HpcIntegratedSystem, HpcIntegratedSystemAccount>();
-
-	// Map data transfer type to a 'credentials' structure.
-
-	// singularDataTransferAccounts contains data about system accounts for data
-	// transfer for which
-	// there is only 1 account per data transfer type
-	private Map<HpcDataTransferType, HpcIntegratedSystemAccount> singularDataTransferAccounts = new ConcurrentHashMap<HpcDataTransferType, HpcIntegratedSystemAccount>();
-
-	// multiDataTransferAccounts contains data about system accounts for data
-	// transfer for which
-	// there are more than 1 account per data transfer type
-	private Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> multiDataTransferAccounts = new ConcurrentHashMap<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>>();
+	// The published system accounts (singular system, singular data transfer and pooled data
+	// transfer accounts). Replaced as a whole (not modified) on reload; readers capture it once.
+	private volatile SystemAccounts systemAccounts = new SystemAccounts(new ConcurrentHashMap<>(),
+			new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
 
 	// System Accounts DAO
 	@Autowired
@@ -114,22 +120,15 @@ public class HpcSystemAccountLocator {
 	@Autowired
 	HpcDataManagementConfigurationLocator dataMgmtConfigLocator = null;
 
-	// The IAM user in the Secrets Manager
-	@Value("${hpc.service.systemAccount.aws.secretName}")
-	private String secretName = null;
-
-	// The region of the user
-	@Value("${hpc.service.systemAccount.aws.region}")
-	private String region = null;
-
-	@Value("${hpc.service.systemAccount.aws.useSecretsManager}")
-	private boolean useSecretsManager = false;
-
-	// The Trino data source, its credentials are refreshed from the AWS Secrets Manager.
+	// The secrets store proxy (AWS and Trino credentials).
 	@Autowired
-	@Qualifier("hpcTrinoDataSource")
-	private BasicDataSource trinoDataSource = null;
+	HpcSecretsProxy secretsProxy = null;
 
+	// The Trino connection DAO (applies the Trino credentials to the connection pool).
+	@Autowired
+	HpcTrinoConnectionDAO trinoConnectionDAO = null;
+
+	// Flag indicating whether Trino is available (if not, the Trino secret is not read).
 	@Value("${hpc.dao.trino.available:true}")
 	private Boolean trinoAvailable = null;
 
@@ -146,16 +145,53 @@ public class HpcSystemAccountLocator {
 	// ---------------------------------------------------------------------//
 
 	/**
-	 * Reload the system accounts from DB. Called by Spring as init-method.
+	 * Reload the system accounts. Called by Spring as init-method, and after a system account is
+	 * registered. New maps are built from the DB, the AWS account(s) credentials are replaced with
+	 * the AWS secret (if an AWS account is configured), the Trino secret is applied to the Trino
+	 * connection pool (if Trino is available), and only then the new maps are published, as one
+	 * unit. If loading the accounts, reading a secret or connecting to Trino fails, the previously
+	 * published maps remain in use (and the Trino pool keeps its previous credentials). The data
+	 * management configuration is reloaded after the new maps are published; if that fails, the new
+	 * maps remain published.
 	 *
-	 * @throws HpcException on service failure.
+	 * @throws HpcException If the system accounts can't be loaded, a secret can't be read or is
+	 *                      invalid, the Trino connection fails, or the data management configuration
+	 *                      can't be reloaded.
 	 */
-	public void reload() throws HpcException {
-		if (useSecretsManager) {
-			refreshAwsSecret();
+	public synchronized void reload() throws HpcException {
+		final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> newSingularSystemAccounts = initSystemAccountsData();
+		final Map<HpcDataTransferType, HpcIntegratedSystemAccount> newSingularDataTransferAccounts = new ConcurrentHashMap<>();
+		final Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> newMultiDataTransferAccounts = new ConcurrentHashMap<>();
+		initDataTransferAccountsData(newSingularDataTransferAccounts, newMultiDataTransferAccounts);
+
+		// Replace the AWS account(s) credentials with the AWS secret.
+		final List<HpcIntegratedSystemAccount> awsAccounts = new ArrayList<>();
+		newSingularSystemAccounts.values().forEach(account -> addIfAws(account, awsAccounts));
+		newSingularDataTransferAccounts.values().forEach(account -> addIfAws(account, awsAccounts));
+		newMultiDataTransferAccounts.values().forEach(classifierMap -> classifierMap.values()
+				.forEach(pool -> pool.forEach(wrapper -> addIfAws(wrapper.getSystemAccount(), awsAccounts))));
+		if (!awsAccounts.isEmpty()) {
+			final HpcIntegratedSystemAccount awsCredentials = secretsProxy
+					.getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+			awsAccounts.forEach(account -> {
+				account.setUsername(awsCredentials.getUsername());
+				account.setPassword(awsCredentials.getPassword());
+			});
 		}
-		initSystemAccountsData();
-		initDataTransferAccountsData();
+
+		// Apply the Trino secret to the Trino connection pool.
+		if (Boolean.FALSE.equals(trinoAvailable)) {
+			logger.info("Trino is not available. Skipping Trino credentials and connection test");
+		} else {
+			final HpcIntegratedSystemAccount trinoCredentials = secretsProxy
+					.getSystemAccountCredentials(HpcIntegratedSystem.TRINO);
+			trinoConnectionDAO.connect(trinoCredentials.getUsername(), trinoCredentials.getPassword());
+		}
+
+		// Publish the new maps as one unit.
+		systemAccounts = new SystemAccounts(newSingularSystemAccounts, newSingularDataTransferAccounts,
+				newMultiDataTransferAccounts);
+
 		this.dataMgmtConfigLocator.reload();
 	}
 
@@ -168,6 +204,7 @@ public class HpcSystemAccountLocator {
 	 */
 	public HpcIntegratedSystemAccount getSystemAccount(HpcIntegratedSystem system) throws HpcException {
 		HpcIntegratedSystemAccount retSysAcct = null;
+		final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> singularSystemAccounts = systemAccounts.singularSystemAccounts;
 
 		if (null != singularSystemAccounts.get(system)) {
 			retSysAcct = singularSystemAccounts.get(system);
@@ -192,13 +229,14 @@ public class HpcSystemAccountLocator {
 	public HpcIntegratedSystemAccount getSystemAccount(HpcDataTransferType dataTransferType, String hpcDataMgmtConfigId)
 			throws HpcException {
 		HpcIntegratedSystemAccount retSysAcct = null;
+		final SystemAccounts accounts = systemAccounts;
 
-		if (null != singularDataTransferAccounts.get(dataTransferType)) {
-			retSysAcct = singularDataTransferAccounts.get(dataTransferType);
-		} else if (null != multiDataTransferAccounts.get(dataTransferType)) {
+		if (null != accounts.singularDataTransferAccounts.get(dataTransferType)) {
+			retSysAcct = accounts.singularDataTransferAccounts.get(dataTransferType);
+		} else if (null != accounts.multiDataTransferAccounts.get(dataTransferType)) {
 			// Assumption: GLOBUS is 1 and only data transfer type having multiple system
 			// accounts supporting it
-			retSysAcct = obtainPooledGlobusAppAcctInfo(hpcDataMgmtConfigId);
+			retSysAcct = obtainPooledGlobusAppAcctInfo(accounts, hpcDataMgmtConfigId);
 		}
 
 		return retSysAcct;
@@ -213,46 +251,65 @@ public class HpcSystemAccountLocator {
 	 */
 	public int getSystemAccountCount(String hpcDataMgmtConfigId) throws HpcException {
 
-		List<PooledSystemAccountWrapper> pool = accessProperPool(hpcDataMgmtConfigId);
+		List<PooledSystemAccountWrapper> pool = accessProperPool(systemAccounts, hpcDataMgmtConfigId);
 		return pool != null ? pool.size() : 0;
 	}
 
 
-	// Populate the system accounts maps.
-	private void initSystemAccountsData() throws HpcException {
+	/**
+	 * Build the system accounts map (systems with exactly one account) from the DB.
+	 *
+	 * @return A new map of integrated system to its account.
+	 * @throws HpcException If the system accounts can't be loaded.
+	 */
+	private Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> initSystemAccountsData() throws HpcException {
+		final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> systemAccounts = new ConcurrentHashMap<>();
 		for (HpcIntegratedSystem system : HpcIntegratedSystem.values()) {
 			// Get the data transfer system account.
 			final List<HpcIntegratedSystemAccount> accounts = systemAccountDAO.getSystemAccount(system);
 			if (accounts != null && accounts.size() == 1) {
-				singularSystemAccounts.put(system, accounts.get(0));
+				systemAccounts.put(system, accounts.get(0));
 			}
 		}
+		return systemAccounts;
 	}
 
-	// Populate the data transfer accounts maps.
-	private void initDataTransferAccountsData() throws HpcException {
+	/**
+	 * Populate the given data transfer accounts maps from the DB.
+	 *
+	 * @param singularAccounts The map to populate with data transfer types that have exactly one
+	 *                         account.
+	 * @param multiAccounts    The map to populate with data transfer types that have pooled
+	 *                         accounts.
+	 * @throws HpcException If the system accounts can't be loaded.
+	 */
+	private void initDataTransferAccountsData(Map<HpcDataTransferType, HpcIntegratedSystemAccount> singularAccounts,
+			Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> multiAccounts)
+			throws HpcException {
 		for (HpcDataTransferType dataTransferType : HpcDataTransferType.values()) {
 			// Get the data transfer system account.
 			final List<HpcIntegratedSystemAccount> accounts = systemAccountDAO.getSystemAccount(dataTransferType);
 			if (accounts != null && accounts.size() == 1) {
-				singularDataTransferAccounts.put(dataTransferType, accounts.get(0));
+				singularAccounts.put(dataTransferType, accounts.get(0));
 			} else if (accounts != null && accounts.size() > 1) {
-				initMultiDataTransferAccountsMap(dataTransferType, accounts);
+				initMultiDataTransferAccountsMap(dataTransferType, accounts, multiAccounts);
 			}
 		}
 	}
 
-	// Populate the data transfer accounts map for transfer type that involves
-	// shared/pooled
-	// accounts
+	/**
+	 * Populate the given data transfer accounts map for a transfer type that involves shared/pooled
+	 * accounts, grouped by the accounts' classifier.
+	 *
+	 * @param transferType  The data transfer type.
+	 * @param theAccts      The accounts of the data transfer type.
+	 * @param multiAccounts The map to populate.
+	 */
 	private void initMultiDataTransferAccountsMap(HpcDataTransferType transferType,
-			List<HpcIntegratedSystemAccount> theAccts) {
-		if (null == multiDataTransferAccounts.get(transferType)) {
-			multiDataTransferAccounts.put(transferType,
-					new ConcurrentHashMap<String, List<PooledSystemAccountWrapper>>());
-		}
-		final Map<String, List<PooledSystemAccountWrapper>> classifier2ListMap = multiDataTransferAccounts
-				.get(transferType);
+			List<HpcIntegratedSystemAccount> theAccts,
+			Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> multiAccounts) {
+		final Map<String, List<PooledSystemAccountWrapper>> classifier2ListMap = multiAccounts
+				.computeIfAbsent(transferType, type -> new ConcurrentHashMap<String, List<PooledSystemAccountWrapper>>());
 		for (HpcIntegratedSystemAccount someAcct : theAccts) {
 			final String classifierValue = fetchSysAcctPropertyValue(someAcct, PROPERTY_NAME_CLASSIFIER);
 			if (null == classifierValue) {
@@ -268,115 +325,33 @@ public class HpcSystemAccountLocator {
 		}
 	}
 
-	private void refreshAwsSecret() throws HpcException {
-		String secret = null;
-		HpcIntegratedSystemAccount account = new HpcIntegratedSystemAccount();
-
-		// get the current credentials from the HPC System Account table
-		final List<HpcIntegratedSystemAccount> accounts = systemAccountDAO.getSystemAccount(HpcIntegratedSystem.AWS);
-		if (accounts == null || accounts.isEmpty()) {
-			String message = "Error retrieving secret from AWS system account ";
-			logger.error(message);
-			throw new HpcException(message, HpcErrorType.UNEXPECTED_ERROR);
+	/**
+	 * Add an account to a list if it is an AWS account.
+	 *
+	 * @param account     The account.
+	 * @param awsAccounts The list of AWS accounts.
+	 */
+	private void addIfAws(HpcIntegratedSystemAccount account, List<HpcIntegratedSystemAccount> awsAccounts) {
+		if (account != null && HpcIntegratedSystem.AWS.equals(account.getIntegratedSystem())) {
+			awsAccounts.add(account);
 		}
-		HpcIntegratedSystemAccount systemAccount = accounts.get(0);
-
-		// Get the new credentials from the AWS Secrets Manager
-
-		// Create the credential provider based on the configured credentials.
-		BasicAWSCredentials s3ArchiveCredentials = new BasicAWSCredentials(systemAccount.getUsername(),
-				systemAccount.getPassword());
-		AWSStaticCredentialsProvider awsCredentialsProvider = new AWSStaticCredentialsProvider(s3ArchiveCredentials);
-
-		// Create a Secrets Manager client
-		AWSSecretsManager client = AWSSecretsManagerClientBuilder.standard().withRegion(region)
-				.withCredentials(awsCredentialsProvider).build();
-
-		try {
-			GetSecretValueRequest getSecretValueRequest = new GetSecretValueRequest().withSecretId(secretName);
-			GetSecretValueResult getSecretValueResult = client.getSecretValue(getSecretValueRequest);
-			// Decrypt the secret using the associated KMS CMK,
-			// depending on whether the secret is a string or binary
-			if (getSecretValueResult.getSecretString() != null) {
-				secret = getSecretValueResult.getSecretString();
-			} else {
-				secret = new String(Base64.getDecoder().decode(getSecretValueResult.getSecretBinary()).array());
-			}
-		} catch (Exception e) {
-			String message = "Error retrieving secret from AWS Secrets Manager: " + e.getMessage();
-			logger.error(message, e);
-			throw new HpcException(message, HpcErrorType.UNEXPECTED_ERROR);
-		}
-
-		try {
-			// extract the AccessKeyID and SecretAccessKey
-			Object obj = new JSONParser().parse(secret);
-			JSONObject jsonObj = (JSONObject) obj;
-			account.setUsername((String) jsonObj.get("AccessKeyId"));
-			account.setPassword((String) jsonObj.get("SecretAccessKey"));
-		} catch (Exception e) {
-			String message = "Error extracting credentials from secret for AWS S3";
-			logger.error(message + ": " + secret, e);
-			throw new HpcException(message, HpcErrorType.UNEXPECTED_ERROR);
-		}
-
-		// Store the latest credentials if different from current one
-		if (!systemAccount.getUsername().contentEquals(account.getUsername())) {
-			// There is a different key now, so update the existing one
-			account.setIntegratedSystem(HpcIntegratedSystem.AWS);
-			systemAccountDAO.update(account, null, null);
-		}
-
-		// Refresh the Trino username/password from the AWS Secrets Manager.
-		if (Boolean.FALSE.equals(trinoAvailable)) {
-			return;
-		}
-
-		String trinoUsername = null;
-		String trinoPassword = null;
-		try {
-			GetSecretValueResult trinoSecretValueResult = client
-					.getSecretValue(new GetSecretValueRequest().withSecretId(TRINO_SECRET_NAME));
-			JSONObject trinoSecret = (JSONObject) new JSONParser().parse(trinoSecretValueResult.getSecretString());
-			trinoUsername = (String) trinoSecret.get(TRINO_USERNAME_KEY);
-			trinoPassword = (String) trinoSecret.get(TRINO_PASSWORD_KEY);
-		} catch (Exception e) {
-			String message = "Error retrieving Trino credentials from AWS Secrets Manager secret: " + TRINO_SECRET_NAME;
-			logger.error(message, e);
-			throw new HpcException(message, HpcErrorType.UNEXPECTED_ERROR);
-		}
-		if (StringUtils.isEmpty(trinoUsername) || StringUtils.isEmpty(trinoPassword)) {
-			String message = "Trino username/password not found in AWS Secrets Manager secret: " + TRINO_SECRET_NAME;
-			logger.error(message);
-			throw new HpcException(message, HpcErrorType.UNEXPECTED_ERROR);
-		}
-		logger.info("Trino credentials read successfully from AWS Secrets Manager secret: {}", TRINO_SECRET_NAME);
-
-		// Restart the Trino connection pool with the credentials from the AWS Secrets Manager.
-		// Synchronized on the data source (same monitor as BasicDataSource.restart()) so
-		// concurrent reloads can't interleave and restart the pool with a mismatched pair.
-		synchronized (trinoDataSource) {
-			trinoDataSource.setUsername(trinoUsername);
-			trinoDataSource.setPassword(trinoPassword);
-			try {
-				trinoDataSource.restart();
-			} catch (SQLException e) {
-				String message = "Failed to restart Trino connection pool with credentials from AWS Secrets Manager";
-				logger.error(message, e);
-				throw new HpcException(message, HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST, e);
-			}
-		}
-		logger.info("Trino connection pool restarted with credentials from AWS Secrets Manager");
 	}
 
-	// Logic for selecting which "pool" of Globus app accounts to utilize based on
-	// HPC Data Mgmt
-	// Configuration ID
-	private List<PooledSystemAccountWrapper> accessProperPool(String hpcDataMgmtConfigId) throws HpcException {
+	/**
+	 * Select which pool of Globus app accounts to use, based on the data management configuration's
+	 * DOC (or the default classifier).
+	 *
+	 * @param accounts            The system accounts snapshot to select from.
+	 * @param hpcDataMgmtConfigId The ID of specific data management configuration.
+	 * @return The pool of Globus app accounts, or null if there is none for the classifier.
+	 * @throws HpcException If the data management configuration can't be looked up.
+	 */
+	private List<PooledSystemAccountWrapper> accessProperPool(SystemAccounts accounts, String hpcDataMgmtConfigId)
+			throws HpcException {
 		logger.info(
 				String.format("accessProperPool: entered with received hpcDataMgmtConfigId = %s", hpcDataMgmtConfigId));
 		String docClassifier = null;
-		final Map<String, List<PooledSystemAccountWrapper>> classifier2PoolMap = multiDataTransferAccounts
+		final Map<String, List<PooledSystemAccountWrapper>> classifier2PoolMap = accounts.multiDataTransferAccounts
 				.get(HpcDataTransferType.GLOBUS);
 		final HpcDataManagementConfiguration dmConfig = this.dataMgmtConfigLocator.get(hpcDataMgmtConfigId);
 
@@ -402,10 +377,20 @@ public class HpcSystemAccountLocator {
 		return retProperPool;
 	}
 
-	private HpcIntegratedSystemAccount obtainPooledGlobusAppAcctInfo(String hpcDataMgmtConfigId) throws HpcException {
+	/**
+	 * Get the least used Globus app account from the pool of the given data management
+	 * configuration.
+	 *
+	 * @param accounts            The system accounts snapshot to select from.
+	 * @param hpcDataMgmtConfigId The ID of specific data management configuration.
+	 * @return The Globus app account.
+	 * @throws HpcException If no account can be obtained from the pool.
+	 */
+	private HpcIntegratedSystemAccount obtainPooledGlobusAppAcctInfo(SystemAccounts accounts,
+			String hpcDataMgmtConfigId) throws HpcException {
 		logger.info(String.format("obtainPooledGlobusAppAcctInfo: received hpcDataMgmtConfigId = %s.",
 				hpcDataMgmtConfigId));
-		final List<PooledSystemAccountWrapper> theGlobusAcctsPool = accessProperPool(hpcDataMgmtConfigId);
+		final List<PooledSystemAccountWrapper> theGlobusAcctsPool = accessProperPool(accounts, hpcDataMgmtConfigId);
 
 		// Choose PooledSystemAccountWrapper instance from pool that has least active tasks from DB
 		final PooledSystemAccountWrapper wrapperObj = selectLeastUsedGlobusAccount(theGlobusAcctsPool);

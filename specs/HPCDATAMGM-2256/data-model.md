@@ -1,0 +1,68 @@
+# Data Model: Trino and AWS archive credentials served only from the secrets store
+
+**Feature**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md)
+
+No Oracle schema change (TN-012). The entities below are external (secrets store), configuration, a
+domain enum value, and in-memory state.
+
+## System Account Secret (AWS Secrets Manager)
+
+| Attribute | Rule |
+|-----------|------|
+| Name | `<environmentPrefix>/<HpcIntegratedSystem value>[/<discriminator>]`, computed by `HpcSecretsProxyImpl`; never configured or stored (TN-004, TN-005) |
+| Value | `SecretString` holding a JSON object with **exactly** the keys `username` and `password` (TN-007, TN-013) |
+| `username` | JSON string, non-empty, used verbatim. AWS: access key ID. Trino: Trino user |
+| `password` | JSON string, non-empty, used verbatim. AWS: secret access key (plain, not HPC-encrypted). Trino: Trino password |
+
+Validation (any failure → `HpcException`, `SPRING_CONFIGURATION_ERROR`, message names system, secret
+and key, never values): secret exists and is readable; `SecretString` present; valid JSON; JSON object;
+key set equals `{username, password}` (extra keys are counted, not named); each value is a non-empty string. The
+old formats (`AccessKeyId`/`SecretAccessKey`, `hpc.dao.trino.username`/`hpc.dao.trino.password`) fail
+as missing/extra keys.
+
+Instances in this story: `<prefix>/AWS` (read only if an `AWS` row exists) and `<prefix>/TRINO` (read
+only if `hpc.dao.trino.available=true`).
+
+## Environment Prefix
+
+| Attribute | Rule |
+|-----------|------|
+| Source | Property `hpc.integration.secrets.environmentPrefix` in all 3 properties files (non-secret) |
+| Values | e.g. `DEV` (DEV1 + DEV2), `UAT` (UAT1 + UAT2), `PROD` |
+| Validation | Non-blank and no `/`; otherwise bean creation fails (`SPRING_CONFIGURATION_ERROR`) |
+| Relationship | Same prefix → same secrets (FR-007); IAM read identity scoped to `<prefix>/*` |
+
+## `HpcIntegratedSystem` (hpc-domain-types, `HpcUserTypes.xsd`)
+
+Adds enumeration value `TRINO`. Used only to compute Trino's secret name. No `HPC_SYSTEM_ACCOUNT` row
+is created for it; if one exists it is loaded but never used for the Trino connection.
+
+## `HpcIntegratedSystemAccount` (existing domain type)
+
+Returned by `HpcSecretsProxy` with `username`, `password`, `integratedSystem` set and no properties.
+
+## System Account row `AWS` (`HPC_SYSTEM_ACCOUNT`, unchanged)
+
+| Column | Use after this story |
+|--------|----------------------|
+| `SYSTEM` = `AWS` | Presence = AWS archive account configured (TN-003) |
+| `DATA_TRANSFER_TYPE`, `CLASSIFIER` | Still taken from the row |
+| `USERNAME`, `PASSWORD` | Ignored (may hold old values or, after the optional step, NULL); `PASSWORD` decrypted only if non-null/non-empty |
+
+## In-memory AWS overlay (`HpcSystemAccountLocator`)
+
+For every account loaded in a reload with `integratedSystem == AWS` (in the singular system map and,
+if present, the data transfer maps), `username`/`password` are replaced by the `AWS` secret's values.
+The DB is never written.
+
+## Reload states (`HpcSystemAccountLocator.reload`)
+
+```text
+[Published maps M0] --reload--> Building (new maps from DB)
+   Building --AWS row present--> Reading AWS secret --ok--> overlay
+   Building --no AWS row------------------------------------> (skip)
+   --trino available--> Reading TRINO secret --ok--> Trino connect --ok-->
+   --trino disabled------------------------------------------------------>
+   Swap: publish new maps (volatile) -> dataMgmtConfigLocator.reload() -> [Published maps M1]
+Any failure before Swap --> HpcException; M0 stays published (startup: context fails)
+```

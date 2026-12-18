@@ -15,8 +15,6 @@ import gov.nih.nci.hpc.domain.error.HpcErrorType;
 import gov.nih.nci.hpc.domain.model.HpcAutoTieringDataObject;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystem;
 import gov.nih.nci.hpc.exception.HpcException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,18 +56,11 @@ public class HpcAutoTieringDAOImpl implements HpcAutoTieringDAO {
 	@Qualifier("hpcTrinoJdbcTemplate")
 	private JdbcTemplate jdbcTemplate = null;
 
-	// Flag indicating whether Trino is available.
-	@Value("${hpc.dao.trino.available:true}")
-	private Boolean trinoAvailable = null;
-
 	// The timezone in which timestamp columns (e.g. ctime, dme_access_time) are stored in the
 	// external archive catalog. Used to compare against Trino's session-based current_timestamp
 	// independently of the Trino session timezone.
 	@Value("${hpc.dao.trino.timezone:UTC}")
 	private String trinoTimezone = null;
-
-	// The logger instance.
-	private static final Logger logger = LoggerFactory.getLogger(HpcAutoTieringDAOImpl.class.getName());
 
 	// HpcAutoTieringDataObject table to object mapper.
 	private final RowMapper<HpcAutoTieringDataObject> rowMapper = (rs, rowNum) -> {
@@ -108,31 +99,6 @@ public class HpcAutoTieringDAOImpl implements HpcAutoTieringDAO {
 			throw new HpcException(
 					"Failed to query files not accessed in external archive [searchPath=" + searchPath +
 					", inactivityMonths=" + inactivityMonths + ", archivedMonths=" + archivedMonths + "]: " + e.getMessage(),
-					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST, e);
-		}
-	}
-
-	// ---------------------------------------------------------------------//
-	// Helper Methods
-	// ---------------------------------------------------------------------//
-
-	/**
-	 * Verify connection to Trino DB. Called by Spring as init-method.
-	 *
-	 * @throws HpcException If it failed to connect to the database.
-	 */
-	@SuppressWarnings("unused")
-	private void dbConnect() throws HpcException {
-		if (Boolean.FALSE.equals(trinoAvailable)) {
-			logger.info("Trino is not available. Skipping DB connection test");
-			return;
-		}
-
-		try {
-			jdbcTemplate.getDataSource().getConnection();
-
-		} catch (Exception e) {
-			throw new HpcException("Failed to connect to Trino DB. Check connection & credentials config",
 					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST, e);
 		}
 	}

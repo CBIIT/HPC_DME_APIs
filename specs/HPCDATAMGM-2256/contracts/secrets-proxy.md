@@ -1,0 +1,40 @@
+# Contract: `HpcSecretsProxy` and `HpcTrinoConnectionDAO`
+
+Internal Java contracts (no REST change). See [research.md](../research.md) D1, D2, D4, D6.
+
+## `gov.nih.nci.hpc.integration.HpcSecretsProxy` (hpc-integration-api)
+
+```java
+HpcIntegratedSystemAccount getSystemAccountCredentials(HpcIntegratedSystem system) throws HpcException;
+HpcIntegratedSystemAccount getSystemAccountCredentials(HpcIntegratedSystem system, String discriminator)
+        throws HpcException;
+```
+
+| Aspect | Contract |
+|--------|----------|
+| Input | `system` non-null; `discriminator` non-blank without `/` (overload only). Invalid → `INVALID_REQUEST_INPUT` |
+| Output | New `HpcIntegratedSystemAccount` with `username`, `password` (verbatim), `integratedSystem = system`; never null |
+| Name | Built by the implementation per [secret-format-and-naming.md](./secret-format-and-naming.md) |
+| Errors | `HpcException` with `SPRING_CONFIGURATION_ERROR` for not found, access denied, store unreachable or host AWS credentials not loadable / SDK error, no `SecretString`, invalid JSON, non-object, missing/empty/non-string `username` or `password`, extra key |
+| Error message | Contains system, secret name and (where applicable) key name; never a value; never the SDK/Jackson message text |
+| Logging | Info/debug with secret name only |
+| Thread safety | Safe for concurrent calls (SDK v2 client is thread-safe) |
+| Implementations | `gov.nih.nci.hpc.integration.aws.secretsmanager.impl.HpcSecretsProxyImpl` (AWS Secrets Manager, SDK v2, `DefaultCredentialsProvider`). A future store = new class, same interface, change bean `hpcSecretsProxy`'s class |
+
+Example messages (shape, not literal):
+- `Secret DEV/AWS for system AWS was not found in the secrets store`
+- `Secret DEV/TRINO for system TRINO has 1 unexpected key(s); only the keys username and password are allowed` (unexpected key names are never included: a key may itself be a secret)
+- `Secret DEV/AWS for system AWS is missing or has an empty value for key: password`
+
+## `gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO` (hpc-dao-api)
+
+```java
+void connect(String username, String password) throws HpcException;
+```
+
+| Aspect | Contract |
+|--------|----------|
+| Behaviour | Synchronized on the Trino data source: set username/password, restart the pool, run a `SELECT 1` test query with a 30 s timeout (the Trino driver connects lazily); on failure restore the previous credentials |
+| Errors | `HpcException(DATABASE_ERROR, HpcIntegratedSystem.VAST)`; message without credential values |
+| Caller | `HpcSystemAccountLocator` only, when `hpc.dao.trino.available=true` |
+| Implementation | `gov.nih.nci.hpc.dao.trino.impl.HpcTrinoConnectionDAOImpl`, bean `hpcTrinoConnectionDAO` |
