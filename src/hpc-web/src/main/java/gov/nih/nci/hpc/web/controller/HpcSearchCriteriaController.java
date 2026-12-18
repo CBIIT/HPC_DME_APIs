@@ -284,7 +284,8 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 			}
 		}
 
-		session.setAttribute("hpcSearchId", UUID.randomUUID().toString());
+		if (hpcSearch == null || session.getAttribute("hpcSearchId") == null)
+			session.setAttribute("hpcSearchId", UUID.randomUUID().toString());
 		session.setAttribute("hpcSearchUserId", session.getAttribute("hpcUserId"));
 		if (search.getSearchType().equals("collection"))
 			return search.isDetailed() ? "collectionsearchresultdetail" : "collectionsearchresult";
