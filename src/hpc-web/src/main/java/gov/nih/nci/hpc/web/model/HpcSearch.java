@@ -11,6 +11,7 @@ public class HpcSearch {
 	private boolean[] selfAttributeOnly;
 	private boolean[] encrypted;
 	private String userKey;
+	private boolean decryptRequested;
 	private String[] attrName;
 	private String[] operator;
 	private String[] attrValue;
@@ -21,10 +22,6 @@ public class HpcSearch {
 	private int pageNumber=1;
 	private int pageSize=500;
 	private String queryName;
-	private String criteriaName;
-	private String tabId;
-	private String userId;
-	private boolean decryptionRequested;
 	private String globalMetadataSearchText;
 	private String searchPathOrMetadata;
 	private long totalSize=0;
@@ -36,38 +33,6 @@ public class HpcSearch {
 
 	public void setQueryName(String queryName) {
 		this.queryName = queryName;
-	}
-
-	public String getCriteriaName() {
-		return criteriaName;
-	}
-
-	public void setCriteriaName(String criteriaName) {
-		this.criteriaName = criteriaName;
-	}
-
-	public String getTabId() {
-		return tabId;
-	}
-
-	public void setTabId(String tabId) {
-		this.tabId = tabId;
-	}
-
-	public String getUserId() {
-		return userId;
-	}
-
-	public void setUserId(String userId) {
-		this.userId = userId;
-	}
-
-	public boolean isDecryptionRequested() {
-		return decryptionRequested;
-	}
-
-	public void setDecryptionRequested(boolean decryptionRequested) {
-		this.decryptionRequested = decryptionRequested;
 	}
 
 	public String getGlobalMetadataSearchText() {
@@ -205,6 +170,14 @@ public class HpcSearch {
     public void setUserKey(String userKey) {
       this.userKey = userKey;
     }
+
+	public boolean isDecryptRequested() {
+		return decryptRequested;
+	}
+
+	public void setDecryptRequested(boolean decryptRequested) {
+		this.decryptRequested = decryptRequested;
+	}
     
     public long getTotalSize() {
 	  return totalSize;

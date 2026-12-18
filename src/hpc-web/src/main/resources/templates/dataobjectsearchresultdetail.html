@@ -58,7 +58,6 @@
     var pageNumber = "[[${pageNumber}]]";
     var source = [[${source}]];
     var  queryName = [[${queryName}]];
-    var searchTabId = [[${hpcSearch.tabId}]];
     var totalRows = [[${totalCount}]];
     var totalPages = "[[${totalPages}]]";
     var targetType = "datafile";
@@ -471,7 +470,6 @@ window.onclick = function(event) {
     			pageSize: parseInt(currentPageSize),
     			pageNumber: parseInt(currentPage),
     			queryName: queryName == null ? "" : queryName,
-			tabId: searchTabId,
     			deselectedColumns: deselectedColumns.join(",")
     		});
         };
@@ -822,7 +820,6 @@ window.onclick = function(event) {
 					<form class="form-horizontal" id="simplesearchform" action="#"
 						role="form" th:action="@{/criteria}" th:object="${hpcSearch}"
 						method="post">
-						<input type="hidden" name="tabId" th:value="${hpcSearch.tabId}"/>
 						<input type="hidden" id="actionType" name="actionType" value="pagination"/>
 						<input type="hidden" id="pageNumber" name="pageNumber"/>
 						<input type="hidden" id="pageSize" name="pageSize"/>
@@ -888,7 +885,6 @@ window.onclick = function(event) {
 					<form class="form-horizontal" id="editsearchform" action="#"
 						role="form" th:action="@{/editSearch}" th:object="${hpcSearch}"
 						method="get">
-						<input type="hidden" name="tabId" th:value="${hpcSearch.tabId}"/>
 					</form>
 					<script th:replace="~{editsearchcriteria :: save}"></script>
 					<script th:replace="~{editsearchcriteria :: session}"></script> 

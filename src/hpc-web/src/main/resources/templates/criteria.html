@@ -227,8 +227,6 @@
 									onClick="return cancel()">Cancel</button>
 							</div>
 						</div>
-						<input type="hidden" th:field="*{tabId}" id="tabId"/>
-						<input type="hidden" name="criteriaName" th:value="${hpcSearch.criteriaName}"/>
 						<input type="hidden" id="actionType" name="actionType" />
 					</form>
 				</div>
@@ -754,10 +752,6 @@ if(advancedCriteriaExist) {
 
 	resetRows();
 	// Process the hpcSearch object and restore the level criteria
-if(userInSecGroup && searchCriteria.decryptionRequested) {
-	$("#key").show();
-	$('#encryptedMetadata').prop('checked', true);
-}
 if(searchCriteria.level) {
 	for(var i = 0; i < searchCriteria.level.length; i++) {
 		
@@ -800,6 +794,10 @@ if(searchCriteria.level) {
 }
 
 	$(document).ready(function() {
+		if (userInSecGroup && searchCriteria.decryptRequested) {
+			$('#encryptedMetadata').prop('checked', true);
+			$('#key').show().focus();
+		}
 		$('select.operator').change();
 	});
 	
@@ -844,25 +842,6 @@ if(searchCriteria.level) {
 		}
 	});
 //]]>
-</script>
-<script>
-	(function() {
-		var input = document.getElementById("tabId");
-		var tabId = input.value;
-		try {
-			tabId = tabId || sessionStorage.getItem("dme.searchTabId");
-		} catch (e) {
-		}
-		if (!tabId && window.crypto && window.crypto.randomUUID)
-			tabId = window.crypto.randomUUID();
-		if (!tabId)
-			tabId = String(Date.now()) + "-" + String(Math.random()).slice(2);
-		input.value = tabId;
-		try {
-			sessionStorage.setItem("dme.searchTabId", tabId);
-		} catch (e) {
-		}
-	})();
 </script>
 </body>
 </html>
