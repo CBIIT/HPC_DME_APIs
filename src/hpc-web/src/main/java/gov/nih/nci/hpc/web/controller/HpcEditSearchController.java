@@ -113,9 +113,10 @@ public class HpcEditSearchController extends AbstractHpcController {
 			BindingResult bindingResult, HttpSession session, HttpServletRequest request) {
 		if (StringUtils.isBlank(queryName)) {
 			HpcSearch currentSearch = (HpcSearch) session.getAttribute("hpcSearch");
-			if ((StringUtils.isBlank(searchId) || (searchId.equals(session.getAttribute("hpcSearchId"))
+			if (StringUtils.isNotBlank((String) session.getAttribute("hpcUserId"))
 					&& StringUtils.equals((String) session.getAttribute("hpcUserId"),
-							(String) session.getAttribute("hpcSearchUserId"))))
+							(String) session.getAttribute("hpcSearchUserId"))
+					&& (StringUtils.isBlank(searchId) || searchId.equals(session.getAttribute("hpcSearchId")))
 					&& currentSearch != null && (StringUtils.isNotBlank(currentSearch.getQueryName())
 					|| !ArrayUtils.isEmpty(currentSearch.getAttrName())))
 				return editCurrentSearch(currentSearch, model, bindingResult, session, request);
@@ -158,6 +159,8 @@ public class HpcEditSearchController extends AbstractHpcController {
 			model.addAttribute("hpcSearch", hpcSearch);
 			model.addAttribute("hpcSaveSearch", hpcSaveSearch);
 			session.setAttribute("hpcSearch", hpcSearch);
+			session.setAttribute("hpcSearchId", java.util.UUID.randomUUID().toString());
+			session.setAttribute("hpcSearchUserId", userId);
 			session.setAttribute("hpcSaveSearch", hpcSaveSearch);
 			session.setAttribute("compoundQuery", query);
 

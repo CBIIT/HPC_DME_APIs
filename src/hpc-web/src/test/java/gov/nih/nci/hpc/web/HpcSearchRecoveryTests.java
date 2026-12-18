@@ -88,6 +88,12 @@ class HpcSearchRecoveryTests {
 		assertEquals("editsearchrestore", criteriaController.results(null, false, "tab-a", true,
 				new ExtendedModelMap(), new BeanPropertyBindingResult(search, "hpcSearch"), session,
 				new MockHttpServletRequest(), new RedirectAttributesModelMap()));
+		assertEquals("editsearchrestore", editController.home(null, null, null, false,
+				new ExtendedModelMap(), new BeanPropertyBindingResult(search, "hpcSearch"), session,
+				new MockHttpServletRequest()));
+		assertEquals("editsearchrestore", criteriaController.results(null, false, null, true,
+				new ExtendedModelMap(), new BeanPropertyBindingResult(search, "hpcSearch"), session,
+				new MockHttpServletRequest(), new RedirectAttributesModelMap()));
 	}
 
 	@Test

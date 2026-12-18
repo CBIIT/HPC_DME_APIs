@@ -309,9 +309,10 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 		HpcSearch current = (HpcSearch) session.getAttribute("hpcSearch");
 		boolean savedSearch = current != null && StringUtils.isNotBlank(current.getQueryName())
 				&& current.getAttrValue() == null;
-		if ((StringUtils.isNotBlank(searchId) && (!searchId.equals(session.getAttribute("hpcSearchId"))
+		if (StringUtils.isBlank((String) session.getAttribute("hpcUserId"))
 				|| !StringUtils.equals((String) session.getAttribute("hpcUserId"),
-						(String) session.getAttribute("hpcSearchUserId"))))
+						(String) session.getAttribute("hpcSearchUserId"))
+				|| (StringUtils.isNotBlank(searchId) && !searchId.equals(session.getAttribute("hpcSearchId")))
 				|| current == null || (!savedSearch && ArrayUtils.isEmpty(current.getAttrName()))) {
 			if (restored)
 				return "redirect:/criteria";
