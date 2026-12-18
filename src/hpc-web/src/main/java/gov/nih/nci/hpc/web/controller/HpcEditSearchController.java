@@ -118,7 +118,8 @@ public class HpcEditSearchController extends AbstractHpcController {
 							(String) session.getAttribute("hpcSearchUserId"))
 					&& (StringUtils.isBlank(searchId) || searchId.equals(session.getAttribute("hpcSearchId")))
 					&& currentSearch != null && (StringUtils.isNotBlank(currentSearch.getQueryName())
-					|| !ArrayUtils.isEmpty(currentSearch.getAttrName())))
+					|| !ArrayUtils.isEmpty(currentSearch.getAttrName())))
+
 				return editCurrentSearch(currentSearch, model, bindingResult, session, request);
 			// Restore already attempted (e.g. session cookie not retained): start a new search.
 			return restored ? "redirect:/criteria" : RESTORE_VIEW;
@@ -234,6 +235,7 @@ public class HpcEditSearchController extends AbstractHpcController {
 		HpcSaveSearch savedSearch = new HpcSaveSearch();
 		savedSearch.setCriteriaName(snapshot.getCriteriaName());
 		session.setAttribute("hpcSaveSearch", savedSearch);
+		HpcSearchUtil.clearCachedSelectedRows(session);
 		session.removeAttribute("compoundQuery");
 		return ResponseEntity.noContent().build();
 	}
