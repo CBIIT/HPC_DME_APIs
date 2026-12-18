@@ -1,8 +1,13 @@
 package gov.nih.nci.hpc.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -12,6 +17,9 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.ui.ExtendedModelMap;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import gov.nih.nci.hpc.dto.security.HpcUserDTO;
 import gov.nih.nci.hpc.web.controller.HpcEditSearchController;
@@ -42,6 +50,39 @@ class HpcSearchRecoveryTests {
 		snapshot.setCriteriaName("saved-search");
 		snapshot.setSearch(search);
 		return snapshot;
+	}
+
+	@Test
+	void renderedSnapshotRedactsEncryptedValuesWithoutChangingSearch() {
+		HpcSearch search = new HpcSearch();
+		search.setAttrValue(new String[] { "public-value", "private-value", "other-value" });
+		search.setEncrypted(new boolean[] { false, true });
+
+		ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
+		resolver.setPrefix("templates/");
+		resolver.setSuffix(".html");
+		resolver.setTemplateMode("HTML");
+		SpringTemplateEngine engine = new SpringTemplateEngine();
+		engine.setTemplateResolver(resolver);
+		Context context = new Context();
+		context.setVariable("session", Map.of("hpcSearch", search, "hpcUserId", "user-a",
+				"hpcSearchId", "tab-a", "hpcSaveSearch", new HpcSaveSearch()));
+
+		String html = engine.process("editsearchcriteria", Set.of("save"), context);
+		assertFalse(html.contains("private-value"));
+		assertTrue(html.contains("attrValue: [\"public-value\",\"\",\"other-value\"]"));
+		assertEquals("private-value", search.getAttrValue()[1]);
+	}
+
+	@Test
+	void snapshotHandlesMissingOrLongerEncryptionFlags() {
+		HpcSearch search = new HpcSearch();
+		assertNull(search.snapshotAttrValues());
+		search.setAttrValue(new String[] { "value" });
+		assertEquals("value", search.snapshotAttrValues()[0]);
+		search.setEncrypted(new boolean[] { true, true });
+		assertEquals("", search.snapshotAttrValues()[0]);
+		assertEquals("value", search.getAttrValue()[0]);
 	}
 
 	@Test

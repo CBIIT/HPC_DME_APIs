@@ -111,6 +111,19 @@ public class HpcSearch {
 		return attrValue;
 	}
 
+	public String[] snapshotAttrValues() {
+		if (attrValue == null)
+			return null;
+		String[] values = attrValue.clone();
+		if (encrypted != null) {
+			for (int i = 0; i < encrypted.length && i < values.length; i++) {
+				if (encrypted[i])
+					values[i] = "";
+			}
+		}
+		return values;
+	}
+
 	public void setAttrValue(String[] attrValue) {
 		this.attrValue = attrValue;
 	}
