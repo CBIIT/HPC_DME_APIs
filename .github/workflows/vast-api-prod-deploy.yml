@@ -200,21 +200,21 @@ jobs:
             "${SSH_USER}@${target_host}" \
             "echo SSH connection OK"
 
-      #- name: Stop Tomcat 
-        #shell: bash
-        #run: |
-          #set -euo pipefail
+      - name: Stop Tomcat 
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          #target_host="${{ matrix.host }}"
+          target_host="${{ matrix.host }}"
 
-          #sudo -iu "$RUNNER_SSH_USER" \
-            #ssh \
-              #-o BatchMode=yes \
-              #-o ConnectTimeout=15 \
-              #-o IdentitiesOnly=yes \
-              #"${SSH_USER}@${target_host}" \
-              #"sudo -n /sbin/service '${REMOTE_TOMCAT}' stop"
-          #echo "Tomcat stopped on ${target_host}."
+          sudo -iu "$RUNNER_SSH_USER" \
+            ssh \
+              -o BatchMode=yes \
+              -o ConnectTimeout=15 \
+              -o IdentitiesOnly=yes \
+              "${SSH_USER}@${target_host}" \
+              "sudo -n /sbin/service '${REMOTE_TOMCAT}' stop"
+          echo "Tomcat stopped on ${target_host}."
 
       - name: Remove applications directory
         shell: bash
@@ -337,12 +337,12 @@ jobs:
             "set -e; cd '${DIST}'; ln -s '${HPC_SERVER_WAR_NAME}' '${UNIT}'; ln -s '${HPC_SCHEDULER_WAR_NAME}' '${UNIT1}'; ln -s '${HPC_SCHEDULER_MIGRATION_WAR_NAME}' '${UNIT2}'"
 
 
-      #- name: Start Tomcat and wait for service
-        #shell: bash
-        #run: |
-          #set -euo pipefail
+      - name: Start Tomcat and wait for service
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          #target_host="${{ matrix.host }}"
+          target_host="${{ matrix.host }}"
 
-          #sudo -iu "$RUNNER_SSH_USER" ssh -o IdentitiesOnly=yes "${SSH_USER}@${target_host}" \
-            #"set -e; sudo /sbin/service '${REMOTE_TOMCAT}' start; echo 'Process check:'; ps -ef | grep -E tomcat || true" 
+          sudo -iu "$RUNNER_SSH_USER" ssh -o IdentitiesOnly=yes "${SSH_USER}@${target_host}" \
+            "set -e; sudo /sbin/service '${REMOTE_TOMCAT}' start; echo 'Process check:'; ps -ef | grep -E tomcat || true" 
