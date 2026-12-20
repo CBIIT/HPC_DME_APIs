@@ -19,14 +19,16 @@ import gov.nih.nci.hpc.exception.HpcException;
  */
 public interface HpcTrinoConnectionDAO {
 	/**
-	 * Set the credentials of the Trino connection pool, restart the pool and run a test query (the
-	 * Trino driver connects lazily, so only a query verifies the endpoint and credentials). On
-	 * failure, the pool is restored to the credentials it used before the call (if any).
+	 * Verify the credentials with a test query on a separate connection (the Trino driver connects
+	 * lazily, so only a query verifies the endpoint and credentials), then set them on the Trino
+	 * connection pool and restart it. An open pool that already uses the same credentials is not
+	 * restarted. If the test query fails, the pool is not changed; if the pool restart fails, the
+	 * pool is restored to the credentials it used before the call (if any).
 	 *
 	 * @param username The Trino username.
 	 * @param password The Trino password.
-	 * @throws HpcException If the pool can't be restarted, or the test query fails (e.g. Trino is
-	 *                      unreachable or rejects the credentials).
+	 * @throws HpcException If the test query fails (e.g. Trino is unreachable or rejects the
+	 *                      credentials) or the pool can't be restarted.
 	 */
 	public void connect(String username, String password) throws HpcException;
 }

@@ -36,7 +36,7 @@ void connect(String username, String password) throws HpcException;
 
 | Aspect | Contract |
 |--------|----------|
-| Behaviour | Synchronized on the Trino data source: set username/password, restart the pool, run a `SELECT 1` test query with a 30 s timeout (the Trino driver connects lazily); on failure restore the previous credentials |
+| Behaviour | Synchronized on the Trino data source: run a `SELECT 1` test query with a 30 s timeout on a separate connection (the Trino driver connects lazily); only then set username/password and restart the pool. An open pool that already uses the same credentials is not restarted. A failed test leaves the pool unchanged; a failed restart restores the previous credentials |
 | Errors | `HpcException(DATABASE_ERROR, HpcIntegratedSystem.VAST)`; message without credential values |
 | Caller | `HpcSystemAccountLocator` only, when `hpc.dao.trino.available=true` |
 | Implementation | `gov.nih.nci.hpc.dao.trino.impl.HpcTrinoConnectionDAOImpl`, bean `hpcTrinoConnectionDAO` |

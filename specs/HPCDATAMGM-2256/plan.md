@@ -153,7 +153,7 @@ Spring init / HpcSecurityService.addSystemAccount
         ▼
 HpcSystemAccountLocator (app) ──► HpcSystemAccountDAO (Oracle)   : rows (AWS row = configured + attributes)
         │                    ──► HpcSecretsProxy (integration)  : AWS secret (only if AWS row), TRINO secret (only if Trino available)
-        │                    ──► HpcTrinoConnectionDAO (DAO)    : apply Trino credentials, restart pool, test
+        │                    ──► HpcTrinoConnectionDAO (DAO)    : test Trino credentials, then apply them and restart the pool (skipped if unchanged)
         ▼
 volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieringServiceImpl, …) unchanged
 ```
