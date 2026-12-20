@@ -173,11 +173,11 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
 | hpc-server/hpc-integration-impl | `hpc-integration-beans-configuration.xml` | modified | Bean `hpcSecretsProxy` with `${hpc.integration.secrets.environmentPrefix}`, `${hpc.service.systemAccount.aws.region}`; S3 bean class names → `aws.s3.v2.impl` (and the commented-out v1 beans → `aws.s3.v1.impl`) |
 | hpc-server/hpc-integration-impl | `HpcSecretsProxyImplTest` | new | Valid; name with/without discriminator; invalid prefix/discriminator; missing/empty/non-string field; extra key (counted, not named); old AWS and Trino formats; non-object; invalid JSON; binary-only; ResourceNotFound, AccessDenied, SdkClientException; assert no value in any message |
 | hpc-server/hpc-dao-api | `HpcTrinoConnectionDAO` | new | `void connect(String username, String password) throws HpcException` |
-| hpc-server/hpc-dao-impl | `trino.impl.HpcTrinoConnectionDAOImpl` | new | `@Qualifier("hpcTrinoDataSource") BasicDataSource`; synchronized: set username/password, `restart()`, run a bounded `SELECT 1` (the driver connects lazily), restore the previous credentials on failure; `DATABASE_ERROR`/`VAST` on failure (no values, no driver message and no driver exception as cause; only the SQL state and vendor error code are logged) – keeps `VAST` to match the existing Trino DAO; `TRINO` is used only to name the secret (FR-005) |
+| hpc-server/hpc-dao-impl | `trino.impl.HpcTrinoConnectionDAOImpl` | new | `@Qualifier("hpcTrinoDataSource") BasicDataSource`; synchronized: run a bounded `SELECT 1` on a separate connection opened with the pool's driver and URL (the driver connects lazily), then set username/password and `restart()` the pool, so concurrent pool users never get rejected credentials; restore the previous credentials if the restart fails; `DATABASE_ERROR`/`VAST` on failure (no values, no driver message and no driver exception as cause; only the SQL state and vendor error code are logged) – keeps `VAST` to match the existing Trino DAO; `TRINO` is used only to name the secret (FR-005) |
 | hpc-server/hpc-dao-impl | `trino.impl.HpcAutoTieringDAOImpl` | modified | Remove private `dbConnect` (and now-unused `trinoAvailable`/logger if unused) – connection test moves to `connect` |
 | hpc-server/hpc-dao-impl | `oracle.impl.HpcSystemAccountDAOImpl` | modified | Row mapper decrypts `PASSWORD` only if bytes non-null/non-empty, else `null` (TN-012) |
 | hpc-server/hpc-dao-impl | `hpc-dao-impl-beans-configuration.xml` | modified | Remove `username`/`password` from `hpcTrinoDataSource`; remove `init-method`/`depends-on` (+ comment) from `hpcTrinoAutoTieringDAO`; add bean `hpcTrinoConnectionDAO` |
-| hpc-server/hpc-dao-impl | tests (`HpcSystemAccountDAOImplTest`, `HpcTrinoConnectionDAOImplTest`) | new | Null/empty `PASSWORD` → null, no decrypt call; connect sets credentials, restarts, reports a failure without values or the `SQLException` as cause |
+| hpc-server/hpc-dao-impl | tests (`HpcSystemAccountDAOImplTest`, `HpcTrinoConnectionDAOImplTest`) | new | Null/empty `PASSWORD` → null, no decrypt call; connect tests on a separate connection before setting the pool credentials and restarting; a failed test leaves the pool untouched; a failure is reported without values or the `SQLException` as cause |
 | hpc-server/hpc-dao-impl | `pom.xml` | modified | + JUnit 5 (jupiter) and Mockito test deps (module has only JUnit 4 today) |
 | hpc-server/hpc-app-service-impl | `HpcSystemAccountLocator` | modified | See below |
 | hpc-server/hpc-app-service-impl | `pom.xml` | modified | Remove `aws-java-sdk-secretsmanager` and `commons-dbcp2` (only the locator used them) |
@@ -195,7 +195,8 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
   `TRINO_*` constants, `BasicDataSource trinoDataSource`, all `systemAccountDAO.update` calls.
 - Add: `@Autowired HpcSecretsProxy secretsProxy`, `@Autowired HpcTrinoConnectionDAO trinoConnectionDAO`,
   keep `@Value("${hpc.dao.trino.available:true}") Boolean trinoAvailable`.
-- Map fields become `volatile`. `reload()`:
+- The 3 maps are held in one immutable `SystemAccounts` snapshot in a `volatile` field; `reload()` is
+  `synchronized`:
   1. Build local maps via `initSystemAccountsData(map)` / `initDataTransferAccountsData(maps)` (same
      queries; multi map built fresh, which also fixes accumulation across reloads).
   2. Collect accounts with `integratedSystem == AWS` from the new maps; if any, call
@@ -203,12 +204,14 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
      objects are fresh from the DAO, never shared with the published maps).
   3. If `trinoAvailable`, `trinoConnectionDAO.connect(trino.getUsername(), trino.getPassword())` with
      the `TRINO` secret.
-  4. Assign the 3 maps; then `dataMgmtConfigLocator.reload()`.
-  Any `HpcException` propagates before step 4, so current maps are kept; at startup it fails the
-  context (init-method).
-- Ordering: Trino is applied before the swap so a Trino failure keeps everything unchanged. If Trino
-  `connect` succeeds but the swap is reached, the pool already uses the new credentials (no rollback
-  needed – they are the store's current values).
+  4. Publish a new snapshot of the 3 maps as one unit; then `dataMgmtConfigLocator.reload()`.
+  An `HpcException` from steps 1–3 propagates before step 4, so the current snapshot is kept; an
+  exception from `dataMgmtConfigLocator.reload()` propagates after step 4, so the new snapshot stays
+  published. At startup either fails the context (init-method).
+- Ordering: Trino is applied before the swap so a Trino failure keeps everything unchanged (the DAO
+  tests the credentials on a separate connection before the pool uses them). Once Trino `connect`
+  succeeds, the pool uses the new credentials even if a later step fails (no rollback needed – they
+  are the store's current values).
 
 ### API Design
 
@@ -253,19 +256,26 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
 - Startup: any secret error (missing, access denied, unreachable, invalid format, extra key) or Trino
   connect failure throws from the locator's `init-method`, so the WAR fails to start with a message
   naming system, secret and key (FR-011).
-- Runtime reload (after `registerSystemAccount`): the exception propagates to the caller; the previous
-  maps and Trino pool credentials stay in use (build-then-swap).
+- Runtime reload (after `registerSystemAccount`): the exception propagates to the caller. If loading
+  the accounts, reading a secret or the Trino test fails, the previous snapshot and Trino pool
+  credentials stay in use (build-then-swap). If only the data management configuration reload fails,
+  the new snapshot (and Trino credentials) stay published.
 - Not-configured cases: Trino disabled → no `TRINO` read, no connect (FR-009); no `AWS` row → no AWS
   read (FR-010).
-- In-flight transfers keep the credentials they started with; old AWS key must stay active until all 3
-  apps have reloaded (Admin Guide rotation procedure).
+- In-flight transfers keep the credentials they started with; the old AWS key must stay active until
+  all 3 apps have reloaded, in-flight transfers have finished, and presigned upload and download URLs already issued with the old key have expired (the longest configured URL expiration, e.g. the S3 configuration's `UPLOAD_REQUEST_URL_EXPIRATION` hours, after the last app reload) or been replaced (Admin Guide and
+  `AWS IAM Key Rotation.docx` rotation procedure).
 - Mixed-version rollout (e.g. DEV1 migrated, DEV2 still on the previous release, sharing one key): a
   rotation that updates only `<prefix>/AWS` leaves the old-format secret stale. Until every consumer has
   migrated, either update both secret formats and reload every app (new and previous release) before
   the old key is deactivated, or defer the rotation.
 - Rollback: redeploy the previous release with its old properties, old-format secrets and `AWS` row
   credentials (it reads the old secret with them), which are kept until every environment has migrated
-  and the rollback window has closed (spec Operational Impact).
+  and the rollback window has closed (spec Operational Impact). The new release no longer refreshes the
+  row, so a rotation can leave it holding the old key. Until the rollback window closes, do not
+  deactivate the key stored in the `AWS` row (keep the old-format AWS secret updated with the current
+  key, so a rolled-back app reads it and refreshes the row), and keep the old Trino credential valid or
+  update the `trino` secret with each Trino rotation; otherwise defer the rotation.
 
 ### Security
 
@@ -298,7 +308,8 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
   (6) update the key-rotation automation before its next run; (7) after every environment that uses
   the old secrets has migrated and the rollback window has closed, delete the old secrets; optionally
   make columns nullable and clear the AWS row (not earlier: the previous release needs the row). Until
-  then, key rotations must update both secret formats and reload all apps, or be deferred.
+  then, rotations must update both secret formats, reload all apps and keep the key stored in the
+  `AWS` row and the old Trino credential valid, or be deferred (§ Failure Handling).
 
 ## Complexity Tracking
 

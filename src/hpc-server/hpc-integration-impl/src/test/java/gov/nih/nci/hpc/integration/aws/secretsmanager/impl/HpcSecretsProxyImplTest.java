@@ -195,7 +195,7 @@ public class HpcSecretsProxyImplTest {
 		stubSecret("{\"password\":\"" + PASSWORD + "\"}");
 
 		HpcException e = assertConfigurationError(HpcIntegratedSystem.AWS, "DEV/AWS");
-		assertTrue(e.getMessage().contains("key: username"));
+		assertTrue(e.getMessage().contains("is missing key: username"));
 	}
 
 	/**
@@ -208,7 +208,7 @@ public class HpcSecretsProxyImplTest {
 		stubSecret("{\"username\":\"" + USERNAME + "\",\"password\":\"\"}");
 
 		HpcException e = assertConfigurationError(HpcIntegratedSystem.AWS, "DEV/AWS");
-		assertTrue(e.getMessage().contains("key: password"));
+		assertTrue(e.getMessage().contains("has an empty value for key: password"));
 	}
 
 	/**
@@ -221,7 +221,7 @@ public class HpcSecretsProxyImplTest {
 		stubSecret("{\"username\":\"" + USERNAME + "\",\"password\":12345}");
 
 		HpcException e = assertConfigurationError(HpcIntegratedSystem.AWS, "DEV/AWS");
-		assertTrue(e.getMessage().contains("key: password"));
+		assertTrue(e.getMessage().contains("has a non-string value for key: password"));
 		assertFalse(e.getMessage().contains("12345"));
 	}
 
@@ -387,6 +387,21 @@ public class HpcSecretsProxyImplTest {
 			HpcException e = assertThrows(HpcException.class, () -> newProxy(prefix));
 			assertEquals(HpcErrorType.SPRING_CONFIGURATION_ERROR, e.getErrorType());
 		}
+	}
+
+	/**
+	 * Whitespace around the environment prefix (e.g. a trailing space in the properties file) is
+	 * removed from the secret name.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testPrefixTrimmed() throws HpcException {
+		stubSecret(VALID_SECRET);
+
+		newProxy(" DEV ").getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+
+		assertEquals("DEV/AWS", requestedSecretName());
 	}
 
 	/**

@@ -99,10 +99,10 @@
 	
 	<!-- Dependencies of hpcSystemAccountLocator (secrets store and Trino connection) -->
 	<bean id="hpcSecretsProxy" class="org.mockito.Mockito" factory-method="mock">
-		<constructor-arg value="gov.nih.nci.hpc.integration.HpcSecretsProxy" />
+		<constructor-arg type="java.lang.Class" value="gov.nih.nci.hpc.integration.HpcSecretsProxy" />
 	</bean>
 	<bean id="hpcTrinoConnectionDAO" class="org.mockito.Mockito" factory-method="mock">
-		<constructor-arg value="gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO" />
+		<constructor-arg type="java.lang.Class" value="gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO" />
 	</bean>
 	
 </beans>

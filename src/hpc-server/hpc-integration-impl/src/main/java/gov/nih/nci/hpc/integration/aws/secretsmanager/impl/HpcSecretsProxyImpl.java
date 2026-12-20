@@ -284,17 +284,24 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	private String getRequiredValue(JsonNode secret, String key, HpcIntegratedSystem system,
 			String secretName) throws HpcException {
 		JsonNode value = secret.get(key);
-		if (value == null || !value.isTextual() || value.textValue().isEmpty()) {
-			throw configurationError(system, secretName, "is missing or has an empty value for key: " + key);
+		if (value == null) {
+			throw configurationError(system, secretName, "is missing key: " + key);
+		}
+		if (!value.isTextual()) {
+			throw configurationError(system, secretName, "has a non-string value for key: " + key);
+		}
+		if (value.textValue().isEmpty()) {
+			throw configurationError(system, secretName, "has an empty value for key: " + key);
 		}
 		return value.textValue();
 	}
 
 	/**
-	 * Validate the environment prefix of the secret names.
+	 * Validate the environment prefix of the secret names. Surrounding whitespace (e.g. a trailing
+	 * space in the properties file) is removed.
 	 *
 	 * @param environmentPrefix The environment prefix.
-	 * @return The environment prefix.
+	 * @return The trimmed environment prefix.
 	 * @throws HpcException (SPRING_CONFIGURATION_ERROR) If the prefix is blank or contains a '/'.
 	 */
 	private static String validateEnvironmentPrefix(String environmentPrefix) throws HpcException {
@@ -304,7 +311,7 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 							+ environmentPrefix,
 					HpcErrorType.SPRING_CONFIGURATION_ERROR);
 		}
-		return environmentPrefix;
+		return environmentPrefix.trim();
 	}
 
 	/**

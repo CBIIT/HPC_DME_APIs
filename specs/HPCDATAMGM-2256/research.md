@@ -97,8 +97,9 @@ they are based on.
      that secret's `username`/`password` on **copies** of those accounts (all maps where the AWS row
      appears); otherwise do not read the AWS secret.
   3. If `hpc.dao.trino.available=true`, read the `TRINO` secret and pass it to the Trino DAO (D6).
-  4. Only when all steps succeed, publish the new maps by assigning `volatile` fields; then
-     `dataMgmtConfigLocator.reload()` as today.
+  4. Only when all steps succeed, publish the new maps as one immutable snapshot (a single
+     `volatile` field; `reload()` is `synchronized`); then `dataMgmtConfigLocator.reload()` as today.
+     If that last call fails, the new snapshot stays published.
   Remove `refreshAwsSecret()`, all v1 imports, json-simple use, `secretName`, `useSecretsManager`, the
   `TRINO_*` constants, the `BasicDataSource` field and every `systemAccountDAO.update` call.
 - **Rationale**: FR-002, FR-008, FR-010, FR-013, FR-015, TN-001, TN-003, and the spec edge case that a
