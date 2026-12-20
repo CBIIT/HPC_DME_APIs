@@ -17,7 +17,7 @@ HpcIntegratedSystemAccount getSystemAccountCredentials(HpcIntegratedSystem syste
 | Name | Built by the implementation per [secret-format-and-naming.md](./secret-format-and-naming.md) |
 | Errors | `HpcException` with `SPRING_CONFIGURATION_ERROR` for not found, access denied, store unreachable or host AWS credentials not loadable / SDK error, no `SecretString`, invalid JSON, non-object, missing/empty/non-string `username` or `password`, extra key |
 | Error message | Contains system, secret name and (where applicable) key name; never a value; never the SDK/Jackson message text |
-| Logging | Info/debug with secret name only |
+| Logging | Info/debug with the secret name and, on a read, its version ID only (`Read secret <name> (version <id>)`); never values |
 | Thread safety | Safe for concurrent calls (SDK v2 client is thread-safe) |
 | Implementations | `gov.nih.nci.hpc.integration.aws.secretsmanager.impl.HpcSecretsProxyImpl` (AWS Secrets Manager, SDK v2, `DefaultCredentialsProvider`). A future store = new class, same interface, change bean `hpcSecretsProxy`'s class |
 

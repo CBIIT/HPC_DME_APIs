@@ -270,7 +270,8 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 					+ " could not be loaded", HpcErrorType.SPRING_CONFIGURATION_ERROR);
 		}
 
-		logger.info("Read secret {}", secretName);
+		// The version ID (not a secret) shows which version of a shared secret an app loaded.
+		logger.info("Read secret {} (version {})", secretName, response.versionId());
 		return parseCredentials(system, secretName, response.secretString());
 	}
 
