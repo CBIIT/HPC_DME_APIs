@@ -362,7 +362,8 @@ public class HpcSecretsProxyImplTest {
 	}
 
 	/**
-	 * A blank or '/'-containing discriminator is rejected as invalid input.
+	 * A blank discriminator, or one with a '/' or a character not allowed in a secret name (e.g. a
+	 * space), is rejected as invalid input.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
@@ -370,7 +371,7 @@ public class HpcSecretsProxyImplTest {
 	public void testInvalidDiscriminator() throws HpcException {
 		HpcSecretsProxyImpl proxy = newProxy(PREFIX);
 
-		for (String discriminator : new String[] { null, "", " ", "a/b" }) {
+		for (String discriminator : new String[] { null, "", " ", "a/b", "app 1", " app1", "app#1" }) {
 			HpcException e = assertThrows(HpcException.class,
 					() -> proxy.getSystemAccountCredentials(HpcIntegratedSystem.GLOBUS, discriminator));
 			assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, e.getErrorType());

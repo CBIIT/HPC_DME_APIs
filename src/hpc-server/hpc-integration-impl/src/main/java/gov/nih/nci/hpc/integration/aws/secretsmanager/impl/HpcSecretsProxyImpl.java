@@ -61,8 +61,9 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	// The separator of the secret name parts.
 	private static final String NAME_SEPARATOR = "/";
 
-	// The characters allowed in the environment prefix: the secret name characters except the separator.
-	private static final Pattern ENVIRONMENT_PREFIX_PATTERN = Pattern.compile("[A-Za-z0-9_+=.@-]+");
+	// The characters allowed in a secret name part (the environment prefix or a discriminator): the
+	// secret name characters except the separator.
+	private static final Pattern NAME_PART_PATTERN = Pattern.compile("[A-Za-z0-9_+=.@-]+");
 
 	// ---------------------------------------------------------------------//
 	// Instance members
@@ -210,8 +211,8 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 		if (system == null) {
 			throw new HpcException("Null integrated system", HpcErrorType.INVALID_REQUEST_INPUT);
 		}
-		if (StringUtils.isBlank(discriminator) || discriminator.contains(NAME_SEPARATOR)) {
-			throw new HpcException("Invalid secret discriminator: " + discriminator,
+		if (discriminator == null || !NAME_PART_PATTERN.matcher(discriminator).matches()) {
+			throw new HpcException("Invalid secret discriminator (letters, digits and _+=.@- only): " + discriminator,
 					HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 		return getCredentials(system,
@@ -313,7 +314,7 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	 */
 	private static String validateEnvironmentPrefix(String environmentPrefix) throws HpcException {
 		String prefix = StringUtils.trimToEmpty(environmentPrefix);
-		if (!ENVIRONMENT_PREFIX_PATTERN.matcher(prefix).matches()) {
+		if (!NAME_PART_PATTERN.matcher(prefix).matches()) {
 			throw new HpcException("Invalid hpc.integration.secrets.environmentPrefix (letters, digits and "
 					+ "_+=.@- only, no '/'): '" + environmentPrefix + "'", HpcErrorType.SPRING_CONFIGURATION_ERROR);
 		}

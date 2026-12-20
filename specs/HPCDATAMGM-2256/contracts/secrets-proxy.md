@@ -12,7 +12,7 @@ HpcIntegratedSystemAccount getSystemAccountCredentials(HpcIntegratedSystem syste
 
 | Aspect | Contract |
 |--------|----------|
-| Input | `system` non-null; `discriminator` non-blank without `/` (overload only). Invalid → `INVALID_REQUEST_INPUT` |
+| Input | `system` non-null; `discriminator` non-blank, letters, digits and `_+=.@-` only, no `/` (overload only). Invalid → `INVALID_REQUEST_INPUT` |
 | Output | New `HpcIntegratedSystemAccount` with `username`, `password` (verbatim), `integratedSystem = system`; never null |
 | Name | Built by the implementation per [secret-format-and-naming.md](./secret-format-and-naming.md) |
 | Errors | `HpcException` with `SPRING_CONFIGURATION_ERROR` for not found, access denied, store unreachable or host AWS credentials not loadable / SDK error, no `SecretString`, invalid JSON, non-object, missing/empty/non-string `username` or `password`, extra key |

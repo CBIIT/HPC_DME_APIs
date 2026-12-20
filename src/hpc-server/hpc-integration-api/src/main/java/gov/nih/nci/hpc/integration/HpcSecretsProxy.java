@@ -39,7 +39,8 @@ public interface HpcSecretsProxy {
 	 * <code>&lt;environment prefix&gt;/&lt;system&gt;/&lt;discriminator&gt;</code>.
 	 *
 	 * @param system        The integrated system.
-	 * @param discriminator The discriminator of the account within the system (non-blank, no '/').
+	 * @param discriminator The discriminator of the account within the system (letters, digits and
+	 *                      _+=.@- only, as allowed in a secret name, no '/').
 	 * @return A new account with the username, password and integrated system set.
 	 * @throws HpcException If the system or discriminator is invalid (INVALID_REQUEST_INPUT), or if
 	 *                      the secret can't be read or doesn't hold valid credentials

@@ -292,7 +292,7 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
 - Secrets handling: values never logged or put in exception messages; SDK/Jackson exception messages
   not echoed; removes the existing raw-secret log line and DB write-back; Trino password removed from
   properties; `HpcSecretsProxyImplTest` asserts no value appears in messages.
-- Input validation: prefix (non-blank, letters, digits and `_+=.@-` only (no `/`)) and discriminator (non-blank, no `/`) validated; secret structure strictly
+- Input validation: prefix (non-blank, letters, digits and `_+=.@-` only (no `/`)) and discriminator (same characters, not trimmed) validated; secret structure strictly
   validated.
 - Dependencies: adds `software.amazon.awssdk:secretsmanager` from the already-used v2 BOM (2.54.12, same
   CVE posture as the existing v2 modules); removes v1 `aws-java-sdk-secretsmanager`; test-only JUnit/
