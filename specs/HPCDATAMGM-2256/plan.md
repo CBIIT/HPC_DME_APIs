@@ -167,7 +167,7 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
 |----------------|--------------|--------|---------|
 | hpc-server/hpc-domain-types | `HpcUserTypes.xsd` | modified | Add `TRINO` to `HpcIntegratedSystem` (TN-002) |
 | hpc-server/hpc-integration-api | `HpcSecretsProxy` | new | `getSystemAccountCredentials(system)` and `(system, discriminator)` → `HpcIntegratedSystemAccount` (username/password, `integratedSystem` set); `throws HpcException` |
-| hpc-server/hpc-integration-impl | `aws.secretsmanager.impl.HpcSecretsProxyImpl` | new | SDK v2 client (DefaultCredentialsProvider, region); constructor args prefix + region; validate prefix (non-blank, no `/`); build name; `GetSecretValue`; strict Jackson parse; map every failure to `SPRING_CONFIGURATION_ERROR` naming system/secret/key, never values or SDK messages that could include values; log info "Read secret <name>" without values. Package-private parse method for unit tests |
+| hpc-server/hpc-integration-impl | `aws.secretsmanager.impl.HpcSecretsProxyImpl` | new | SDK v2 client (DefaultCredentialsProvider, region); constructor args prefix + region; validate prefix (non-blank, letters, digits and `_+=.@-` only (no `/`)); build name; `GetSecretValue`; strict Jackson parse; map every failure to `SPRING_CONFIGURATION_ERROR` naming system/secret/key, never values or SDK messages that could include values; log info "Read secret <name>" without values. Package-private parse method for unit tests |
 | hpc-server/hpc-integration-impl | `s3.v1.impl.*` → `aws.s3.v1.impl.*`; `s3.v2.impl.*` → `aws.s3.v2.impl.*` | moved | Package convention `integration.<party>.<service>[.<version>].impl` (research D11); `git mv` + `package` lines only |
 | hpc-server/hpc-integration-impl | `pom.xml` | modified | + `software.amazon.awssdk:secretsmanager`; + JUnit 5/Mockito test deps |
 | hpc-server/hpc-integration-impl | `hpc-integration-beans-configuration.xml` | modified | Bean `hpcSecretsProxy` with `${hpc.integration.secrets.environmentPrefix}`, `${hpc.service.systemAccount.aws.region}`; S3 bean class names → `aws.s3.v2.impl` (and the commented-out v1 beans → `aws.s3.v1.impl`) |
@@ -292,7 +292,7 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
 - Secrets handling: values never logged or put in exception messages; SDK/Jackson exception messages
   not echoed; removes the existing raw-secret log line and DB write-back; Trino password removed from
   properties; `HpcSecretsProxyImplTest` asserts no value appears in messages.
-- Input validation: prefix and discriminator validated (non-blank, no `/`); secret structure strictly
+- Input validation: prefix (non-blank, letters, digits and `_+=.@-` only (no `/`)) and discriminator (non-blank, no `/`) validated; secret structure strictly
   validated.
 - Dependencies: adds `software.amazon.awssdk:secretsmanager` from the already-used v2 BOM (2.54.12, same
   CVE posture as the existing v2 modules); removes v1 `aws-java-sdk-secretsmanager`; test-only JUnit/

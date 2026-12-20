@@ -9,6 +9,7 @@
 package gov.nih.nci.hpc.integration.aws.secretsmanager.impl;
 
 import java.util.Iterator;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -60,6 +61,9 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	// The separator of the secret name parts.
 	private static final String NAME_SEPARATOR = "/";
 
+	// The characters allowed in the environment prefix: the secret name characters except the separator.
+	private static final Pattern ENVIRONMENT_PREFIX_PATTERN = Pattern.compile("[A-Za-z0-9_+=.@-]+");
+
 	// ---------------------------------------------------------------------//
 	// Instance members
 	// ---------------------------------------------------------------------//
@@ -90,7 +94,7 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	 * Constructor for Spring Dependency Injection. Builds an AWS Secrets Manager client using the
 	 * default AWS credentials provider chain (e.g. the host's IAM role).
 	 *
-	 * @param environmentPrefix The environment prefix of the secret names (non-blank, no '/').
+	 * @param environmentPrefix The environment prefix of the secret names (letters, digits, _+=.@-).
 	 * @param region            The AWS region of the secrets store.
 	 * @throws HpcException If the prefix or region is invalid, or the client can't be built.
 	 */
@@ -112,7 +116,7 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	/**
 	 * Constructor with a given AWS Secrets Manager client (used by unit tests).
 	 *
-	 * @param environmentPrefix    The environment prefix of the secret names (non-blank, no '/').
+	 * @param environmentPrefix    The environment prefix of the secret names (letters, digits, _+=.@-).
 	 * @param secretsManagerClient The AWS Secrets Manager client.
 	 * @throws HpcException If the prefix is invalid or the client is null.
 	 */
@@ -302,16 +306,17 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	 *
 	 * @param environmentPrefix The environment prefix.
 	 * @return The trimmed environment prefix.
-	 * @throws HpcException (SPRING_CONFIGURATION_ERROR) If the prefix is blank or contains a '/'.
+	 * @throws HpcException (SPRING_CONFIGURATION_ERROR) If the trimmed prefix is empty or has a
+	 *                      character not allowed in a secret name or a '/' (e.g. the bundled
+	 *                      "&lt; Configure Me &gt;" placeholder).
 	 */
 	private static String validateEnvironmentPrefix(String environmentPrefix) throws HpcException {
-		if (StringUtils.isBlank(environmentPrefix) || environmentPrefix.contains(NAME_SEPARATOR)) {
-			throw new HpcException(
-					"Invalid secrets store environment prefix (must be non-blank without '/'): "
-							+ environmentPrefix,
-					HpcErrorType.SPRING_CONFIGURATION_ERROR);
+		String prefix = StringUtils.trimToEmpty(environmentPrefix);
+		if (!ENVIRONMENT_PREFIX_PATTERN.matcher(prefix).matches()) {
+			throw new HpcException("Invalid hpc.integration.secrets.environmentPrefix (letters, digits and "
+					+ "_+=.@- only, no '/'): '" + environmentPrefix + "'", HpcErrorType.SPRING_CONFIGURATION_ERROR);
 		}
-		return environmentPrefix.trim();
+		return prefix;
 	}
 
 	/**

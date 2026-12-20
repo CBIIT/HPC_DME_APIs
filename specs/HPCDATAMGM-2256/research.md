@@ -65,7 +65,7 @@ they are based on.
 - **Decision**: Name = `<prefix>/<HpcIntegratedSystem value>[/<discriminator>]`, e.g. `DEV/TRINO`,
   `DEV/AWS`; later `DEV/GLOBUS/<discriminator>` (2265). The prefix comes from a **new non-secret
   property** `hpc.integration.secrets.environmentPrefix`, required in all 3 properties files; it must be
-  non-blank and must not contain `/`. The proxy (not the consumer) builds the name, so a different store
+  non-blank, letters, digits and `_+=.@-` only (no `/`). The proxy (not the consumer) builds the name, so a different store
   can apply its own path rules.
 - **Rationale**: TN-004/TN-005/TN-006/FR-003/FR-004/FR-007. No existing environment property exists.
   `/` separators let the read identity's IAM policy be scoped to `arn:...:secret:<prefix>/*`.

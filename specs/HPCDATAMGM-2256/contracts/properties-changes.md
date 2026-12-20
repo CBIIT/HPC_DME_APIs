@@ -7,7 +7,7 @@ Applies to all 3 files: `hpc-ws-rs-impl/.../hpc-server.properties`, `hpc-schedul
 
 | Property | Change | Notes |
 |----------|--------|-------|
-| `hpc.integration.secrets.environmentPrefix` | **added**, required | Non-secret; e.g. `DEV`; non-blank, no `/`; surrounding whitespace is trimmed |
+| `hpc.integration.secrets.environmentPrefix` | **added**, required | Non-secret; e.g. `DEV`; non-blank, letters, digits and `_+=.@-` only (no `/`); surrounding whitespace is trimmed; the bundled `< Configure Me >` fails startup |
 | `hpc.service.systemAccount.aws.region` | kept | Region of the secrets store |
 | `hpc.service.systemAccount.aws.secretName` | **removed** | Names are computed (TN-004) |
 | `hpc.service.systemAccount.aws.useSecretsManager` | **removed** | Secrets store always used (TN-001) |

@@ -29,7 +29,7 @@ only if `hpc.dao.trino.available=true`).
 |-----------|------|
 | Source | Property `hpc.integration.secrets.environmentPrefix` in all 3 properties files (non-secret) |
 | Values | e.g. `DEV` (DEV1 + DEV2), `UAT` (UAT1 + UAT2), `PROD` |
-| Validation | Non-blank and no `/`; otherwise bean creation fails (`SPRING_CONFIGURATION_ERROR`) |
+| Validation | Non-blank, letters, digits and `_+=.@-` only (no `/`); otherwise bean creation fails (`SPRING_CONFIGURATION_ERROR`) |
 | Relationship | Same prefix → same secrets (FR-007); IAM read identity scoped to `<prefix>/*` |
 
 ## `HpcIntegratedSystem` (hpc-domain-types, `HpcUserTypes.xsd`)

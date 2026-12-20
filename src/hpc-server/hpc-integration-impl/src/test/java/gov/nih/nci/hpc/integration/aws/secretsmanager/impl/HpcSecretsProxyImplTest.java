@@ -379,14 +379,21 @@ public class HpcSecretsProxyImplTest {
 	}
 
 	/**
-	 * A blank or '/'-containing environment prefix fails the proxy creation.
+	 * A blank environment prefix, one with a '/' or a character not allowed in a secret name (e.g. the
+	 * bundled placeholder) fails the proxy creation, naming the property.
+	 *
+	 * @throws HpcException on unexpected failure.
 	 */
 	@Test
-	public void testInvalidPrefix() {
-		for (String prefix : new String[] { null, "", " ", "DEV/X" }) {
+	public void testInvalidPrefix() throws HpcException {
+		for (String prefix : new String[] { null, "", " ", "DEV/X", "< Configure Me >", "DEV X" }) {
 			HpcException e = assertThrows(HpcException.class, () -> newProxy(prefix));
 			assertEquals(HpcErrorType.SPRING_CONFIGURATION_ERROR, e.getErrorType());
+			assertTrue(e.getMessage().contains("hpc.integration.secrets.environmentPrefix"));
 		}
+		stubSecret(VALID_SECRET);
+		newProxy("dev_1+=.@-").getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+		assertEquals("dev_1+=.@-/AWS", requestedSecretName());
 	}
 
 	/**
