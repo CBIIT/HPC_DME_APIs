@@ -82,7 +82,7 @@ locator logic. No Postman change (no endpoint change, plan § API Design).
 - [X] T026 [P] [US1] Create `hpc-dao-impl/src/test/java/gov/nih/nci/hpc/dao/oracle/impl/HpcSystemAccountDAOImplTest.java`: row mapper with null and empty `PASSWORD` → `password == null` and no decrypt call; non-empty `PASSWORD` → decrypted value
 - [X] T027 [P] [US1] Create `hpc-dao-impl/src/test/java/gov/nih/nci/hpc/dao/trino/impl/HpcTrinoConnectionDAOImplTest.java`: `connect` sets username and password on the data source, restarts it, opens and closes one connection
 
-**Checkpoint**: `mvn -B -pl hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am test -Dtest='HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcSystemAccountLocatorTest' -Dsurefire.failIfNoSpecifiedTests=false` passes; US1 deployable to DEV1
+**Checkpoint**: `mvn -B -pl hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am package -Dtest='HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcSystemAccountLocatorTest' -Dsurefire.failIfNoSpecifiedTests=false` passes; US1 deployable to DEV1
 
 ---
 

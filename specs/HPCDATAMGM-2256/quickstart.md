@@ -12,7 +12,7 @@ See [plan.md](./plan.md), [contracts/](./contracts/) and [data-model.md](./data-
 
 ```bash
 cd src/hpc-server
-mvn -B -pl hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am test \
+mvn -B -pl hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am package \
   -Dtest='HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcSystemAccountLocatorTest' \
   -Dsurefire.failIfNoSpecifiedTests=false
 mvn -B clean install    # full build

@@ -10,6 +10,7 @@ package gov.nih.nci.hpc.dao.trino.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.times;
@@ -123,8 +124,8 @@ public class HpcTrinoConnectionDAOImplTest {
 	}
 
 	/**
-	 * A failed test connection is reported as a database error without the credentials or the
-	 * driver message.
+	 * A failed test connection is reported as a database error without the credentials, the driver
+	 * message or the driver exception as its cause.
 	 *
 	 * @throws Exception on unexpected failure.
 	 */
@@ -138,6 +139,7 @@ public class HpcTrinoConnectionDAOImplTest {
 		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
 		assertFalse(e.getMessage().contains(USERNAME));
 		assertFalse(e.getMessage().contains(PASSWORD));
+		assertNull(e.getCause());
 		verify(dataSource, times(1)).restart();
 	}
 

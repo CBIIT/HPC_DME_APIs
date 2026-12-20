@@ -88,9 +88,11 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 
 			} catch (SQLException e) {
 				restorePreviousCredentials(previousUsername, previousPassword);
-				// The driver message is not included, so a credential value can't leak into the message.
+				logger.error("Trino DB test connection failed (SQL state: {}, error code: {})", e.getSQLState(),
+						e.getErrorCode());
+				// The driver exception is not included, so a credential value can't leak into the error.
 				throw new HpcException("Failed to connect to Trino DB. Check the Trino secret and connection config",
-						HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST, e);
+						HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST);
 			}
 		}
 	}
