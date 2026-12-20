@@ -259,7 +259,9 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
 - Registration (`registerSystemAccount`): the DB write commits immediately (no transaction), so
   `addSystemAccount` first reads the AWS secret when the account is an AWS account
   (`HpcSystemAccountLocator.validateSecretCredentials`); an unreadable or invalid AWS secret rejects
-  the request before the row is written, so the next reload or restart doesn't fail on it.
+  the request before the row is written, so the next reload or restart doesn't fail on it. The keys
+  sent are stored in the row but not used by this release; until the rollback window closes, send
+  the current valid AWS key, never placeholders (see Rollback).
 - Runtime reload (after `registerSystemAccount`): the exception propagates to the caller. If loading
   the accounts, reading a secret or the Trino test fails, the previous snapshot and Trino pool
   credentials stay in use (build-then-swap). If only the data management configuration reload fails,
@@ -279,7 +281,9 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
   row, so a rotation can leave it holding the old key. Until the rollback window closes, do not
   deactivate the key stored in the `AWS` row (keep the old-format AWS secret updated with the current
   key, so a rolled-back app reads it and refreshes the row), and keep the old Trino credential valid or
-  update the `trino` secret with each Trino rotation; otherwise defer the rotation.
+  update the `trino` secret with each Trino rotation; otherwise defer the rotation. Registering the `AWS`
+  account overwrites the row's credentials, so during the window register it only with the current
+  valid key.
 
 ### Security
 

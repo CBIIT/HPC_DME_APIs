@@ -49,6 +49,9 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 	// The test query timeout (seconds).
 	private static final int TEST_QUERY_TIMEOUT_SECONDS = 30;
 
+	// The maximum number of exception causes named in a failure log.
+	private static final int MAX_CAUSE_DEPTH = 10;
+
 	// ---------------------------------------------------------------------//
 	// Instance members
 	// ---------------------------------------------------------------------//
@@ -87,8 +90,8 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 				statement.execute(TEST_QUERY_SQL);
 
 			} catch (SQLException e) {
-				logger.error("Trino DB test connection failed (SQL state: {}, error code: {})", e.getSQLState(),
-						e.getErrorCode());
+				logger.error("Trino DB test connection failed (SQL state: {}, error code: {}, causes: {})",
+						e.getSQLState(), e.getErrorCode(), causeChain(e));
 				// The driver exception is not included, so a credential value can't leak into the error.
 				throw new HpcException("Failed to connect to Trino DB. Check the Trino secret and connection config",
 						HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST);
@@ -111,8 +114,8 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 
 			} catch (SQLException e) {
 				restorePreviousCredentials(previousUsername, previousPassword);
-				logger.error("Trino DB pool restart failed (SQL state: {}, error code: {})", e.getSQLState(),
-						e.getErrorCode());
+				logger.error("Trino DB pool restart failed (SQL state: {}, error code: {}, causes: {})",
+						e.getSQLState(), e.getErrorCode(), causeChain(e));
 				throw new HpcException("Failed to restart the Trino DB connection pool",
 						HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST);
 			}
@@ -150,6 +153,25 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 			throw new SQLException("The Trino JDBC driver does not accept the configured URL");
 		}
 		return connection;
+	}
+
+	/**
+	 * Name the exception classes in a cause chain, e.g. to tell a network or TLS failure from a
+	 * rejected credential. Exception messages are left out, since a driver message may contain a
+	 * credential value. At most MAX_CAUSE_DEPTH causes are named, and a cycle ends the chain.
+	 *
+	 * @param e The exception.
+	 * @return The class names, e.g. "java.sql.SQLException &lt; java.io.IOException".
+	 */
+	static String causeChain(Throwable e) {
+		StringBuilder chain = new StringBuilder(e.getClass().getName());
+		Throwable cause = e.getCause();
+		for (int depth = 0; cause != null && cause != e && depth < MAX_CAUSE_DEPTH; depth++) {
+			chain.append(" < ").append(cause.getClass().getName());
+			e = cause;
+			cause = cause.getCause();
+		}
+		return chain.toString();
 	}
 
 	// ---------------------------------------------------------------------//
