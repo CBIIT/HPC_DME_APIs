@@ -112,6 +112,46 @@ public class HpcTrinoConnectionDAOImplTest {
 	}
 
 	/**
+	 * An open pool that already uses the same credentials is not restarted, so concurrent Trino
+	 * queries are not interrupted. The credentials are still verified with the test query.
+	 *
+	 * @throws Exception on unexpected failure.
+	 */
+	@Test
+	public void testConnectUnchangedCredentialsSkipsRestart() throws Exception {
+		doReturn(connection).when(trinoConnectionDAO).openTestConnection(USERNAME, PASSWORD);
+		when(connection.createStatement()).thenReturn(statement);
+		when(dataSource.getUsername()).thenReturn(USERNAME);
+		when(dataSource.getPassword()).thenReturn(PASSWORD);
+		when(dataSource.isClosed()).thenReturn(false);
+
+		trinoConnectionDAO.connect(USERNAME, PASSWORD);
+
+		verify(statement).execute("SELECT 1");
+		verify(dataSource, never()).setUsername(anyString());
+		verify(dataSource, never()).setPassword(anyString());
+		verify(dataSource, never()).restart();
+	}
+
+	/**
+	 * A closed pool is restarted even when the credentials are unchanged.
+	 *
+	 * @throws Exception on unexpected failure.
+	 */
+	@Test
+	public void testConnectClosedPoolRestarts() throws Exception {
+		doReturn(connection).when(trinoConnectionDAO).openTestConnection(USERNAME, PASSWORD);
+		when(connection.createStatement()).thenReturn(statement);
+		when(dataSource.getUsername()).thenReturn(USERNAME);
+		when(dataSource.getPassword()).thenReturn(PASSWORD);
+		when(dataSource.isClosed()).thenReturn(true);
+
+		trinoConnectionDAO.connect(USERNAME, PASSWORD);
+
+		verify(dataSource).restart();
+	}
+
+	/**
 	 * Credentials rejected by the test query (the driver connects lazily) fail the connect and are
 	 * never applied to the pool, so concurrent pool users keep the current credentials.
 	 *
@@ -181,7 +221,7 @@ public class HpcTrinoConnectionDAOImplTest {
 	}
 
 	/**
-	 * The test connection uses the pool's driver and URL, outside the pool.
+	 * The test connection uses the pool's registered driver and URL, outside the pool.
 	 *
 	 * @throws Exception on unexpected failure.
 	 */

@@ -115,8 +115,8 @@ they are based on.
 - **Decision**: Add a DAO API `gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO` with
   `void connect(String username, String password) throws HpcException`, implemented by
   `gov.nih.nci.hpc.dao.trino.impl.HpcTrinoConnectionDAOImpl` (bean `hpcTrinoConnectionDAO`), which, in
-  `synchronized` on the data source, sets the credentials on `hpcTrinoDataSource`, `restart()`s it and
-  tests a connection, throwing `DATABASE_ERROR`/`VAST` on failure (message without values). The locator
+  `synchronized` on the data source, tests the credentials with `SELECT 1` on a separate connection, then
+  sets them on `hpcTrinoDataSource` and `restart()`s it (skipped when the open pool already uses them), throwing `DATABASE_ERROR`/`VAST` on failure (message without values). The locator
   (app layer) calls it after reading the `TRINO` secret. Remove `username`/`password` from the
   `hpcTrinoDataSource` bean, and remove `init-method="dbConnect"` and `depends-on` from
   `hpcTrinoAutoTieringDAO` (its private `dbConnect` is deleted; the connection test now runs in

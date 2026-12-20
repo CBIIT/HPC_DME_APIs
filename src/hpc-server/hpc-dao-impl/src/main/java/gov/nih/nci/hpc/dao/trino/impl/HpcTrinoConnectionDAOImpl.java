@@ -10,8 +10,10 @@ package gov.nih.nci.hpc.dao.trino.impl;
 
 import java.sql.Connection;
 import java.sql.Driver;
+import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Objects;
 import java.util.Properties;
 
 import org.apache.commons.dbcp2.BasicDataSource;
@@ -30,7 +32,8 @@ import gov.nih.nci.hpc.exception.HpcException;
  *
  * <p>Verifies the Trino credentials (read from the secrets store) with a test query on a separate
  * connection, then applies them to the Trino (VAST catalog) connection pool. The pool never uses
- * credentials that failed the test query.
+ * credentials that failed the test query, and an open pool is not restarted when the credentials
+ * are unchanged.
  *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
@@ -93,6 +96,13 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 
 			final String previousUsername = dataSource.getUsername();
 			final String previousPassword = dataSource.getPassword();
+			if (!dataSource.isClosed() && Objects.equals(username, previousUsername)
+					&& Objects.equals(password, previousPassword)) {
+				// A restart would discard the pool and interrupt concurrent Trino queries.
+				logger.info("Trino DB credentials unchanged, the connection pool is not restarted");
+				return;
+			}
+
 			dataSource.setUsername(username);
 			dataSource.setPassword(password);
 			try {
@@ -114,7 +124,9 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 	// ---------------------------------------------------------------------//
 
 	/**
-	 * Open a connection to the pool's URL with the given credentials, outside the pool.
+	 * Open a connection to the pool's URL with the given credentials, outside the pool. The driver
+	 * registered with the DriverManager is reused, since each Trino driver instance holds its own HTTP
+	 * client resources.
 	 *
 	 * @param username The Trino user name.
 	 * @param password The Trino password.
@@ -122,13 +134,14 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 	 * @throws SQLException If the driver can't be loaded or the connection fails.
 	 */
 	Connection openTestConnection(String username, String password) throws SQLException {
-		final Driver driver;
 		try {
-			driver = (Driver) Class.forName(dataSource.getDriverClassName()).getDeclaredConstructor().newInstance();
+			// Loading the driver class registers the driver with the DriverManager.
+			Class.forName(dataSource.getDriverClassName());
 
-		} catch (ReflectiveOperationException | ClassCastException e) {
+		} catch (ClassNotFoundException e) {
 			throw new SQLException("Failed to load the Trino JDBC driver");
 		}
+		final Driver driver = DriverManager.getDriver(dataSource.getUrl());
 		Properties properties = new Properties();
 		properties.setProperty("user", username);
 		properties.setProperty("password", password);
