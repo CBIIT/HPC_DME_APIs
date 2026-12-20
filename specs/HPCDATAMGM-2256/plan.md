@@ -256,6 +256,10 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
 - Startup: any secret error (missing, access denied, unreachable, invalid format, extra key) or Trino
   connect failure throws from the locator's `init-method`, so the WAR fails to start with a message
   naming system, secret and key (FR-011).
+- Registration (`registerSystemAccount`): the DB write commits immediately (no transaction), so
+  `addSystemAccount` first reads the AWS secret when the account is an AWS account
+  (`HpcSystemAccountLocator.validateSecretCredentials`); an unreadable or invalid AWS secret rejects
+  the request before the row is written, so the next reload or restart doesn't fail on it.
 - Runtime reload (after `registerSystemAccount`): the exception propagates to the caller. If loading
   the accounts, reading a secret or the Trino test fails, the previous snapshot and Trino pool
   credentials stay in use (build-then-swap). If only the data management configuration reload fails,

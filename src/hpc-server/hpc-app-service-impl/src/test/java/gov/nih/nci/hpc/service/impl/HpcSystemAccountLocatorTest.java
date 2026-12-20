@@ -243,6 +243,24 @@ public class HpcSystemAccountLocatorTest {
 		verifyNoDBWrites();
 	}
 
+	/**
+	 * An AWS registration is checked against the AWS secret before it's saved, and an invalid AWS
+	 * secret rejects it; other registrations read no secret.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testValidateSecretCredentials() throws HpcException {
+		doThrow(new HpcException("Invalid AWS secret", HpcErrorType.UNEXPECTED_ERROR)).when(secretsProxy)
+				.getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+
+		assertThrows(HpcException.class, () -> systemAccountLocator.validateSecretCredentials(awsRow()));
+		systemAccountLocator.validateSecretCredentials(account(HpcIntegratedSystem.IRODS, "db-irods-user",
+				"db-irods-pass", null));
+
+		verify(secretsProxy, times(1)).getSystemAccountCredentials(any());
+	}
+
 	// ---------------------------------------------------------------------//
 	// Helper Methods
 	// ---------------------------------------------------------------------//

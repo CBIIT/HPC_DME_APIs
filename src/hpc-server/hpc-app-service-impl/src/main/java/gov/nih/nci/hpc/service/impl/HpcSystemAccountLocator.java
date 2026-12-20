@@ -196,6 +196,21 @@ public class HpcSystemAccountLocator {
 	}
 
 	/**
+	 * Verify that the secret a system account takes its credentials from on reload can be read, so a
+	 * registration that the next reload (or a restart) can't use is rejected before it's saved. Only
+	 * AWS accounts take their credentials from a secret; other accounts are not checked.
+	 *
+	 * @param account The system account to be saved.
+	 * @throws HpcException If the account is an AWS account and the AWS secret can't be read or is
+	 *                      invalid.
+	 */
+	public void validateSecretCredentials(HpcIntegratedSystemAccount account) throws HpcException {
+		if (account != null && HpcIntegratedSystem.AWS.equals(account.getIntegratedSystem())) {
+			secretsProxy.getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+		}
+	}
+
+	/**
 	 * Get system account.
 	 *
 	 * @param system The system to get the account for

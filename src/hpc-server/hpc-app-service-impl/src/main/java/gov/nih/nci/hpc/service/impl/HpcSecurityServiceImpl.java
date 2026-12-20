@@ -553,6 +553,9 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 			throw new HpcException("Invalid system account input", HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 
+		// The DB write commits immediately, so check the secret the account needs before writing it.
+		systemAccountLocator.validateSecretCredentials(account);
+
 		if (!account.getIntegratedSystem().equals(HpcIntegratedSystem.GLOBUS)
 				&& systemAccountDAO.getSystemAccount(account.getIntegratedSystem()) != null
 				&& !systemAccountDAO.getSystemAccount(account.getIntegratedSystem()).isEmpty()) {
