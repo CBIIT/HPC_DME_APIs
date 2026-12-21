@@ -237,7 +237,7 @@ public class HpcTrinoConnectionDAOImplTest {
 
 	/**
 	 * The failure log names the cause chain's exception classes, without messages, and stops at the
-	 * depth limit and on a cycle.
+	 * depth limit, which also bounds a cyclic chain.
 	 */
 	@Test
 	public void testCauseChain() {

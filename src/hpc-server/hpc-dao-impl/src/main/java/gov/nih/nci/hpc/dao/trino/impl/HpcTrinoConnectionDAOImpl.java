@@ -158,7 +158,8 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 	/**
 	 * Name the exception classes in a cause chain, e.g. to tell a network or TLS failure from a
 	 * rejected credential. Exception messages are left out, since a driver message may contain a
-	 * credential value. At most MAX_CAUSE_DEPTH causes are named, and a cycle ends the chain.
+	 * credential value. At most MAX_CAUSE_DEPTH causes are named, which also bounds a cyclic chain
+	 * (a cause that is its own cause ends the chain at once).
 	 *
 	 * @param e The exception.
 	 * @return The class names, e.g. "java.sql.SQLException &lt; java.io.IOException".
