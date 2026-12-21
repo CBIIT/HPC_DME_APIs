@@ -37,6 +37,17 @@ hooks:
       (asks first)
     condition: null
   after_implement:
+  - extension: hpc-pre-review
+    command: hpc-pre-review
+    enabled: true
+    optional: false
+    priority: 5
+    prompt: Self-review the branch against the constitution and the review guardrails
+      (secrets, runtime changes, rollout, runbooks, drift, commands, tests) and report
+      findings in chat before the PR is opened or updated.
+    description: Pre-PR self-review against the Copilot review guardrails (read-only
+      until fixes are accepted)
+    condition: null
   - extension: verify-tasks
     command: speckit.verify-tasks.run
     enabled: true
@@ -56,6 +67,17 @@ hooks:
     description: Amend the feature's spec, plan, and tasks from a gap report
     condition: null
   after_converge:
+  - extension: hpc-pre-review
+    command: hpc-pre-review
+    enabled: true
+    optional: false
+    priority: 5
+    prompt: Self-review the branch against the constitution and the review guardrails
+      (secrets, runtime changes, rollout, runbooks, drift, commands, tests) and report
+      findings in chat before the PR is opened or updated.
+    description: Pre-PR self-review against the Copilot review guardrails (read-only
+      until fixes are accepted)
+    condition: null
   - extension: verify-tasks
     command: speckit.verify-tasks.run
     enabled: true

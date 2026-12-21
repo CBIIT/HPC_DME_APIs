@@ -100,7 +100,8 @@ Examples of foundational tasks (adjust based on the plan):
 
 - [ ] T016 [P] [US1] Unit tests for app service logic in `src/hpc-server/hpc-app-service-impl/src/test/java/gov/nih/nci/hpc/service/impl/[Hpc*ServiceImplTest].java`
 - [ ] T017 [P] [US1] Unit tests for bus service logic in `src/hpc-server/hpc-bus-service-impl/src/test/java/gov/nih/nci/hpc/bus/impl/[Hpc*BusServiceImplTest].java`
-- [ ] T018 [P] [US1] Add/update Postman request in `src/hpc-postman/postman/collections/HPC Server API/[Folder]/[Request].request.yaml`
+- [ ] T018 [P] [US1] Add/update Postman request with test scripts asserting status and key response fields in `src/hpc-postman/postman/collections/HPC Server API/[Folder]/[Request].request.yaml`
+- [ ] T018a [P] [US1] Failure-path tests for each guarantee in plan.md Failure Handling & Recovery / Security (fail closed, previous state kept, retry after failure, no-op when unchanged, whole exception chain free of secrets) in `src/hpc-server/[module]/src/test/java/...`
 
 ### Clients for User Story 1 (per spec Client Impact)
 
@@ -139,11 +140,14 @@ Examples of foundational tasks (adjust based on the plan):
 **Purpose**: Cross-cutting work required before the PR is merged
 
 - [ ] TXXX Run `mvn clean install` in `src/hpc-server` (and in `src/hpc-web` / `src/hpc-cli` if changed)
+- [ ] TXXX Run every command written in quickstart.md, tasks.md and plan.md once, as written, on a clean checkout (single server modules: `mvn -pl <module> -am package -Dtest=<Test> -Dsurefire.failIfNoSpecifiedTests=false`); fix the text where it fails
 - [ ] TXXX [P] Update `doc/guides/HPC_API_Specification.docx` for new/changed endpoints
 - [ ] TXXX [P] Update user/admin guides listed in the spec's Documentation Impact
 - [ ] TXXX Verify on DEV with the Postman requests and the spec's acceptance scenarios
 - [ ] TXXX Run quickstart.md validation
-- [ ] TXXX Confirm configuration, migration and deployment order from plan.md are recorded for DEV/UAT/PROD
+- [ ] TXXX Confirm configuration, migration, deployment order, coexistence, rollback and cleanup gates from plan.md are recorded for DEV/UAT/PROD
+- [ ] TXXX Sync artifacts with the code: spec, plan, research, data-model, contracts, quickstart, Javadoc and Copilot instructions describe the behavior as implemented (`/speckit-reconcile-run` if the design changed)
+- [ ] TXXX Run `/hpc-pre-review` and fix its findings before opening the PR; put the final test counts and validation evidence in the PR description
 
 ---
 

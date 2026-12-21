@@ -664,7 +664,12 @@ def build(args):
     section("API Design", 2, plan, ["API Design"], fallback="No API changes.")
     section("User Interface Design", 2, plan, ["User Interface Design"], fallback="No user interface changes.")
     section("System Integration", 2, plan, ["System Integration"])
-    for extra in ("Failure Handling & Recovery", "Security", "Configuration & Deployment"):
+    for extra in (
+        "Failure Handling & Recovery",
+        "Security",
+        "Configuration & Deployment",
+        "Rollout, Rollback & Coexistence",
+    ):
         if plan.section(extra):
             section(extra, 2, plan, [extra])
 

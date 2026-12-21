@@ -56,9 +56,11 @@ Commands are Copilot skills. Type them in Copilot CLI or JetBrains Agent chat
 | 6 | `/speckit-analyze` | Recommended | Read-only consistency check across spec, plan, tasks, and constitution. Fix findings before implementing. | Report in chat |
 | — | **Review** | Optional | Have a teammate review `spec.md` and `plan.md` (commit and push or open a draft PR) before writing code. | — |
 | 7 | `/speckit-implement` | Yes | Executes `tasks.md` phase by phase and marks tasks `[X]`. | Code, tests, docs |
+| 7a | *(hook)* pre-review | Automatic | `/hpc-pre-review` self-reviews the branch against the constitution and the guardrails that Copilot code review checks (secrets, runtime changes, rollout/rollback, runbooks, drift, documented commands, failure-path tests) and checks the Copilot instruction copies are in sync. Offers fixes; edits only if you accept. Run it again before every push. | Report in chat |
 | 8 | `/speckit-converge` | If needed | Compares the code with the spec, plan, and tasks and appends tasks for anything not built; then run `/speckit-implement` again. | New tasks in `tasks.md` |
 | 9 | `/speckit-verify-tasks-run` | Recommended | Run in a **fresh session**. Finds tasks marked `[X]` that have no real implementation (stubs, dead code). Offered as a hook after implement/converge. | Report and walkthrough |
 | 10 | `/speckit-reconcile-run <feature path> <what drifted>` | If needed | When implementation deliberately differs from the design and the team accepts it, updates `spec.md`, `plan.md`, and `tasks.md` so the record matches the code. | Updated artifacts |
+| 11 | `/hpc-review-fix <PR numbers>` | After each review | Collects unresolved review threads and summary-only concerns, fixes each by pattern (all files, all stacked PRs), adds tests, syncs the artifacts and PR description, then replies and resolves after you approve the push. | Commits, replies |
 
 Then complete the [definition of done](#definition-of-done-both-flows).
 
@@ -87,6 +89,12 @@ Then complete the [definition of done](#definition-of-done-both-flows).
   `doc/guides/HPC_API_Specification.docx`.
 - Schema changes: add a migration script under
   `src/hpc-server/hpc-dao-impl/src/main/scripts/migration/release-X.Y.Z/`.
+- Every command written in the spec artifacts, bug reports and PR description has been run as
+  written; spec, plan and other artifacts describe the code as built.
+- `/hpc-pre-review` reports no open high findings, and the PR description has the final test
+  counts.
+- Changed `src/*/.github/copilot-instructions.md`: run `.github/scripts/sync-copilot-instructions.sh`
+  and commit the regenerated `.github/instructions/` copies.
 - Commit message: `HPCDATAMGM-<id>: <Jira summary>`. The PR targets the release branch.
 - Deploy to DEV for verification with `/hpc-deploy` (never PROD).
 

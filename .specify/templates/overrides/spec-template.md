@@ -122,6 +122,11 @@
   very large files/collections, long-running transfers, archive types (S3-compatible, Glacier/
   deep archive, POSIX), partial failure across iRODS/Oracle/archive, server restart mid-task,
   permission denied, concurrent requests on the same path.
+  For configuration, credential or schema changes also cover: unset, blank, padded or placeholder
+  values; values that are present but unusable (wrong format or length, rejected by the target
+  system); the previous release running side by side; rollback; resources shared with other
+  environments; how each WAR (API, scheduler, scheduler-migration) picks the change up; and use
+  of the system while the change is applied.
 -->
 
 - What happens when [boundary condition]?
@@ -212,6 +217,9 @@
 - **Data migration**: [Changes to existing records or schema, backfill of existing data]
 - **Infrastructure**: [New servers, VMs, storage, network access, external accounts or credentials]
 - **Deployment**: [Components affected (API, scheduler, scheduler-migration, web, CLI) and any required ordering]
+- **Coexistence & rollback** (Constitution VIII): [Which releases and environments run side by side and stay working; resources shared between environments (secret prefixes, DB rows, accounts); what the previous release needs to run again and how long it is kept]
+- **Credential rotation**: [How credentials or keys are rotated during and after the rollback window, including values held by in-flight work]
+- **Cleanup**: [Legacy values to remove, gated on every consumer migrated and the rollback window closed]
 
 ## Documentation Impact *(mandatory)*
 

@@ -82,7 +82,7 @@ Section mapping (plan headings come from `.specify/templates/overrides/plan-temp
 | 2.1 Hardware Architecture, 2.2 Software Architecture | plan.md `### Architecture` → `####` headings |
 | 3.1 Overview | plan.md `## Summary` |
 | 3.2 Detailed Design … 3.5 System Integration | plan.md `### Detailed Design`, `### API Design`, `### User Interface Design`, `### System Integration` |
-| Failure Handling & Recovery, Security, Configuration & Deployment | plan.md (only if present) |
+| Failure Handling & Recovery, Security, Configuration & Deployment, Rollout, Rollback & Coexistence | plan.md (only if present) |
 | 4.1 Database Objects, 4.2 Stored Programs, Migration Scripts | plan.md `### Database Design` → `####` headings |
 | 5 Appendix | data-model.md, contracts/*.md, references |
 

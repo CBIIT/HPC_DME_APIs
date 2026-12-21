@@ -7,7 +7,11 @@ Monorepo for NCI's HPC Data Management Environment (HPC-DME). Projects live unde
 
 Project-specific instructions (open the project folder in the IDE to pick them up):
 `src/hpc-server/.github/copilot-instructions.md`, `src/hpc-web/.github/copilot-instructions.md`,
-`src/hpc-cli/.github/copilot-instructions.md`.
+`src/hpc-cli/.github/copilot-instructions.md`. GitHub Copilot code review and the cloud agent read
+only the root `.github/`, so each is mirrored to `.github/instructions/<project>.instructions.md`
+(`applyTo: src/<project>/**`). Edit the project file, then run
+`.github/scripts/sync-copilot-instructions.sh` and commit both; never edit the generated copies.
+Rules for spec artifacts and runbooks are in `.github/instructions/specs.instructions.md`.
 
 Never add a blanket `*.jar` pattern to `.gitignore` (e.g. when `/speckit-implement` checks ignore
 files): the CLI jars in `utils/hpc-client/` and `utils/hpc-client/lib/` are committed. Scope Java
@@ -28,6 +32,25 @@ ignores to build output such as `target/`.
   the interface method, not repeated on the implementation.
 - Preserve each file's existing indentation (tabs or spaces) and formatting; do not reformat code
   you are not changing.
+
+## Review-Ready Changes
+
+Past PR reviews repeatedly flagged the same classes of issue; avoid them up front (constitution
+Principles IV, V, VIII and Development Workflow).
+- Secrets never leave the process: not in logs, error messages, exception causes (driver/SDK
+  exceptions can carry credentials), echoed input, command lines, shell history or printed hashes.
+- Runtime changes (reloads, pool/client swaps) validate before publishing, publish atomically,
+  keep the previous state on failure, no-op when unchanged, and close what they replace.
+- Designs cover coexistence with the previous release, shared resources across environments,
+  rollback, rotation and gated cleanup, not only the end state.
+- Shell (in `utils/scripts`, runbooks or Markdown) stops on the first failure, treats only an
+  explicit not-found as absent, is safe to re-run, verifies its result, and keeps secrets out of
+  argv and output. Non-trivial operator logic is tested code, not shell in Markdown.
+- Run every command you document once, as written. Test failure paths, not only success.
+- When behavior changes, update every artifact that describes it (spec, plan, data-model,
+  contracts, quickstart, Javadoc, instructions, PR description) in the same commit, and fix a
+  review finding everywhere the pattern occurs. Run `/hpc-pre-review` before opening or updating
+  a PR and `/hpc-review-fix` to handle review comments.
 
 ## Postman Collection (`src/hpc-postman`)
 
@@ -83,8 +106,10 @@ ignores to build output such as `target/`.
   slug by Jira key in lowercase, i.e. `.specify/bugs/hpcdatamgm-<id>/`), and community `verify-tasks` (detects
   tasks marked `[X]` with no real implementation) and `reconcile` (amends spec/plan/tasks after
   accepted implementation drift); the last two are offered as optional `after_implement` /
-  `after_converge` hooks. Community extensions are unverified: review the source and install a
-  pinned release tag (`specify extension add --from <tag zip>`) with the repo's Spec Kit version.
+  `after_converge` hooks. A mandatory `after_implement` / `after_converge` hook also runs
+  `/hpc-pre-review` (read-only self-review before the PR). Community extensions are unverified:
+  review the source and install a pinned release tag (`specify extension add --from <tag zip>`)
+  with the repo's Spec Kit version.
 - When `/speckit-verify-tasks-run` checks for dead code, also search Spring XML
   (`*-beans-configuration.xml`, `WEB-INF/**/*.xml`) and XJB/XSD bindings under `src/` (never
   `target/`), not only source files:
@@ -106,6 +131,8 @@ Edit them in the repo; never put credentials, personal paths, or personal aliase
 | `hpc-user-story` | `.github/skills/` | Draft, refine or split HPCDATAMGM Jira user stories (and epics for dependent stories) in the team format, as input to `/speckit-specify` |
 | `hpc-jira-spec-trace` | `.github/skills/` | Read-only report that every Jira AC is covered and every Tech Note followed by the spec/plan (`after_specify`/`after_plan` hooks, or on demand) |
 | `hpc-design-doc` | `.github/skills/` | Optional Word design doc generated from a feature's spec/plan (offered after `/speckit-plan`) |
+| `hpc-pre-review` | `.github/skills/` | Self-review a branch against the constitution and review guardrails before opening/updating a PR (`after_implement`/`after_converge` hook, or on demand) |
+| `hpc-review-fix` | `.github/skills/` | Handle PR review comments: triage, fix by pattern across stacked PRs, sync docs, reply and resolve |
 | `hpc-cli` | `src/hpc-cli/.github/skills/` | Build, run, and smoke-test the Java CLI |
 
 - The Copilot CLI loads `.github/skills` from the current directory up to the git root.

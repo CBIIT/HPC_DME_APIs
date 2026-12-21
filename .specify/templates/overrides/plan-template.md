@@ -50,10 +50,11 @@
 - [ ] **I. Layered architecture**: changes follow REST → bus → app service → DAO/integration; no upward calls or skipped layers; scheduler calls bus services only
 - [ ] **II. Contract-first API**: model changes made in `.xsd`/`.xjb`; DTOs only in REST/bus layers; domain-model only in core code; changes are backward compatible (or versioned with deprecation)
 - [ ] **III. Data integrity**: Oracle changes have a `migration/release-X.Y.Z/` script and updated base DDL; bind parameters only; Trino read-only; partial-failure behavior across iRODS/Oracle/archive defined
-- [ ] **IV. Security**: no committed secrets; nothing sensitive logged; endpoints enforce authentication and authorization as stated in the spec; inputs validated; new dependencies justified and CVE-free
-- [ ] **V. Testing**: unit tests planned for new/changed service logic; regression test for bug fixes; Postman requests for new/changed endpoints; builds pass
+- [ ] **IV. Security**: no committed secrets; nothing sensitive logged, returned, chained as an exception cause or echoed from untrusted input; secrets read only where used and validated at startup through the consuming code path; config values checked for blanks/placeholders/format; endpoints enforce authentication and authorization as stated in the spec; inputs validated; new dependencies justified and CVE-free
+- [ ] **V. Testing**: unit tests planned for new/changed service logic and for every failure guarantee in Failure Handling (incl. retry and no-op paths, whole exception chain for redaction); regression test for bug fixes; Postman requests with assertions for new/changed endpoints; every documented command run as written; builds pass
 - [ ] **VI. Integration isolation**: external calls and vendor SDKs only in `hpc-integration-impl` behind `Hpc*Proxy` interfaces using HPC types; new archive types via `HpcDataTransferProxy`; S3 uses SDK v2; long-running work runs as restart-safe scheduled tasks
 - [ ] **VII. Clients**: web/CLI/`dm_*` use only the REST API; client impact from the spec is delivered or deferred; new UI in Next.js; CLI/script contracts unchanged or compatible
+- [ ] **VIII. Rollout & runtime changes**: coexistence, shared resources, rollback window, rotation and gated cleanup defined (or N/A); runtime reloads validate before publishing, publish atomically, keep the previous state on failure, no-op when unchanged, and close replaced resources; each WAR's pick-up of the change stated
 - [ ] **Documentation**: API specification and guide updates identified per the spec
 
 ## Tech Notes Compliance
@@ -195,15 +196,42 @@ src/hpc-postman/postman/collections/HPC Server API/
 
 [Behavior on partial failure across iRODS/Oracle/archive (rollback, retry or reconciliation); restart safety of background tasks. "N/A – <reason>" if not applicable.]
 
+<!--
+  For runtime state changes (reload of configuration or credentials, pool/client/cache swap) give
+  one row per operation (Constitution VIII). Each guarantee needs a unit test (Constitution V).
+-->
+
+| Operation | Validated before publish (how) | On failure | Unchanged input | Concurrency | Resources closed |
+|-----------|-------------------------------|------------|-----------------|-------------|------------------|
+| [e.g. credential reload] | [e.g. `SELECT 1` on a separate connection] | [previous state kept; DB write rolled back] | [no-op] | [immutable snapshot; writers synchronized] | [old pool/driver closed; `DisposableBean`] |
+
 ### Security
 
 [Authentication/authorization enforcement per the spec's Authorization section; input validation; secrets handling; new dependencies and CVE status]
 
+[Redaction: each path where secret material could leave the process (log, exception message or cause, REST error, operator command or output) and how it is prevented and tested. Validation of secret and configuration values at startup.]
+
 ### Configuration & Deployment
 
-- **Properties**: [New/changed keys in `hpc-server.properties` (keys read by shared app/bus/DAO/integration code also in `hpc-scheduler.properties` and `hpc-scheduler-migration.properties`) / hpc-web `src/main/resources/appconfigs/*.conf`, with defaults and per-environment values]
+- **Properties**: [New/changed keys in `hpc-server.properties` (keys read by shared app/bus/DAO/integration code also in `hpc-scheduler.properties` and `hpc-scheduler-migration.properties`) / hpc-web `src/main/resources/appconfigs/*.conf`, with defaults and per-environment values. Note precedence: bundled file < external `${catalina.base}/conf/hpc-server/hpc-server.properties` (wins even when the value is empty) < JVM `-D` options (incl. `JAVA_TOOL_OPTIONS`) and environment variables of the same name (or upper case with `_`); a renamed key can be masked by its bundled default]
 - **Spring wiring**: [Beans added to `*-beans-configuration.xml`]
 - **Deployment order**: [e.g. run migration → deploy API + scheduler → deploy web]
+
+### Rollout, Rollback & Coexistence
+
+<!--
+  Constitution VIII. Write "N/A – <reason>" if the feature changes no configuration, credentials,
+  schema or shared resource. Pre-deployment checks with logic beyond a few commands are delivered as
+  tested code (script with a test harness, tool or startup self-check), not as shell in quickstart.md.
+-->
+
+- **Coexistence**: [Releases/environments/WARs running side by side and why each keeps working]
+- **Shared resources**: [What is shared between environments or components and the effect of one environment's change on the others]
+- **Rollback**: [What the previous release needs; how long it is kept; steps to roll back]
+- **Rotation**: [How credentials/keys are rotated during and after the rollback window; in-flight work holding old values]
+- **Runtime pick-up per WAR**: [API / scheduler / scheduler-migration: restart or reload, and behavior in between]
+- **Cleanup**: [Legacy values removed, gated on all consumers migrated and the rollback window closed]
+- **Pre-deployment checks**: [What is verified before go-live and where the check lives]
 
 ## Complexity Tracking
 

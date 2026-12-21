@@ -62,7 +62,23 @@ Rationale: the system of record for scientific datasets cannot tolerate silent d
 
 - Credentials, tokens, keys, and passwords MUST NOT be committed. They come from runtime
   properties or a secrets manager (e.g. AWS Secrets Manager).
-- Secrets and auth tokens MUST NOT be logged or returned in error messages.
+- Secrets and auth tokens MUST NOT be logged or returned in error messages. This includes indirect
+  paths:
+  - Exceptions from drivers, SDKs and parsers that can carry credential text (e.g. JDBC
+    `SQLException`, JSON parse errors on a secret payload) MUST NOT be attached as a cause or have
+    their message logged or returned. Report the exception class chain and non-secret codes
+    (SQL state, vendor error code, AWS error code) instead.
+  - Messages MUST NOT echo keys or values taken from a secret payload or other untrusted input that
+    may contain secrets; report counts or the expected names instead.
+  - Operator procedures and scripts MUST NOT put secret values on command lines, in shell history,
+    in files outside a protected location, or in output, including unsalted hashes of them.
+- Code MUST read or decrypt a secret only where it is used, and MUST validate secret and
+  configuration values at startup through the same code path that consumes them (e.g. build the
+  signing key the way the token code does). Failures stop the start-up with a message that names
+  the setting but not its value.
+- Configuration values MUST be trimmed and checked for unset placeholders (e.g. `< Configure Me >`)
+  and against the target system's rules (allowed characters, length, format), with a message that
+  names the property.
 - Every new endpoint MUST enforce authentication and the existing authorization model
   (user roles, collection/data object permissions). Specs MUST state who may perform the action.
 - Inputs MUST be validated at the start of service methods; failures raise `HpcException` with an
@@ -77,13 +93,24 @@ Rationale: HPC-DME holds controlled-access research data within a federal enviro
   corresponding `*-impl` module (`@ExtendWith(MockitoExtension.class)`, `@Mock`, `@InjectMocks`).
 - Bug fixes MUST include a regression test when the behavior is unit-testable; otherwise the spec
   MUST record the manual verification performed (e.g. on DEV).
+- Every failure guarantee stated in the plan (fail closed, previous state kept, no partial update,
+  retry after a failed attempt, no-op when unchanged, redaction) MUST have a unit test that
+  triggers the failure and checks the guarantee. Redaction tests MUST check the whole exception
+  chain (every message and cause), not only `getMessage()`.
+- Spring XML test contexts MUST satisfy every `@Autowired` field of the beans they create,
+  including concrete classes that are mocked.
+- Every command written in a spec, plan, quickstart, task list or PR description (build, test,
+  grep, curl, AWS CLI, SQL) MUST be run once as written before it is committed. In `src/hpc-server`,
+  single-module runs use `mvn -pl <module> -am package -Dtest=<Test> -Dsurefire.failIfNoSpecifiedTests=false`
+  (`test` and `compile` fail on a clean checkout because model modules unpack packaged jars).
 - `mvn clean install` in `src/hpc-server` MUST pass before a PR is merged; tests MUST NOT depend on
   live external systems (iRODS, Oracle, S3, Globus, Trino) unless explicitly marked and excluded
   from the default build.
 - Tests that execute generated scripts MUST write them under the module's `target/` directory
   (CI agents mount `/tmp` noexec).
 - New or changed REST endpoints MUST be added or updated in the `src/hpc-postman` "HPC Server API"
-  collection with a working example request, used for manual verification on DEV/UAT. Requests
+  collection with a working example request and test scripts that assert the status code and the
+  key response fields, used for manual verification on DEV/UAT. Requests
   MUST use environment/collection variables; committed environments and globals MUST NOT contain
   real credentials, tokens, or secrets.
 - Changes to `hpc-web` (including the Next.js build run by `frontend-maven-plugin`) and `hpc-cli`
@@ -135,6 +162,42 @@ span multiple external systems that fail independently.
 Rationale: one API serves every client, so behavior and authorization are enforced in one place,
 and users' scripted workflows keep working across releases.
 
+### VIII. Safe Rollout, Rollback & Runtime Changes
+
+- A feature that changes configuration, credentials, the schema, or a resource shared with other
+  components or environments MUST define in its spec (Operational Impact) and plan (Rollout,
+  Rollback & Coexistence) before implementation:
+  - coexistence: which releases run side by side (DEV1/DEV2, API and the two scheduler WARs on a
+    host, hosts not yet upgraded) and that each keeps working;
+  - shared resources: what is shared between environments or components (secret prefixes,
+    database rows, accounts, buckets) and how one environment's change affects the others;
+  - rollback: what the previous release needs to run again (old properties, rows, secrets,
+    credentials) and how long it is kept (the rollback window);
+  - rotation: how credentials or keys are rotated during and after the rollback window, including
+    values still held by in-flight work (transfers, presigned URLs, tokens);
+  - cleanup: removal of legacy values happens only after every consumer is migrated and the
+    rollback window has closed, as a separate, explicit step.
+- Each WAR (API, scheduler, scheduler-migration) has its own Spring context. A change applied at
+  runtime through the API reaches only the API WAR; the plan MUST state how the other WARs pick it
+  up (restart, their own reload) and what happens in between.
+- Runtime state changes (reloading configuration or credentials, swapping a pool, client or
+  cache) MUST:
+  - validate the new state completely, including a real connection where one is used, before
+    publishing it (a pool or lazy connection that has not authenticated does not count);
+  - publish atomically, as one immutable snapshot that readers see whole or not at all;
+  - keep the previous state in use when any step fails, and undo or avoid persistent writes (DB
+    rows, files) made before the failure;
+  - do nothing when the new state equals the current one;
+  - be safe for concurrent readers and serialize concurrent writers;
+  - close resources they replace (pools, drivers, SDK clients) and release owned resources on
+    shutdown (`DisposableBean` / `destroy-method`);
+  - preserve existing behavior for records the change does not target (e.g. unclassified rows
+    stay in their default group).
+
+Rationale: HPC-DME environments share hosts, databases and secrets, and are upgraded one at a time;
+designs that only describe the end state break the environments still on the old release and leave
+no safe way back.
+
 ## Technology & Coding Standards
 
 - Java 21 across all Maven projects. Server: Spring 6, Apache CXF 4 (JAX-RS), Jakarta EE, Jargon
@@ -181,6 +244,19 @@ and users' scripted workflows keep working across releases.
   scheduler vs. scheduler-migration).
 - Documentation updates required by the feature (see Documentation) are part of the feature, not
   follow-up work.
+- Operator checks with logic beyond a short list of commands (loops, parsing, comparisons) MUST be
+  version-controlled, tested code (a script with a test harness, a small Java tool, or a startup
+  self-check in the application), not shell embedded in Markdown. Commands that remain in Markdown
+  MUST stop on the first failure, treat only an explicit "not found" as absent, use only API calls
+  the documented permissions allow, be safe to re-run, verify what they created, and keep secrets
+  out of argv, history and output.
+- Changes stay consistent across artifacts: when behavior changes (during implementation or in
+  response to review), the same commit updates every artifact that describes it — spec, plan,
+  research, data-model, contracts, quickstart, tasks, Javadoc, Copilot instructions and the PR
+  description (including test counts and validation evidence).
+- Review findings are fixed by pattern, not by instance: search for the same issue in every file of
+  the feature and every branch that contains it (stacked PRs), fix all occurrences, and add a test
+  when the finding is testable.
 
 ## Documentation (`doc/`)
 
@@ -210,7 +286,9 @@ and users' scripted workflows keep working across releases.
 
 - This constitution supersedes conflicting guidance in plans, specs, and task lists. Per-project
   Copilot instructions (e.g. `src/hpc-server/.github/copilot-instructions.md`) provide day-to-day
-  detail and MUST stay consistent with it.
+  detail and MUST stay consistent with it. GitHub Copilot code review reads only the repository
+  root `.github/copilot-instructions.md` and `.github/instructions/*.instructions.md`, so each
+  per-project file is mirrored there by `.github/scripts/sync-copilot-instructions.sh`.
 - `/speckit-plan` MUST include a Constitution Check; any violation MUST be recorded in the plan's
   Complexity Tracking with a justification and the simpler alternative rejected.
 - Amendments are made by PR to this file, reviewed by the HPC-DME development team, and versioned
@@ -218,4 +296,4 @@ and users' scripted workflows keep working across releases.
   expanded guidance, PATCH for clarifications.
 - Reviewers verify constitution compliance as part of PR review.
 
-**Version**: 1.2.2 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-21
+**Version**: 1.3.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-21
