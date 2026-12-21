@@ -143,8 +143,8 @@ they are based on.
 - **Decision**: Remove `com.amazonaws:aws-java-sdk-secretsmanager` from `src/hpc-server/pom.xml`
   `dependencyManagement` and from `hpc-app-service-impl/pom.xml` (update the v1 TODO comment). Add
   `software.amazon.awssdk:secretsmanager` (BOM-managed, no version) to `hpc-integration-impl/pom.xml`.
-  Add test-scope JUnit 5 (`junit-jupiter-api`, `-engine`, `-params`), `mockito-core` and
-  `mockito-junit-jupiter` (versions managed by the parent) to `hpc-integration-impl`. Keep v1
+  Add test-scope `mockito-core` and `mockito-junit-jupiter` (versions managed by the parent) to
+  `hpc-integration-impl`, which already has JUnit 5 (`junit-jupiter-api`, `-engine`). Keep v1
   `aws-java-sdk-s3` (still used by `HpcMetadataValidator`).
 - **Rationale**: TN-010; Principle IV (no new third-party library – the v2 module comes from the existing
   BOM; test libraries already used by other modules); Principle V.
