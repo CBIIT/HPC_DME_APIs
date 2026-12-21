@@ -79,12 +79,16 @@ for jar in "$CLIENT"/lib/*.jar; do
 done
 
 echo "==> Verifying CLI manifest classpath"
+# Read the manifest first, so a missing jar, an unreadable manifest or no Class-Path stops the script
+# (a failure inside a process substitution would go unnoticed and leave nothing to verify).
+classpath=$(unzip -p "$CLIENT/hpc-cli-$VERSION.jar" META-INF/MANIFEST.MF | tr -d '\r' \
+          | perl -0pe 's/\n //g' | sed -n 's/^Class-Path: //p') \
+  || { echo "ERROR: can't read the manifest of $CLIENT/hpc-cli-$VERSION.jar" >&2; exit 1; }
+[ -n "$classpath" ] || { echo "ERROR: no Class-Path in the manifest of $CLIENT/hpc-cli-$VERSION.jar" >&2; exit 1; }
 missing=0
-while read -r j; do
-  [ -n "$j" ] || continue
+for j in $classpath; do
   [ -f "$CLIENT/$j" ] || { echo "    MISSING $CLIENT/$j"; missing=1; }
-done < <(unzip -p "$CLIENT/hpc-cli-$VERSION.jar" META-INF/MANIFEST.MF | tr -d '\r' \
-          | perl -0pe 's/\n //g' | sed -n 's/^Class-Path: //p' | tr ' ' '\n')
+done
 [ "$missing" = 0 ] || { echo "ERROR: CLI classpath incomplete" >&2; exit 1; }
 
 grep -q "hpc-cli-$VERSION.jar" utils/version || echo "WARNING: utils/version does not reference hpc-cli-$VERSION.jar"
