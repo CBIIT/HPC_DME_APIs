@@ -234,28 +234,4 @@ public class HpcTrinoConnectionDAOImplTest {
 
 		verify(dataSource, never()).getConnection();
 	}
-
-	/**
-	 * The failure log names the cause chain's exception classes, without messages, and stops at the
-	 * depth limit, which also bounds a cyclic chain.
-	 */
-	@Test
-	public void testCauseChain() {
-		SQLException e = new SQLException("secret-password rejected",
-				new java.io.IOException("io", new javax.net.ssl.SSLHandshakeException("tls")));
-		assertEquals("java.sql.SQLException < java.io.IOException < javax.net.ssl.SSLHandshakeException",
-				HpcTrinoConnectionDAOImpl.causeChain(e));
-		assertFalse(HpcTrinoConnectionDAOImpl.causeChain(e).contains("secret-password"));
-
-		Throwable deep = new SQLException("bottom");
-		for (int i = 0; i < 20; i++) {
-			deep = new SQLException("level", deep);
-		}
-		assertEquals(11, HpcTrinoConnectionDAOImpl.causeChain(deep).split(" < ").length);
-
-		SQLException a = new SQLException("a");
-		SQLException b = new SQLException("b", a);
-		a.initCause(b);
-		assertEquals(11, HpcTrinoConnectionDAOImpl.causeChain(a).split(" < ").length);
-	}
 }

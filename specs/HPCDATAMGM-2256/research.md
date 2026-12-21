@@ -76,9 +76,9 @@ they are based on.
 ### D4 – Strict standard secret format, errors without values
 
 - **Decision**: The secret string must parse as a JSON object whose key set is exactly
-  `{username, password}`, both JSON strings, both non-empty. Values are used verbatim (no trim). Any
+  `{username, password}`, both JSON strings, neither empty, blank nor the `< Configure Me >` placeholder of the bundled properties. Values are used verbatim (no trim). Any
   other case – not found, access denied, store unreachable/other SDK error, binary-only secret, invalid
-  JSON, non-object, missing key, non-string or empty value, any extra key (including the old
+  JSON, non-object, missing key, non-string, empty, blank or placeholder value, any extra key (including the old
   `AccessKeyId`/`SecretAccessKey` and `hpc.dao.trino.*` keys) – throws
   `HpcException(message, HpcErrorType.SPRING_CONFIGURATION_ERROR)` naming the system, the secret name and
   the missing or invalid key (for unexpected keys, only their number, not their names). Messages never include values; SDK/Jackson exception messages are not appended

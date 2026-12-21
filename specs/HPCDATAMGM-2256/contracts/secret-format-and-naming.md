@@ -27,7 +27,7 @@ Consumed by HPC-DME system administrators (provisioning, rotation) and reused by
 {"username": "<string>", "password": "<string>"}
 ```
 
-- Exactly these two keys; both non-empty JSON strings; used verbatim.
+- Exactly these two keys; both JSON strings that are not empty, blank or the `< Configure Me >` placeholder; used verbatim.
 - AWS: `username` = access key ID, `password` = secret access key (plain).
 - Trino: `username` = Trino user, `password` = Trino password.
 - Only true secrets: hosts, ports, URLs, pool sizes, timezones etc. stay in properties/DB (TN-013).

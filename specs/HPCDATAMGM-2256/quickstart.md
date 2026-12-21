@@ -4,7 +4,8 @@ See [plan.md](./plan.md), [contracts/](./contracts/) and [data-model.md](./data-
 
 ## Prerequisites
 
-- JDK 21, Maven; AWS CLI with rights to create secrets in the DEV account (operators only).
+- JDK 21, Maven; Python 3.6+ and the AWS CLI with rights to read and create secrets in the DEV
+  account (operators only).
 - DEV hosts with an IAM role allowing `secretsmanager:GetSecretValue` on `<prefix>/*`
   ([contracts/secret-format-and-naming.md](./contracts/secret-format-and-naming.md)).
 
@@ -12,10 +13,12 @@ See [plan.md](./plan.md), [contracts/](./contracts/) and [data-model.md](./data-
 
 ```bash
 cd src/hpc-server
-mvn -B -pl hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am package \
-  -Dtest='HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcSystemAccountLocatorTest' \
+mvn -B -pl hpc-common,hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am package \
+  -Dtest='HpcSqlExceptionDiagnosticsTest,HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcSystemAccountLocatorTest' \
   -Dsurefire.failIfNoSpecifiedTests=false
 mvn -B clean install    # full build
+cd ../..
+python3 -m unittest discover -s utils/secrets-rollout/tests   # operator tool
 ```
 
 Expected: all pass; no v1 Secrets Manager on the classpath:
@@ -23,17 +26,22 @@ Expected: all pass; no v1 Secrets Manager on the classpath:
 
 ## 2. Provision secrets (DEV, placeholders only – never commit values)
 
-Put each value in an owner-only file outside the checkout, so it isn't in shell history or the
-process arguments, then delete the files:
+Run the operator tool from the repository root
+([utils/secrets-rollout/README.md](../../utils/secrets-rollout/README.md); test it with
+`python3 -m unittest discover -s utils/secrets-rollout/tests`). It asks for each value twice without
+echo, stops on any AWS error other than "not found", creates a missing secret through an owner-only
+temporary file that it deletes, reads it back, and never changes an existing secret (it only checks
+that it holds the values entered):
 
 ```bash
-umask 077
-cat > ~/dev-trino.json   # paste {"username":"<trino-user>","password":"<trino-password>"}, then Ctrl-D
-cat > ~/dev-aws.json     # paste {"username":"<access-key-id>","password":"<secret-access-key>"}, then Ctrl-D
-aws secretsmanager create-secret --region us-east-1 --name DEV/TRINO --secret-string file://$HOME/dev-trino.json
-aws secretsmanager create-secret --region us-east-1 --name DEV/AWS --secret-string file://$HOME/dev-aws.json
-rm -f ~/dev-trino.json ~/dev-aws.json
+utils/secrets-rollout/hpc_secret_provision.py --region us-east-1 --name DEV/TRINO --fields username,password
+utils/secrets-rollout/hpc_secret_provision.py --region us-east-1 --name DEV/AWS --fields username,password
 ```
+
+Expected: `CREATED <name> (version <id>)` or `EXISTS <name> (version <id>)` and exit status 0 for
+both. On `STOPPED: <reason>` (exit 1), fix the cause and rerun before deploying. Trino: `username` =
+Trino user, `password` = Trino password. AWS: `username` = access key ID, `password` = secret access
+key.
 
 ## 3. Configure and deploy (DEV1)
 

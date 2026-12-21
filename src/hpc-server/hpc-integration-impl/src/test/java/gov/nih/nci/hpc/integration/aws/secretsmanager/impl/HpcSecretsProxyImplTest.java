@@ -212,6 +212,35 @@ public class HpcSecretsProxyImplTest {
 	}
 
 	/**
+	 * A blank (whitespace-only) username is rejected and the key is named in the message.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testBlankUsernameRejected() throws HpcException {
+		stubSecret("{\"username\":\" \\t \",\"password\":\"" + PASSWORD + "\"}");
+
+		HpcException e = assertConfigurationError(HpcIntegratedSystem.AWS, "DEV/AWS");
+		assertTrue(e.getMessage().contains("has a blank value for key: username"));
+	}
+
+	/**
+	 * The bundled properties' "&lt; Configure Me &gt;" placeholder (also with surrounding spaces) is
+	 * rejected and the key is named in the message.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testPlaceholderPasswordRejected() throws HpcException {
+		for (String placeholder : new String[] {"< Configure Me >", " < Configure Me > "}) {
+			stubSecret("{\"username\":\"" + USERNAME + "\",\"password\":\"" + placeholder + "\"}");
+
+			HpcException e = assertConfigurationError(HpcIntegratedSystem.AWS, "DEV/AWS");
+			assertTrue(e.getMessage().contains("has the placeholder value < Configure Me > for key: password"));
+		}
+	}
+
+	/**
 	 * A non-string password is rejected without its value in the message.
 	 *
 	 * @throws HpcException on unexpected failure.

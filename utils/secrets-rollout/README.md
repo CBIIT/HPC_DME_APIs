@@ -1,0 +1,39 @@
+# HPC-DME secrets rollout tools
+
+Operator tools for moving HPC-DME credentials and keys into AWS Secrets Manager. Secrets are named
+`<prefix>/<SYSTEM>` (e.g. `DEV/TRINO`), where the prefix is the
+`hpc.integration.secrets.environmentPrefix` property. Each holds a JSON object with exactly the
+secret's fields (`username`, `password`, `key`) as non-blank strings, which is the format the
+server checks at startup. Every environment that uses the same prefix shares the secrets.
+
+Requirements: Python 3.6+ (standard library only), and the AWS CLI with an identity that can read
+the secrets and, to create them, `secretsmanager:CreateSecret`. Run the tools from a terminal; they
+never print a value or put one on a command line.
+
+## `hpc_secret_provision.py` — create or verify a secret
+
+```bash
+utils/secrets-rollout/hpc_secret_provision.py --region us-east-1 --name DEV/TRINO --fields username,password
+```
+
+- It first reads the secret. If the read fails for any reason other than "not found" (for example
+  access denied), it stops before asking for any value.
+- It asks for each value twice without echo. The two entries must match, and a value must not be
+  blank or the `< Configure Me >` placeholder.
+- If the secret doesn't exist, it creates it from a file in a new owner-only temporary directory,
+  deletes the file, and reads the secret back to verify it: `CREATED <name> (version <id>)`.
+- If the secret exists, it never changes it. The secret must be valid and hold exactly the values
+  entered: `EXISTS <name> (version <id>)`. Otherwise it stops, because another environment with the
+  same prefix may use it.
+- Exit status: 0 when the secret holds the values entered, 1 on any failure (`STOPPED: <reason>`;
+  don't deploy), 2 on invalid arguments. It is safe to rerun.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s utils/secrets-rollout/tests
+```
+
+The tests run the tools against a fake `aws` CLI (`tests/fake_aws.py`). They cover the success and
+failure paths, and they check that no value appears in the output, in the AWS CLI arguments or in a
+leftover file.

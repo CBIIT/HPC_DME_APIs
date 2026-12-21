@@ -27,6 +27,8 @@ Example messages (shape, not literal):
 - `Secret DEV/AWS for system AWS is missing key: password`
 - `Secret DEV/AWS for system AWS has a non-string value for key: password`
 - `Secret DEV/AWS for system AWS has an empty value for key: password`
+- `Secret DEV/AWS for system AWS has a blank value for key: username`
+- `Secret DEV/AWS for system AWS has the placeholder value < Configure Me > for key: password`
 
 ## `gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO` (hpc-dao-api)
 

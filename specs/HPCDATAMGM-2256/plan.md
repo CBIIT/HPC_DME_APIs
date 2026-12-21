@@ -105,6 +105,7 @@ src/hpc-server/
 │   ├── gov.nih.nci.hpc.integration.aws.s3.v2.impl.*   # moved from integration.s3.v2.impl (6 classes)
 │   ├── src/main/resources/META-INF/spring/hpc-integration-beans-configuration.xml   # + hpcSecretsProxy; S3 class names
 │   └── src/test/java/.../aws/secretsmanager/impl/HpcSecretsProxyImplTest.java      # new
+├── hpc-common/           gov.nih.nci.hpc.util.HpcSqlExceptionDiagnostics            # new (+ test)
 ├── hpc-dao-api/          gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO                    # new
 ├── hpc-dao-impl/
 │   ├── gov.nih.nci.hpc.dao.trino.impl.HpcTrinoConnectionDAOImpl                       # new
@@ -124,6 +125,7 @@ src/hpc-server/
 └── .github/copilot-instructions.md                                                       # integration package names
 
 .specify/memory/constitution.md                                                           # s3.v2 → aws.s3.v2 (patch amendment)
+utils/secrets-rollout/    hpc_secrets_common.py, hpc_secret_provision.py, tests/, README.md   # new operator tool
 ```
 
 **Structure Decision**: hpc-server only. Secrets access is a new integration proxy (integration-api/impl);
@@ -173,7 +175,7 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
 | hpc-server/hpc-integration-impl | `hpc-integration-beans-configuration.xml` | modified | Bean `hpcSecretsProxy` with `${hpc.integration.secrets.environmentPrefix}`, `${hpc.service.systemAccount.aws.region}`; S3 bean class names → `aws.s3.v2.impl` (and the commented-out v1 beans → `aws.s3.v1.impl`) |
 | hpc-server/hpc-integration-impl | `HpcSecretsProxyImplTest` | new | Valid; name with/without discriminator; invalid prefix/discriminator; missing/empty/non-string field; extra key (counted, not named); old AWS and Trino formats; non-object; invalid JSON; binary-only; ResourceNotFound, AccessDenied, SdkClientException; assert no value in any message |
 | hpc-server/hpc-dao-api | `HpcTrinoConnectionDAO` | new | `void connect(String username, String password) throws HpcException` |
-| hpc-server/hpc-dao-impl | `trino.impl.HpcTrinoConnectionDAOImpl` | new | `@Qualifier("hpcTrinoDataSource") BasicDataSource`; synchronized: run a bounded `SELECT 1` on a separate connection opened with the pool's URL and the driver registered with the `DriverManager` (the driver connects lazily; reusing it avoids leaking a driver's HTTP client per reload), then set username/password and `restart()` the pool, so concurrent pool users never get rejected credentials; an open pool with unchanged credentials is not restarted, so reloads for other system accounts don't interrupt Trino queries; restore the previous credentials if the restart fails; `DATABASE_ERROR`/`VAST` on failure (no values, no driver message and no driver exception as cause; only the SQL state and vendor error code are logged) – keeps `VAST` to match the existing Trino DAO; `TRINO` is used only to name the secret (FR-005) |
+| hpc-server/hpc-dao-impl | `trino.impl.HpcTrinoConnectionDAOImpl` | new | `@Qualifier("hpcTrinoDataSource") BasicDataSource`; synchronized: run a bounded `SELECT 1` on a separate connection opened with the pool's URL and the driver registered with the `DriverManager` (the driver connects lazily; reusing it avoids leaking a driver's HTTP client per reload), then set username/password and `restart()` the pool, so concurrent pool users never get rejected credentials; an open pool with unchanged credentials is not restarted, so reloads for other system accounts don't interrupt Trino queries; restore the previous credentials if the restart fails; `DATABASE_ERROR`/`VAST` on failure (no values, no driver message and no driver exception as cause; only the SQL state and vendor error code of the driver's (deepest) `SQLException` and the cause chain's class names are logged, through the shared `gov.nih.nci.hpc.util.HpcSqlExceptionDiagnostics` (hpc-common)) – keeps `VAST` to match the existing Trino DAO; `TRINO` is used only to name the secret (FR-005) |
 | hpc-server/hpc-dao-impl | `trino.impl.HpcAutoTieringDAOImpl` | modified | Remove private `dbConnect` (and now-unused `trinoAvailable`/logger if unused) – connection test moves to `connect` |
 | hpc-server/hpc-dao-impl | `oracle.impl.HpcSystemAccountDAOImpl` | modified | Row mapper decrypts `PASSWORD` only if bytes non-null/non-empty, else `null` (TN-012) |
 | hpc-server/hpc-dao-impl | `hpc-dao-impl-beans-configuration.xml` | modified | Remove `username`/`password` from `hpcTrinoDataSource`; remove `init-method`/`depends-on` (+ comment) from `hpcTrinoAutoTieringDAO`; add bean `hpcTrinoConnectionDAO` |
@@ -186,6 +188,8 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
 | hpc-server | 3 properties files | modified | See Configuration & Deployment |
 | hpc-server/hpc-ws-rs-test | `hpc-ws-rs-test-configuration.xml` | modified if needed | Provide mock `hpcSecretsProxy`/`hpcTrinoConnectionDAO` beans if the context wires the locator's dependencies |
 | hpc-server/hpc-ws-rs-test | `hpc-ws-rs-test-mock.xml` | modified | S3 class names → `aws.s3.v1.impl` |
+| hpc-server/hpc-common | `util.HpcSqlExceptionDiagnostics` | new | Describes a JDBC failure without messages: SQL state and error code of the deepest `SQLException` (dbcp2 wraps the driver's) and the cause chain's class names, bounded for cyclic chains. Shared by the Trino (and Oracle) connection DAOs |
+| repo | `utils/secrets-rollout/hpc_secret_provision.py` (+ `hpc_secrets_common.py`, tests) | new | Operator tool (Python 3.6+, stdlib): creates or verifies a secret without echoing values; owner-only temporary file; stops on any AWS error; never overwrites an existing secret; reads back to verify. Tested against a fake AWS CLI (quickstart.md §1–2) |
 | hpc-server | `.github/copilot-instructions.md` | modified | Integration section: `aws.s3.v1`, `aws.s3.v2`, `aws.secretsmanager`; Trino section: credentials from secret `<prefix>/TRINO` via `HpcTrinoConnectionDAO.connect`, no `dbConnect` init-method or `username`/`password` properties |
 | repo | `.specify/memory/constitution.md` | modified | Principle VI: `s3.v2` → `aws.s3.v2` (patch amendment, version bump + Sync Impact Report) |
 

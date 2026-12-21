@@ -65,6 +65,10 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	// secret name characters except the separator.
 	private static final Pattern NAME_PART_PATTERN = Pattern.compile("[A-Za-z0-9_+=.@-]+");
 
+	// The placeholder of unset values in the bundled properties files. A secret copied from an unset
+	// property would hold it, and it is a valid 16-byte AES key.
+	static final String CONFIGURE_ME_PLACEHOLDER = "< Configure Me >";
+
 	// ---------------------------------------------------------------------//
 	// Instance members
 	// ---------------------------------------------------------------------//
@@ -277,15 +281,16 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 	}
 
 	/**
-	 * Get a required, non-empty string value from a secret.
+	 * Get a required string value from a secret, rejecting a blank value and the bundled properties'
+	 * placeholder.
 	 *
 	 * @param secret     The parsed secret.
 	 * @param key        The key of the value.
 	 * @param system     The integrated system the secret belongs to.
 	 * @param secretName The secret name.
-	 * @return The value, verbatim.
+	 * @return The value, verbatim (surrounding spaces included).
 	 * @throws HpcException (SPRING_CONFIGURATION_ERROR) If the key is missing, or its value is not a
-	 *                      string or is empty.
+	 *                      string, is empty or blank, or is the "&lt; Configure Me &gt;" placeholder.
 	 */
 	private String getRequiredValue(JsonNode secret, String key, HpcIntegratedSystem system,
 			String secretName) throws HpcException {
@@ -298,6 +303,13 @@ public class HpcSecretsProxyImpl implements HpcSecretsProxy, DisposableBean {
 		}
 		if (value.textValue().isEmpty()) {
 			throw configurationError(system, secretName, "has an empty value for key: " + key);
+		}
+		if (StringUtils.isBlank(value.textValue())) {
+			throw configurationError(system, secretName, "has a blank value for key: " + key);
+		}
+		if (value.textValue().trim().equals(CONFIGURE_ME_PLACEHOLDER)) {
+			throw configurationError(system, secretName,
+					"has the placeholder value " + CONFIGURE_ME_PLACEHOLDER + " for key: " + key);
 		}
 		return value.textValue();
 	}

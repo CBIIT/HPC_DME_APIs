@@ -1,0 +1,169 @@
+"""Tests of hpc_secret_provision.py against the fake AWS CLI."""
+
+import os
+import unittest
+from unittest import mock
+
+from support import FakeAwsTestCase, prompter
+
+import hpc_secret_provision
+
+NAME = "DEV/TRINO"
+ARGS = ["--region", "us-east-1", "--name", NAME, "--fields", "username,password"]
+USER, PASSWORD = "trino-user-value", "trino-pass-value"
+VALUES = {"username": USER, "password": PASSWORD}
+
+
+class ProvisionTest(FakeAwsTestCase):
+
+    def provision(self, *entries, args=ARGS):
+        return self.run_main(hpc_secret_provision.main, args, prompt=prompter(*entries))
+
+    def creates(self):
+        return [call for call in self.state()["calls"] if call["argv"][1] == "create-secret"]
+
+    def test_creates_absent_secret_from_owner_only_file_and_verifies_it(self):
+        status, out, err = self.provision(USER, USER, PASSWORD, PASSWORD)
+
+        self.assertEqual(0, status, err)
+        self.assertIn("CREATED DEV/TRINO (version v-created): read back and verified", out)
+        self.assertEqual(VALUES, __import__("json").loads(self.state()["secrets"][NAME]["SecretString"]))
+        create = self.creates()[0]
+        self.assertEqual("0o600", create["file_mode"])
+        self.assertEqual("0o700", create["dir_mode"])
+        self.assertFalse(os.path.exists(create["dir"]))
+        self.assert_not_in_output([USER, PASSWORD], out, err)
+
+    def test_existing_secret_with_same_values_is_not_changed(self):
+        self.put_secret(NAME, VALUES)
+
+        status, out, err = self.provision(USER, USER, PASSWORD, PASSWORD)
+
+        self.assertEqual(0, status, err)
+        self.assertIn("EXISTS DEV/TRINO (version v-existing): holds the values entered", out)
+        self.assertEqual([], self.creates())
+        self.assert_not_in_output([USER, PASSWORD], out, err)
+
+    def test_existing_secret_with_other_values_stops_and_is_not_changed(self):
+        self.put_secret(NAME, {"username": USER, "password": "other-pass-value"})
+
+        status, out, err = self.provision(USER, USER, PASSWORD, PASSWORD)
+
+        self.assertEqual(1, status)
+        self.assertIn("STOPPED: DEV/TRINO exists with other values than entered", err)
+        self.assertEqual([], self.creates())
+        self.assert_not_in_output([USER, PASSWORD, "other-pass-value"], out, err)
+
+    def test_invalid_existing_secret_stops_before_prompting(self):
+        for secret, reason in [({"username": USER, "password": "< Configure Me >"},
+                                "placeholder < Configure Me > for key: password"),
+                               ({"username": USER, "password": PASSWORD, "secret-key-name": "x"},
+                                "unexpected key"),
+                               ('{"username":"a","username":"b","password":"p"}', "duplicate key")]:
+            self.put_secret(NAME, secret)
+
+            status, out, err = self.provision()
+
+            self.assertEqual(1, status)
+            self.assertIn("could not be read: invalid secret", err)
+            self.assertIn(reason, err)
+            self.assertNotIn("secret-key-name", err)
+
+    def test_read_error_stops_before_prompting(self):
+        self.update_state(fail={"get": "AccessDeniedException"})
+
+        status, _, err = self.provision()
+
+        self.assertEqual(1, status)
+        self.assertIn("STOPPED: DEV/TRINO could not be read: AccessDeniedException", err)
+        self.assertEqual([], self.creates())
+
+    def test_create_failure_stops_and_removes_the_file(self):
+        self.update_state(fail={"create": "AccessDeniedException"})
+
+        status, out, err = self.provision(USER, USER, PASSWORD, PASSWORD)
+
+        self.assertEqual(1, status)
+        self.assertIn("STOPPED: DEV/TRINO could not be created: AccessDeniedException", err)
+        self.assertNotIn("CREATED", out)
+        self.assert_not_in_output([USER, PASSWORD], out, err)
+
+    def test_concurrently_created_secret_is_verified(self):
+        self.update_state(create_exists_race=True)
+
+        status, out, err = self.provision(USER, USER, PASSWORD, PASSWORD)
+
+        self.assertEqual(0, status, err)
+        self.assertIn("EXISTS DEV/TRINO", out)
+
+    def test_read_back_with_other_values_stops(self):
+        self.update_state(corrupt_on_create=True)
+
+        status, _, err = self.provision(USER, USER, PASSWORD, PASSWORD)
+
+        self.assertEqual(1, status)
+        self.assertIn("was created but holds other values than entered", err)
+
+    def test_differing_entries_stop_without_creating(self):
+        status, out, err = self.provision(USER, USER, PASSWORD, "typo-pass-value")
+
+        self.assertEqual(1, status)
+        self.assertIn("The two entries for password differ", err)
+        self.assertEqual([], self.creates())
+        self.assert_not_in_output([PASSWORD, "typo-pass-value"], out, err)
+
+    def test_blank_or_placeholder_entry_stops_without_creating(self):
+        for value, problem in [("  ", "is blank"), ("< Configure Me >", "is the placeholder")]:
+            status, _, err = self.provision(USER, USER, value, value)
+
+            self.assertEqual(1, status)
+            self.assertIn("The value entered for password " + problem, err)
+        self.assertEqual([], self.creates())
+
+    def test_ctrl_c_stops(self):
+        status, _, err = self.provision(USER, KeyboardInterrupt())
+
+        self.assertEqual(1, status)
+        self.assertIn("STOPPED: cancelled", err)
+        self.assertEqual([], self.creates())
+
+    def test_invalid_arguments(self):
+        for args, message in [(["--region", "r", "--name", "DEV/A/B", "--fields", "username"],
+                               "Invalid secret name"),
+                              (["--region", "r", "--name", "DEV/AWS", "--fields", "username,user"],
+                               "Invalid fields")]:
+            status, _, err = self.provision(args=args)
+
+            self.assertEqual(1, status)
+            self.assertIn(message, err)
+        status, _, _ = self.provision(args=["--name", NAME])
+        self.assertEqual(2, status)
+
+    def test_missing_aws_cli_stops(self):
+        self.patch_env("PATH", self.work)
+
+        status, _, err = self.provision()
+
+        self.assertEqual(1, status)
+        self.assertIn("The AWS CLI could not be run", err)
+
+    def test_unwritable_secret_file_stops_without_creating(self):
+        with mock.patch("hpc_secrets_common.os.fdopen", side_effect=OSError("disk full")):
+            status, out, err = self.provision(USER, USER, PASSWORD, PASSWORD)
+
+        self.assertEqual(1, status)
+        self.assertIn("STOPPED: The secret file could not be written (OSError)", err)
+        self.assertEqual([], self.creates())
+        self.assert_not_in_output([USER, PASSWORD], out, err)
+
+    def test_unremovable_secret_file_is_reported(self):
+        with mock.patch("hpc_secrets_common.shutil.rmtree"):
+            status, out, err = self.provision(USER, USER, PASSWORD, PASSWORD)
+
+        self.assertEqual(1, status)
+        self.assertIn("holding the secret could not be removed: delete it now", err)
+        self.assertNotIn("CREATED", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

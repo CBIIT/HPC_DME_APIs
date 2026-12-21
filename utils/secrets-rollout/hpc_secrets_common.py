@@ -1,0 +1,176 @@
+"""Shared helpers of the HPC-DME secrets rollout tools.
+
+Secrets are named <prefix>/<SYSTEM> (e.g. DEV/ORACLE) and hold a JSON object with exactly the
+secret's fields (username, password, key) as non-blank strings, the format HpcSecretsProxyImpl
+enforces at startup. The AWS CLI gets secret values in a file, never on its command line, and no
+error message contains a secret value.
+
+Python 3.6+ standard library only.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+# The placeholder of unset values in the bundled hpc-server properties files.
+CONFIGURE_ME_PLACEHOLDER = "< Configure Me >"
+
+# The fields a secret may hold.
+SECRET_FIELDS = ("username", "password", "key")
+
+# The characters allowed in a secret name part (as HpcSecretsProxyImpl).
+_NAME_PART = re.compile(r"[A-Za-z0-9_+=.@-]+\Z")
+
+# The AWS error code in an AWS CLI error, e.g. "An error occurred (AccessDeniedException) ...".
+_AWS_ERROR_CODE = re.compile(r"An error occurred \(([A-Za-z0-9]+)\)")
+
+# The longest AWS CLI error line reported (the CLI never echoes a value passed in a file).
+_MAX_ERROR_LENGTH = 200
+
+
+class ToolError(Exception):
+    """A failure reported to the operator. The message never contains a secret value."""
+
+
+class SecretRead(object):
+    """The result of reading a secret: status "found" (values, version), "absent" or "error"
+    (reason)."""
+
+    def __init__(self, status, values=None, version=None, reason=None):
+        self.status = status
+        self.values = values
+        self.version = version
+        self.reason = reason
+
+
+class AwsCli(object):
+    """Runs AWS CLI commands (the "aws" executable on the PATH)."""
+
+    def run(self, args):
+        """Run "aws <args>" and return (exit status, stdout, stderr)."""
+        try:
+            completed = subprocess.run(["aws"] + list(args), stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, universal_newlines=True)
+        except OSError as e:
+            raise ToolError("The AWS CLI could not be run ({})".format(type(e).__name__))
+        return completed.returncode, completed.stdout, completed.stderr
+
+
+def validate_secret_name(name):
+    """Check a secret name is <prefix>/<SYSTEM> with the characters the app allows, and return
+    its parts."""
+    parts = name.split("/")
+    if len(parts) != 2 or not all(_NAME_PART.match(part) for part in parts):
+        raise ToolError("Invalid secret name '{}': expected <prefix>/<SYSTEM> with letters, digits "
+                        "and _+=.@- only".format(name))
+    return parts
+
+
+def parse_fields(text):
+    """Parse a comma-separated field list (e.g. "username,password")."""
+    fields = [field.strip() for field in text.split(",") if field.strip()]
+    if not fields or len(set(fields)) != len(fields) or not set(fields) <= set(SECRET_FIELDS):
+        raise ToolError("Invalid fields '{}': a comma-separated list of {}, each at most once"
+                        .format(text, ", ".join(SECRET_FIELDS)))
+    return fields
+
+
+def value_problem(value):
+    """Return why a value can't be a secret value (as the app checks it), or None if it can."""
+    if not isinstance(value, str):
+        return "is not a string"
+    if value == "":
+        return "is empty"
+    if not value.strip():
+        return "is blank"
+    if value.strip() == CONFIGURE_ME_PLACEHOLDER:
+        return "is the placeholder " + CONFIGURE_ME_PLACEHOLDER
+    return None
+
+
+def parse_secret(text, fields):
+    """Parse and validate a secret string as the app does: a JSON object with exactly the given
+    fields, no duplicate keys, and valid values. Returns the values by field. An error names a
+    field but never a value or an unexpected key (which may itself be a secret)."""
+    def no_duplicates(pairs):
+        keys = [key for key, _ in pairs]
+        if len(set(keys)) != len(keys):
+            raise ToolError("has a duplicate key")
+        return dict(pairs)
+
+    try:
+        secret = json.loads(text, object_pairs_hook=no_duplicates)
+    except ValueError:
+        raise ToolError("is not valid JSON")
+    if not isinstance(secret, dict):
+        raise ToolError("is not a JSON object")
+    for field in fields:
+        if field not in secret:
+            raise ToolError("is missing key: " + field)
+    if set(secret) - set(fields):
+        raise ToolError("has an unexpected key (only {} allowed)".format(", ".join(fields)))
+    for field in fields:
+        problem = value_problem(secret[field])
+        if problem:
+            raise ToolError("has a value that {} for key: {}".format(problem, field))
+    return secret
+
+
+def aws_error(stderr):
+    """Describe an AWS CLI failure: the AWS error code, or the first error line (shortened)."""
+    match = _AWS_ERROR_CODE.search(stderr or "")
+    if match:
+        return match.group(1)
+    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    return lines[0][:_MAX_ERROR_LENGTH] if lines else "no error output"
+
+
+def read_secret(aws, region, name, fields):
+    """Read and validate a secret with GetSecretValue (the only permission the app hosts have)."""
+    status, stdout, stderr = aws.run(["secretsmanager", "get-secret-value", "--region", region,
+                                      "--secret-id", name, "--output", "json"])
+    if status != 0:
+        error = aws_error(stderr)
+        if error == "ResourceNotFoundException":
+            return SecretRead("absent")
+        return SecretRead("error", reason=error)
+    try:
+        response = json.loads(stdout)
+        text = response.get("SecretString")
+        if text is None:
+            raise ToolError("is a binary secret (a JSON string is required)")
+        values = parse_secret(text, fields)
+    except (ValueError, AttributeError):
+        return SecretRead("error", reason="unexpected AWS CLI output")
+    except ToolError as e:
+        return SecretRead("error", reason="invalid secret: it " + str(e))
+    return SecretRead("found", values=values, version=response.get("VersionId"))
+
+
+def create_secret(aws, region, name, description, values):
+    """Create a secret from values written to an owner-only file in a new owner-only directory,
+    which is removed afterwards. Returns None when created, else the AWS error. Raises ToolError
+    if the file can't be written or removed."""
+    try:
+        directory = tempfile.mkdtemp(prefix="hpc-secret-")
+    except OSError as e:
+        raise ToolError("No temporary directory could be created ({})".format(type(e).__name__))
+    try:
+        path = os.path.join(directory, "secret.json")
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w") as secret_file:
+            json.dump(values, secret_file)
+        status, _, stderr = aws.run(["secretsmanager", "create-secret", "--region", region,
+                                     "--name", name, "--description", description,
+                                     "--secret-string", "file://" + path])
+    except OSError as e:
+        raise ToolError("The secret file could not be written ({})".format(type(e).__name__))
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+        if os.path.exists(directory):
+            raise ToolError("The temporary directory {} holding the secret could not be removed: "
+                            "delete it now".format(directory))
+    return None if status == 0 else aws_error(stderr)

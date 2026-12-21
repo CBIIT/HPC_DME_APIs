@@ -11,12 +11,12 @@ domain enum value, and in-memory state.
 |-----------|------|
 | Name | `<environmentPrefix>/<HpcIntegratedSystem value>[/<discriminator>]`, computed by `HpcSecretsProxyImpl`; never configured or stored (TN-004, TN-005) |
 | Value | `SecretString` holding a JSON object with **exactly** the keys `username` and `password` (TN-007, TN-013) |
-| `username` | JSON string, non-empty, used verbatim. AWS: access key ID. Trino: Trino user |
-| `password` | JSON string, non-empty, used verbatim. AWS: secret access key (plain, not HPC-encrypted). Trino: Trino password |
+| `username` | JSON string, not empty, blank or `< Configure Me >`, used verbatim. AWS: access key ID. Trino: Trino user |
+| `password` | JSON string, not empty, blank or `< Configure Me >`, used verbatim. AWS: secret access key (plain, not HPC-encrypted). Trino: Trino password |
 
 Validation (any failure → `HpcException`, `SPRING_CONFIGURATION_ERROR`, message names system, secret
 and key, never values): secret exists and is readable; `SecretString` present; valid JSON; JSON object;
-key set equals `{username, password}` (extra keys are counted, not named); each value is a non-empty string. The
+key set equals `{username, password}` (extra keys are counted, not named); each value is a string that is not empty, blank or the `< Configure Me >` placeholder (a value copied from an unset property; it is also a valid 16-byte AES key). The
 old formats (`AccessKeyId`/`SecretAccessKey`, `hpc.dao.trino.username`/`hpc.dao.trino.password`) fail
 as missing/extra keys.
 
