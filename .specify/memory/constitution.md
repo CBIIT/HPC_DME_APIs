@@ -105,7 +105,7 @@ Rationale: the CI build is the shared gate for DEV, UAT, and PROD deployments.
   type and MUST NOT special-case a vendor.
 - Existing code that violates this isolation MUST be moved behind an integration interface when it
   is next modified.
-- New S3 work MUST use AWS SDK v2 (`aws.s3.v2`); SDK v1 code is legacy and slated for removal.
+- New S3 work MUST use AWS SDK v2; SDK v1 code is legacy and slated for removal.
 - Long-running transfers and bulk operations MUST run asynchronously as persisted tasks processed
   by the scheduler, not within the REST request thread.
 - Task processing MUST be restart-safe: in-process state MUST be recoverable on server restart
@@ -218,4 +218,4 @@ and users' scripted workflows keep working across releases.
   expanded guidance, PATCH for clarifications.
 - Reviewers verify constitution compliance as part of PR review.
 
-**Version**: 1.2.1 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-14
+**Version**: 1.2.2 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-21
