@@ -20,8 +20,10 @@ branch (`gh pr view --json number`). For each PR:
 
 1. Unresolved threads (GraphQL `pullRequest.reviewThreads`, `isResolved=false`, with `id`,
    `comments{databaseId,path,line,body,author}`).
-2. Review summaries newer than the last push (`gh api repos/CBIIT/HPC_DME_APIs/pulls/<n>/reviews`):
-   Copilot often raises a concern only in the summary text (no thread). Treat those as findings.
+2. All review summaries (`gh api --paginate repos/CBIIT/HPC_DME_APIs/pulls/<n>/reviews`), not only
+   those after the last push: Copilot often raises a concern only in the summary text (no thread),
+   and a push doesn't fix it. Treat each such concern as a finding unless the current code shows it
+   is resolved, and say which.
 3. Stack: find which PR branches contain which (`git merge-base --is-ancestor`), so a fix lands in
    the lowest branch that has the code and is merged upward.
 
