@@ -81,7 +81,7 @@ they are based on.
   JSON, non-object, missing key, non-string or empty value, any extra key (including the old
   `AccessKeyId`/`SecretAccessKey` and `hpc.dao.trino.*` keys) – throws
   `HpcException(message, HpcErrorType.SPRING_CONFIGURATION_ERROR)` naming the system, the secret name and
-  the offending key. Messages never include values; SDK/Jackson exception messages are not appended
+  the missing or invalid key (for unexpected keys, only their number, not their names). Messages never include values; SDK/Jackson exception messages are not appended
   (Jackson parse messages can echo source text), only the exception class name.
 - **Rationale**: FR-006, FR-011, FR-012, TN-007, TN-013 (clarified: extra key fails; amended 2026-12-15 after review: the error counts unexpected keys but doesn't name them, since a key may itself be a secret).
   `reload()` is the locator's Spring `init-method`, so the exception fails app start (Jira AC 8).
