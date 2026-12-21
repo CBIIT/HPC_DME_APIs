@@ -32,6 +32,15 @@ ignores to build output such as `target/`.
   the interface method, not repeated on the implementation.
 - Preserve each file's existing indentation (tabs or spaces) and formatting; do not reformat code
   you are not changing.
+- Don't repeat yourself (constitution Principle IX): before adding logic, SQL, validation, mapping
+  or constants, search for an existing helper, base class or query and reuse or extend it. Never
+  copy non-trivial logic into a second place; extract it into a shared method or class in the
+  lowest layer every caller may use.
+- Open–closed (constitution Principle IX): add behavior that varies by a type (archive/transfer
+  type, integrated system, auth provider, search source) as a new implementation of an existing
+  interface registered in Spring (XML map or `EnumMap`), not as a new `if`/`else` or `switch` branch
+  on the type in existing callers. Extend shared, stable classes rather than changing their
+  behavior, except for bug fixes.
 
 ## Review-Ready Changes
 

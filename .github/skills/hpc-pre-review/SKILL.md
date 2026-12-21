@@ -62,6 +62,7 @@ fix. Then add your own findings from Step 2.
 | H | Build/test wiring | `-pl` without `-am`, `test`/`compile` instead of `package`; Spring XML mocks without `type="java.lang.Class"` or missing beans for `@Autowired` fields; Postman requests without assertions |
 | I | Tests | failure guarantees without a test (fail closed, previous state kept, retry after failure, no-op); redaction asserted only on `getMessage()` |
 | J | Conventions | Javadoc completeness, declaration order, layering, integration isolation, properties in all three WAR files |
+| K | Reuse & extensibility (Principle IX) | copied or near-duplicate logic/SQL/validation/constants where an existing helper exists or one should be extracted; new `if`/`switch` branches on a type (transfer type, integrated system, search source) instead of a new implementation registered in a Spring map/`EnumMap`; behavior change to a shared interface/base class where an extension point would serve |
 
 ## Step 4 — Report
 

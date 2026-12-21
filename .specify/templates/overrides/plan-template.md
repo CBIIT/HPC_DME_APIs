@@ -55,6 +55,7 @@
 - [ ] **VI. Integration isolation**: external calls and vendor SDKs only in `hpc-integration-impl` behind `Hpc*Proxy` interfaces using HPC types; new archive types via `HpcDataTransferProxy`; S3 uses SDK v2; long-running work runs as restart-safe scheduled tasks
 - [ ] **VII. Clients**: web/CLI/`dm_*` use only the REST API; client impact from the spec is delivered or deferred; new UI in Next.js; CLI/script contracts unchanged or compatible
 - [ ] **VIII. Rollout & runtime changes**: coexistence, shared resources, rollback window, rotation and gated cleanup defined (or N/A); runtime reloads validate before publishing, publish atomically, keep the previous state on failure, no-op when unchanged, and close replaced resources; each WAR's pick-up of the change stated
+- [ ] **IX. Reuse & extensibility**: existing helpers, base classes and queries reused, no copied logic (DRY); type-specific behavior added as a new implementation registered in Spring (map/`EnumMap`), not new `if`/`switch` branches on the type in existing callers; behavior changes to shared, stable classes (other than bug fixes) justified in Complexity Tracking
 - [ ] **Documentation**: API specification and guide updates identified per the spec
 
 ## Tech Notes Compliance

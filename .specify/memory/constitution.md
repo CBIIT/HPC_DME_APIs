@@ -198,6 +198,30 @@ Rationale: HPC-DME environments share hosts, databases and secrets, and are upgr
 designs that only describe the end state break the environments still on the old release and leave
 no safe way back.
 
+### IX. Reuse & Extensibility (DRY, Open–Closed)
+
+- DRY: each piece of logic, SQL statement, validation rule, DTO ⇄ domain mapping, constant and
+  property key MUST have a single source. Before adding code, search for an existing helper, base
+  class, utility (e.g. `hpc-common`, `HpcRestServiceImpl`) or query and reuse or extend it.
+- The same non-trivial logic MUST NOT be copied into a second place; it is extracted into a shared
+  method or class in the lowest layer that every caller may use (Principle I). Parallel types that
+  serve distinct roles (DTO vs. domain-model, Oracle vs. Trino DAO implementations) are not
+  duplication.
+- Open–closed: existing code is open for extension and closed for modification. Behavior that
+  varies by a type (transfer/archive type, integrated system, auth provider, search source) MUST be
+  added as a new implementation of an existing interface, registered in Spring (an XML map or an
+  `EnumMap` keyed by the type), not as a new `if`/`else` or `switch` branch on that type in
+  existing callers (see Principle VI).
+- A new variation point that is expected to gain more cases MUST be introduced as an interface
+  plus registry, not as a conditional.
+- Shared, stable classes (`Hpc*Proxy` and service interfaces, base classes, contract types) are
+  extended rather than changed in behavior. Bug fixes are exempt. Any other behavior change to such
+  a class where an extension point would serve MUST be justified in the plan's Complexity Tracking.
+
+Rationale: duplicated code drifts and gets fixed in one copy only; type conditionals spread across
+callers make every new archive, provider or source a risky edit of working code instead of an
+isolated, testable addition.
+
 ## Technology & Coding Standards
 
 - Java 21 across all Maven projects. Server: Spring 6, Apache CXF 4 (JAX-RS), Jakarta EE, Jargon
@@ -296,4 +320,4 @@ no safe way back.
   expanded guidance, PATCH for clarifications.
 - Reviewers verify constitution compliance as part of PR review.
 
-**Version**: 1.3.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-21
+**Version**: 1.4.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-21
