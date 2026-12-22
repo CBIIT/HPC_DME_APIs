@@ -133,7 +133,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             String type, String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
             String summaryFilter) throws HpcException {
         long started = System.nanoTime();
-        int offset = dashboardPageOffset(page, pageSize);
+        int offset = getDashboardPageOffset(page, pageSize);
         if (createdFrom != null && createdTo != null && !createdFrom.before(createdTo)) {
             throw new HpcException("createdFrom must be earlier than createdTo", HpcErrorType.INVALID_REQUEST_INPUT);
         }
@@ -148,7 +148,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             throw new HpcException("Unknown migration task summary filter: " + summaryFilter,
                     HpcErrorType.INVALID_REQUEST_INPUT);
         }
-        var invoker = dashboardInvoker(scope);
+        var invoker = getDashboardInvoker(scope);
         boolean admin = HpcUserRole.SYSTEM_ADMIN.equals(invoker.getUserRole());
         String effectiveScope = !admin || "mine".equals(scope) ? "mine" : "all";
         String scopedUserId;
@@ -168,7 +168,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             completedCount = dataMigrationService.countDashboardMigrationTasks(false, scopedUserId, type,
                     statusOrResult, scopedConfigurationId, createdFrom, createdTo);
         } else {
-            longRunningBefore = dashboardLongRunningCutoff();
+            longRunningBefore = getDashboardLongRunningCutoff();
             Map<String, Integer> counts = dataMigrationService.getDashboardMigrationTaskSummaryCounts(scopedUserId,
                     type, statusOrResult, scopedConfigurationId, createdFrom, createdTo, longRunningBefore);
             HpcMigrationTaskSummaryCountsDTO summaryCounts = new HpcMigrationTaskSummaryCountsDTO();
@@ -214,8 +214,8 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
         if (StringUtils.isBlank(taskId) || taskId.length() > 50) {
             throw new HpcException("Invalid migration task ID", HpcErrorType.INVALID_REQUEST_INPUT);
         }
-        int offset = dashboardPageOffset(page, pageSize);
-        var invoker = dashboardInvoker(scope);
+        int offset = getDashboardPageOffset(page, pageSize);
+        var invoker = getDashboardInvoker(scope);
         boolean admin = HpcUserRole.SYSTEM_ADMIN.equals(invoker.getUserRole());
         String userId = !admin || "mine".equals(scope) ? invoker.getNciAccount().getUserId() : null;
         var taskStatus = dataMigrationService.getDashboardMigrationTask(taskId, userId);
@@ -1722,7 +1722,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
      * Get the cutoff date for long-running tasks on the dashboard.
      * @return a Calendar object representing the cutoff date for long-running tasks (24 hours ago)
      */
-    private Calendar dashboardLongRunningCutoff() {
+    private Calendar getDashboardLongRunningCutoff() {
       Calendar cutoff = Calendar.getInstance();
       cutoff.setTimeInMillis(System.currentTimeMillis() - 24L * 60 * 60 * 1000);
       return cutoff;
@@ -1737,7 +1737,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
      * @return the offset for the first task to return
      * @throws HpcException
      */
-    private int dashboardPageOffset(int page, int pageSize) throws HpcException {
+    private int getDashboardPageOffset(int page, int pageSize) throws HpcException {
         if (page < 1 || pageSize < 1 || pageSize > 2000) {
             throw new HpcException("Invalid migration task page or page size", HpcErrorType.INVALID_REQUEST_INPUT);
         }
@@ -1754,7 +1754,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
      * @return the request invoker for the dashboard
      * @throws HpcException
      */
-    private HpcRequestInvoker dashboardInvoker(String scope) throws HpcException {
+    private HpcRequestInvoker getDashboardInvoker(String scope) throws HpcException {
         if (scope != null && !scope.equals("all") && !scope.equals("mine")) {
             throw new HpcException("Unknown migration task scope: " + scope, HpcErrorType.INVALID_REQUEST_INPUT);
         }
@@ -1804,7 +1804,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             row.setTaskId(task.getId());
             row.setParentTaskId(task.getParentId());
             row.setType(task.getType() != null ? task.getType().value() : null);
-            row.setTypeLabel(migrationTypeLabel(task.getType(), task.getAlignArchivePath()));
+            row.setTypeLabel(getMigrationTypeLabel(task.getType(), task.getAlignArchivePath()));
             row.setAlignArchivePath(task.getAlignArchivePath());
             row.setStatus(task.getStatus() != null ? task.getStatus().value() : null);
             row.setUserId(admin ? task.getUserId() : null);
@@ -1831,7 +1831,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
             row.setTaskId(result.getId());
             row.setParentTaskId(result.getParentId());
             row.setType(result.getType() != null ? result.getType().value() : null);
-            row.setTypeLabel(migrationTypeLabel(result.getType(), result.getAlignArchivePath()));
+            row.setTypeLabel(getMigrationTypeLabel(result.getType(), result.getAlignArchivePath()));
             row.setAlignArchivePath(result.getAlignArchivePath());
             row.setResult(result.getResult() != null ? result.getResult().value() : null);
             row.setUserId(admin ? result.getUserId() : null);
@@ -1853,33 +1853,48 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
                 row.setErrorMessage("Migration failed");
             }
         }
-        HpcDataTransferConfiguration source = dashboardArchiveConfiguration(row.getSourceConfigurationId());
-        HpcFileLocation sourceLocation = source != null ? archiveLocation(source) : null;
-        row.setSourceBucket(dashboardBucket(recordedSource, metadataSourceBucket, sourceLocation));
-        row.setSourceObjectId(dashboardObjectId(recordedSource, sourceLocation));
+        HpcDataTransferConfiguration source = getDashboardArchiveConfiguration(row.getSourceConfigurationId());
+        HpcFileLocation sourceLocation = source != null ? getArchiveLocation(source) : null;
+        row.setSourceBucket(getDashboardBucket(recordedSource, metadataSourceBucket, sourceLocation));
+        row.setSourceObjectId(getDashboardObjectId(recordedSource, sourceLocation));
         if (source != null) {
             row.setSourceStorageClass(StringUtils.trimToNull(source.getStorageClass()));
-            row.setSourcePosixPath(archivePosixPath(source));
+            row.setSourcePosixPath(getArchivePosixPath(source));
         }
-        HpcDataTransferConfiguration target = dashboardArchiveConfiguration(row.getTargetConfigurationId());
-        HpcFileLocation targetLocation = target != null ? archiveLocation(target) : null;
-        row.setTargetBucket(dashboardBucket(recordedTarget, metadataTargetBucket, targetLocation));
-        row.setTargetObjectId(dashboardObjectId(recordedTarget, targetLocation));
+        HpcDataTransferConfiguration target = getDashboardArchiveConfiguration(row.getTargetConfigurationId());
+        HpcFileLocation targetLocation = target != null ? getArchiveLocation(target) : null;
+        row.setTargetBucket(getDashboardBucket(recordedTarget, metadataTargetBucket, targetLocation));
+        row.setTargetObjectId(getDashboardObjectId(recordedTarget, targetLocation));
         if (target != null) {
             row.setTargetStorageClass(StringUtils.trimToNull(target.getStorageClass()));
-            row.setTargetPosixPath(archivePosixPath(target));
+            row.setTargetPosixPath(getArchivePosixPath(target));
         }
         return row;
     }
 
-    private String dashboardBucket(HpcFileLocation recorded, String metadataBucket, HpcFileLocation configured) {
+    /**
+     * Get the dashboard bucket name from the recorded location, metadata bucket, or configured location.
+     * 
+     * @param recorded the recorded file location from the migration task
+     * @param metadataBucket the metadata bucket name from the migration task
+     * @param configured the configured file location from the S3 archive configuration
+     * @return the bucket name to display on the dashboard
+     */
+    private String getDashboardBucket(HpcFileLocation recorded, String metadataBucket, HpcFileLocation configured) {
         return StringUtils.firstNonBlank(
                 recorded != null ? StringUtils.trimToNull(recorded.getFileContainerId()) : null,
                 StringUtils.trimToNull(metadataBucket),
                 configured != null ? StringUtils.trimToNull(configured.getFileContainerId()) : null);
     }
 
-    private String dashboardObjectId(HpcFileLocation recorded, HpcFileLocation configured) {
+    /**
+     * Get the dashboard object ID from the recorded location or configured location.
+     * 
+     * @param recorded the recorded file location from the migration task
+     * @param configured the configured file location from the S3 archive configuration
+     * @return the object ID to display on the dashboard
+     */
+    private String getDashboardObjectId(HpcFileLocation recorded, HpcFileLocation configured) {
         return StringUtils.firstNonBlank(recorded != null ? StringUtils.trimToNull(recorded.getFileId()) : null,
                 configured != null ? StringUtils.trimToNull(configured.getFileId()) : null);
     }
@@ -1903,7 +1918,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
      * @param configurationId the S3 archive configuration ID to look up
      * @return the S3 archive configuration, or null if not found or if the ID is blank
      */
-    private HpcDataTransferConfiguration dashboardArchiveConfiguration(String configurationId) {
+    private HpcDataTransferConfiguration getDashboardArchiveConfiguration(String configurationId) {
         if (StringUtils.isBlank(configurationId)) {
             return null;
         }
@@ -1921,7 +1936,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
      * @param configuration the S3 archive configuration to extract the location from
      * @return the archive location, or null if not available
      */
-    private HpcFileLocation archiveLocation(HpcDataTransferConfiguration configuration) {
+    private HpcFileLocation getArchiveLocation(HpcDataTransferConfiguration configuration) {
         return configuration.getBaseArchiveDestination() != null
                 ? configuration.getBaseArchiveDestination().getFileLocation()
                 : null;
@@ -1933,7 +1948,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
      * @param configuration the S3 archive configuration to extract the POSIX path from
      * @return the POSIX path, or null if not available or not external storage
      */
-    private String archivePosixPath(HpcDataTransferConfiguration configuration) {
+    private String getArchivePosixPath(HpcDataTransferConfiguration configuration) {
         return Boolean.TRUE.equals(configuration.getExternalStorage())
                 ? StringUtils.trimToNull(configuration.getPosixPath())
                 : null;
@@ -1945,7 +1960,7 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
      * @param alignArchivePath whether the archive path is aligned (affects the label for certain types)
      * @return the human-readable label for the migration type, or null if the type is null
      */
-    private String migrationTypeLabel(HpcDataMigrationType type, Boolean alignArchivePath) {
+    private String getMigrationTypeLabel(HpcDataMigrationType type, Boolean alignArchivePath) {
         if (type == null) {
             return null;
         }
