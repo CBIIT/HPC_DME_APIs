@@ -1856,7 +1856,8 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
         HpcDataTransferConfiguration source = getDashboardArchiveConfiguration(row.getSourceConfigurationId());
         HpcFileLocation sourceLocation = source != null ? getArchiveLocation(source) : null;
         row.setSourceBucket(getDashboardBucket(recordedSource, metadataSourceBucket, sourceLocation));
-        row.setSourceObjectId(getDashboardObjectId(recordedSource, sourceLocation));
+        row.setSourceObjectId(getDashboardObjectId(recordedSource,
+                StringUtils.isBlank(metadataSourceBucket) ? sourceLocation : null));
         if (source != null) {
             row.setSourceStorageClass(StringUtils.trimToNull(source.getStorageClass()));
             row.setSourcePosixPath(getArchivePosixPath(source));
@@ -1864,7 +1865,8 @@ public class HpcDataMigrationBusServiceImpl implements HpcDataMigrationBusServic
         HpcDataTransferConfiguration target = getDashboardArchiveConfiguration(row.getTargetConfigurationId());
         HpcFileLocation targetLocation = target != null ? getArchiveLocation(target) : null;
         row.setTargetBucket(getDashboardBucket(recordedTarget, metadataTargetBucket, targetLocation));
-        row.setTargetObjectId(getDashboardObjectId(recordedTarget, targetLocation));
+        row.setTargetObjectId(getDashboardObjectId(recordedTarget,
+                StringUtils.isBlank(metadataTargetBucket) ? targetLocation : null));
         if (target != null) {
             row.setTargetStorageClass(StringUtils.trimToNull(target.getStorageClass()));
             row.setTargetPosixPath(getArchivePosixPath(target));
