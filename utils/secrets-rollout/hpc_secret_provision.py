@@ -8,7 +8,8 @@ can't be turned off), checks it as the app does, and then:
   hold exactly the values entered.
 The fields must be exactly those the server requires for the system (SYSTEM_FIELDS).
 Prints only names, statuses and version IDs, never a value. Exits 0 when the secret holds the
-values entered, 1 on any failure (stop: don't deploy), 2 on invalid arguments.
+values entered, 1 on any failure (stop: don't deploy), 2 on invalid arguments (including a --name
+or --fields value that isn't valid for the system). Needs AWS CLI v2.
 
 Example:
   utils/secrets-rollout/hpc_secret_provision.py --region us-east-1 --name DEV/TRINO \\
@@ -86,6 +87,9 @@ def main(argv=None, prompt=getpass.getpass, aws=None):
     try:
         system = validate_secret_name(args.name)[1]
         fields = system_fields(system, parse_fields(args.fields))
+    except ToolError as e:
+        parser.error(str(e))
+    try:
         description = args.description or "DME {} secret ({})".format(system, ", ".join(fields))
         print(provision(aws or AwsCli(), args.region, args.name, fields, description, prompt))
         return 0

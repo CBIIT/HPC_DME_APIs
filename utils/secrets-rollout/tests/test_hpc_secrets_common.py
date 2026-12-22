@@ -52,12 +52,24 @@ class NamesAndErrorsTest(unittest.TestCase):
             with self.assertRaises(ToolError):
                 parse_fields(text)
 
-    def test_aws_error(self):
+    def test_aws_error_reports_only_recognized_codes_of_the_operation(self):
+        line = "\nAn error occurred ({}) when calling the {} operation: x\n"
         self.assertEqual("AccessDeniedException", aws_error(
-            "\nAn error occurred (AccessDeniedException) when calling the GetSecretValue operation: x"))
-        for stderr in ["", "\nUnable to locate credentials.\n",
-                       "Error when retrieving credentials from custom-process: AKIAEXAMPLE secretvalue"]:
-            self.assertEqual(UNRECOGNIZED_AWS_ERROR, aws_error(stderr))
+            254, line.format("AccessDeniedException", "GetSecretValue"), "GetSecretValue"))
+        self.assertEqual("ThrottlingException", aws_error(
+            254, "An error occurred (ThrottlingException) when calling the GetSecretValue operation "
+                 "(reached max retries: 2): Rate exceeded", "GetSecretValue"))
+        not_found = line.format("ResourceNotFoundException", "GetSecretValue")
+        for status, stderr in [
+                (254, ""), (253, "\nUnable to locate credentials.\n"),
+                (255, "Error when retrieving credentials from custom-process: AKIAEXAMPLE secretvalue"),
+                (254, line.format("hunter2", "GetSecretValue")),
+                (255, not_found),  # AWS CLI v1 or another failure: not a service error
+                (254, "helper: secretvalue" + not_found),
+                (254, not_found + "helper: secretvalue\n"),
+                (254, line.format("ResourceNotFoundException", "CreateSecret"))]:
+            with self.subTest(status=status, stderr=stderr):
+                self.assertEqual(UNRECOGNIZED_AWS_ERROR, aws_error(status, stderr, "GetSecretValue"))
 
     def test_system_fields(self):
         self.assertEqual(["username", "password"], system_fields("TRINO", ["password", "username"]))

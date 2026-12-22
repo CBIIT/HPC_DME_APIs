@@ -4,7 +4,7 @@ See [plan.md](./plan.md), [contracts/](./contracts/) and [data-model.md](./data-
 
 ## Prerequisites
 
-- JDK 21, Maven; Python 3.6+ and the AWS CLI with rights to read and create secrets in the DEV
+- JDK 21, Maven; Python 3.6+ and AWS CLI v2 with rights to read and create secrets in the DEV
   account (operators only).
 - DEV hosts with an IAM role allowing `secretsmanager:GetSecretValue` on `<prefix>/*`
   ([contracts/secret-format-and-naming.md](./contracts/secret-format-and-naming.md)).
@@ -30,8 +30,8 @@ Run the operator tool from the repository root
 ([utils/secrets-rollout/README.md](../../utils/secrets-rollout/README.md); test it with
 `python3 -m unittest discover -s utils/secrets-rollout/tests`). It accepts only the system's
 fields (`username,password` for `TRINO` and `AWS`), asks for each value twice without echo (it stops
-if the echo can't be turned off), stops on any AWS error other than "not found" (reported by AWS
-error code only), creates a missing secret through an owner-only temporary file that it deletes,
+if the echo can't be turned off), stops on any AWS error other than "not found" (reported only by a
+recognized AWS error code of a service error, never by CLI output), creates a missing secret through an owner-only temporary file that it deletes,
 reads it back, and never changes an existing secret (it reads it again after the values are entered
 and checks that it holds them):
 

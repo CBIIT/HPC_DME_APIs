@@ -6,6 +6,7 @@ State is a JSON file named by FAKE_AWS_STATE:
   fail:    {"get" | "create": "<AWS error code>"}  (fail every such call)
   create_exists_race: true  (create fails with ResourceExistsException after storing the secret)
   corrupt_on_create: true   (store other values than given)
+  raw_get: {"status": <exit status>, "stderr": "..."}  (every get fails with this output)
   calls:   every argv (appended), and for create the modes of the secret file and its directory
 """
 
@@ -27,7 +28,10 @@ def main(argv):
     status = 0
     if command == "get-secret-value":
         name = options["--secret-id"]
-        if "get" in fail:
+        if "raw_get" in state:
+            sys.stderr.write(state["raw_get"]["stderr"])
+            status = state["raw_get"]["status"]
+        elif "get" in fail:
             status = error(fail["get"], "GetSecretValue")
         elif name not in secrets:
             status = error("ResourceNotFoundException", "GetSecretValue")

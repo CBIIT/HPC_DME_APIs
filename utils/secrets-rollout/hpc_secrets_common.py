@@ -2,11 +2,12 @@
 
 Secrets are named <prefix>/<SYSTEM> (e.g. DEV/TRINO) and hold a JSON object with exactly the
 system's fields (SYSTEM_FIELDS) as non-blank strings, the format HpcSecretsProxyImpl and its
-callers enforce at startup; other field sets are rejected. The AWS CLI gets secret values in a file, never on its command line, values are
-read only with the echo off, and no error message contains a secret value or AWS CLI output other
-than the AWS error code.
+callers enforce at startup; other field sets are rejected. The AWS CLI gets secret values in a file,
+never on its command line, values are read only with the echo off, and no error message contains a
+secret value or AWS CLI output: an AWS CLI failure is reported only by a recognized AWS error code
+(AWS_ERROR_CODES) or a fixed text.
 
-Python 3.6+ standard library only.
+Python 3.6+ standard library only; AWS CLI v2 (it exits 254 on an AWS service error).
 """
 
 import getpass
@@ -34,12 +35,23 @@ SYSTEM_FIELDS = {
 # The characters allowed in a secret name part (as HpcSecretsProxyImpl).
 _NAME_PART = re.compile(r"[A-Za-z0-9_+=.@-]+\Z")
 
-# The AWS error code in an AWS CLI error, e.g. "An error occurred (AccessDeniedException) ...".
-_AWS_ERROR_CODE = re.compile(r"An error occurred \(([A-Za-z0-9]+)\)")
+# The AWS CLI v2 exit status of a request the service answered with an error.
+AWS_SERVICE_ERROR_STATUS = 254
 
-# Reported for an AWS CLI failure without an AWS error code. Its output is not shown: a
-# credential_process helper's error output, for example, may contain credentials.
-UNRECOGNIZED_AWS_ERROR = "AWS CLI error without an AWS error code (its output is not shown)"
+# The AWS error codes reported by name. Any other code may be text from elsewhere (e.g. a
+# credential_process helper) and is reported as UNRECOGNIZED_AWS_ERROR.
+AWS_ERROR_CODES = frozenset([
+    "AccessDeniedException", "DecryptionFailure", "EncryptionFailure", "ExpiredTokenException",
+    "InternalServiceError", "InvalidClientTokenId", "InvalidParameterException",
+    "InvalidRequestException", "InvalidSignatureException", "KMSAccessDeniedException",
+    "LimitExceededException", "PreconditionNotMetException", "RequestExpired",
+    "ResourceExistsException", "ResourceNotFoundException", "ThrottlingException",
+    "UnrecognizedClientException",
+])
+
+# Reported for any other AWS CLI failure. Its output is not shown: a credential_process helper's
+# error output, for example, may contain credentials.
+UNRECOGNIZED_AWS_ERROR = "AWS CLI error that is not a recognized AWS service error (its output is not shown)"
 
 
 class ToolError(Exception):
@@ -153,10 +165,18 @@ def parse_secret(text, fields):
     return secret
 
 
-def aws_error(stderr):
-    """Describe an AWS CLI failure by its AWS error code, never by its other output."""
-    match = _AWS_ERROR_CODE.search(stderr or "")
-    return match.group(1) if match else UNRECOGNIZED_AWS_ERROR
+def aws_error(status, stderr, operation):
+    """Describe an AWS CLI failure by a recognized AWS error code, never by its output. The code is
+    used only when the CLI exited with the service-error status and its whole error output is the
+    one error line of the requested operation; otherwise the failure is UNRECOGNIZED_AWS_ERROR."""
+    if status != AWS_SERVICE_ERROR_STATUS:
+        return UNRECOGNIZED_AWS_ERROR
+    match = re.match(r"An error occurred \(([A-Za-z]+)\) when calling the {} operation"
+                     r"(?: \(reached max retries: \d+\))?: [^\r\n]*\Z".format(operation),
+                     (stderr or "").strip())
+    if match and match.group(1) in AWS_ERROR_CODES:
+        return match.group(1)
+    return UNRECOGNIZED_AWS_ERROR
 
 
 def read_secret(aws, region, name, fields):
@@ -164,7 +184,7 @@ def read_secret(aws, region, name, fields):
     status, stdout, stderr = aws.run(["secretsmanager", "get-secret-value", "--region", region,
                                       "--secret-id", name, "--output", "json"])
     if status != 0:
-        error = aws_error(stderr)
+        error = aws_error(status, stderr, "GetSecretValue")
         if error == "ResourceNotFoundException":
             return SecretRead("absent")
         return SecretRead("error", reason=error)
@@ -204,4 +224,4 @@ def create_secret(aws, region, name, description, values):
         if os.path.exists(directory):
             raise ToolError("The temporary directory {} holding the secret could not be removed: "
                             "delete it now".format(directory))
-    return None if status == 0 else aws_error(stderr)
+    return None if status == 0 else aws_error(status, stderr, "CreateSecret")

@@ -80,6 +80,22 @@ class ProvisionTest(FakeAwsTestCase):
         self.assertIn("STOPPED: DEV/TRINO could not be read: AccessDeniedException", err)
         self.assertEqual([], self.creates())
 
+    def test_unrecognized_read_error_is_not_absent_and_not_shown(self):
+        not_found = "\nAn error occurred (ResourceNotFoundException) when calling the GetSecretValue operation: x\n"
+        for status, stderr in [(255, not_found),
+                               (254, "credential helper: hunter2-value" + not_found),
+                               (254, "\nAn error occurred (hunter2) when calling the GetSecretValue operation: x\n")]:
+            with self.subTest(status=status, stderr=stderr):
+                self.update_state(raw_get={"status": status, "stderr": stderr})
+
+                status, out, err = self.provision()
+
+                self.assertEqual(1, status)
+                self.assertIn("STOPPED: DEV/TRINO could not be read: AWS CLI error that is not a "
+                              "recognized AWS service error", err)
+                self.assert_not_in_output(["hunter2"], out, err)
+        self.assertEqual([], self.creates())
+
     def test_create_failure_stops_and_removes_the_file(self):
         self.update_state(fail={"create": "AccessDeniedException"})
 
@@ -136,10 +152,11 @@ class ProvisionTest(FakeAwsTestCase):
                                "Invalid fields")]:
             status, _, err = self.provision(args=args)
 
-            self.assertEqual(1, status)
+            self.assertEqual(2, status)
             self.assertIn(message, err)
         status, _, _ = self.provision(args=["--name", NAME])
         self.assertEqual(2, status)
+        self.assertEqual([], self.state().get("calls", []))
 
     def test_missing_aws_cli_stops(self):
         self.patch_env("PATH", self.work)
@@ -190,8 +207,8 @@ class ProvisionTest(FakeAwsTestCase):
                              ("DEV/OTHER", "username,password")]:
             status, _, err = self.provision(args=["--region", "r", "--name", name, "--fields", fields])
 
-            self.assertEqual(1, status)
-            self.assertIn("STOPPED: ", err)
+            self.assertEqual(2, status)
+            self.assertIn("must have exactly the fields" if name != "DEV/OTHER" else "Unknown system", err)
         self.assertEqual([], self.state().get("calls", []))
 
     def test_unremovable_secret_file_is_reported(self):

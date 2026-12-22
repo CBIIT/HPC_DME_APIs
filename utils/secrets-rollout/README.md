@@ -6,11 +6,15 @@ Operator tools for moving HPC-DME credentials and keys into AWS Secrets Manager.
 system's fields as non-blank strings, which is the format the server checks at startup:
 `username,password` for `TRINO` and `AWS`. The tools reject other field sets. Every environment that uses the same prefix shares the secrets.
 
-Requirements: Python 3.6+ (standard library only), and the AWS CLI with an identity that can read
-the secrets and, to create them, `secretsmanager:CreateSecret`. Run the tools from an interactive terminal: they
-stop if the input echo can't be turned off. They never print a value, put one on a command line or
-show AWS CLI output other than the AWS error code (it may contain credentials, e.g. from a
-`credential_process` helper).
+Requirements: Python 3.6+ (standard library only), and AWS CLI v2 (v1 doesn't report service errors
+with their own exit status) with an identity that can read the secrets and, to create them,
+`secretsmanager:CreateSecret`. Run the tools from an interactive terminal: they stop if the input
+echo can't be turned off. They never print a value, put one on a command line or show AWS CLI
+output (it may contain credentials, e.g. from a `credential_process` helper). An AWS CLI failure is
+reported by its AWS error code only when the CLI exits with the service-error status (254), its
+whole error output is that operation's error line, and the code is a known AWS error code; any
+other failure is reported as an unrecognized AWS CLI error, and the tools stop. Only that
+recognized `ResourceNotFoundException` counts as "not found".
 
 ## `hpc_secret_provision.py` — create or verify a secret
 
@@ -29,7 +33,8 @@ utils/secrets-rollout/hpc_secret_provision.py --region us-east-1 --name DEV/TRIN
   been rotated meanwhile), the secret must be valid and hold exactly the values entered: `EXISTS <name> (version <id>)`. Otherwise it stops, because another environment with the
   same prefix may use it.
 - Exit status: 0 when the secret holds the values entered, 1 on any failure (`STOPPED: <reason>`;
-  don't deploy), 2 on invalid arguments. It is safe to rerun.
+  don't deploy), 2 on invalid arguments, including a `--name` or `--fields` value that isn't valid
+  for the system (no AWS call is made). It is safe to rerun.
 
 ## Tests
 
