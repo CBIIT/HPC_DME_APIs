@@ -11,6 +11,7 @@ public class HpcSearch {
 	private boolean[] selfAttributeOnly;
 	private boolean[] encrypted;
 	private String userKey;
+	private boolean decryptRequested;
 	private String[] attrName;
 	private String[] operator;
 	private String[] attrValue;
@@ -110,6 +111,19 @@ public class HpcSearch {
 		return attrValue;
 	}
 
+	public String[] snapshotAttrValues() {
+		if (attrValue == null)
+			return null;
+		String[] values = attrValue.clone();
+		if (encrypted != null) {
+			for (int i = 0; i < encrypted.length && i < values.length; i++) {
+				if (encrypted[i])
+					values[i] = "";
+			}
+		}
+		return values;
+	}
+
 	public void setAttrValue(String[] attrValue) {
 		this.attrValue = attrValue;
 	}
@@ -169,6 +183,14 @@ public class HpcSearch {
     public void setUserKey(String userKey) {
       this.userKey = userKey;
     }
+
+	public boolean isDecryptRequested() {
+		return decryptRequested;
+	}
+
+	public void setDecryptRequested(boolean decryptRequested) {
+		this.decryptRequested = decryptRequested;
+	}
     
     public long getTotalSize() {
 	  return totalSize;
