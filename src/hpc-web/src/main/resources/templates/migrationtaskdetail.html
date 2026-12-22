@@ -33,7 +33,7 @@
 				<div class="panel-heading">
 					<h2><i class="fa fa-list-alt red" aria-hidden="true"></i><strong>Task Summary</strong></h2>
 					<div class="pull-right migration-retry" th:if="${retryable}">
-						<form th:if="${task.result == 'FAILED'}" th:action="@{/migrationtask/retry}" method="POST" style="display:inline;"
+						<form th:if="${task.result == 'FAILED' and (task.type == 'DATA_OBJECT' or #strings.isEmpty(task.errorMessage))}" th:action="@{/migrationtask/retry}" method="POST" style="display:inline;"
 							onsubmit="return confirmMigrationRetry(this, 'Retry the failed items of this migration task?');">
 							<input type="hidden" name="csrfToken" th:value="${retryCsrfToken}" />
 							<input type="hidden" name="taskId" th:value="${task.taskId}" />
