@@ -37,12 +37,12 @@ public class HpcDataMigrationDAOImplTest {
         Timestamp created = Timestamp.valueOf("2026-01-02 03:04:05");
         Timestamp completed = Timestamp.valueOf("2026-01-02 04:05:06");
 
-        HpcDataMigrationTaskResult mapped = mapper.mapRow(resultSet(created, completed), 0);
+        HpcDataMigrationTaskResult mapped = mapper.mapRow(getResultSet(created, completed), 0);
 
         assertEquals(created.getTime(), mapped.getCreated().getTimeInMillis());
         assertEquals(completed.getTime(), mapped.getCompleted().getTimeInMillis());
 
-        HpcDataMigrationTaskResult inProgress = mapper.mapRow(resultSet(created, null), 0);
+        HpcDataMigrationTaskResult inProgress = mapper.mapRow(getResultSet(created, null), 0);
 
         assertEquals(created.getTime(), inProgress.getCreated().getTimeInMillis());
         assertNull(inProgress.getCompleted());
@@ -103,7 +103,7 @@ public class HpcDataMigrationDAOImplTest {
             assertEquals(!active, jdbcTemplate.sql.contains("TASK.TO_S3_ARCHIVE_LOCATION_FILE_ID"));
         }
 
-        Method detailRows = HpcDataMigrationDAOImpl.class.getDeclaredMethod("dashboardDetailRows", String.class,
+        Method detailRows = HpcDataMigrationDAOImpl.class.getDeclaredMethod("getDashboardDetailRows", String.class,
                 String.class);
         detailRows.setAccessible(true);
         String sql = (String) detailRows.invoke(dao, "TASK.ID = ?", null);
@@ -118,7 +118,7 @@ public class HpcDataMigrationDAOImplTest {
             @SuppressWarnings("unchecked")
             RowMapper<HpcDataMigrationTaskStatus> mapper =
                     (RowMapper<HpcDataMigrationTaskStatus>) mapperMethod.invoke(dao, active);
-            HpcDataMigrationTaskStatus status = mapper.mapRow(dashboardResultSet(), 0);
+            HpcDataMigrationTaskStatus status = mapper.mapRow(getDashboardResultSet(), 0);
             if (active) {
                 assertEquals("metadata-from", status.getTask().getMetadataFromArchiveFileContainerId());
                 assertEquals("metadata-to", status.getTask().getMetadataToArchiveFileContainerId());
@@ -135,7 +135,7 @@ public class HpcDataMigrationDAOImplTest {
         }
     }
 
-    private ResultSet dashboardResultSet() {
+    private ResultSet getDashboardResultSet() {
         Map<String, String> values = Map.of(
                 "TYPE", "DATA_OBJECT", "STATUS", "IN_PROGRESS", "RESULT", "COMPLETED",
                 "METADATA_FROM_ARCHIVE_FILE_CONTAINER_ID", "metadata-from",
@@ -210,7 +210,7 @@ public class HpcDataMigrationDAOImplTest {
         }
     }
 
-    private ResultSet resultSet(Timestamp created, Timestamp completed) {
+    private ResultSet getResultSet(Timestamp created, Timestamp completed) {
         return (ResultSet) Proxy.newProxyInstance(
                 ResultSet.class.getClassLoader(),
                 new Class<?>[] {ResultSet.class},

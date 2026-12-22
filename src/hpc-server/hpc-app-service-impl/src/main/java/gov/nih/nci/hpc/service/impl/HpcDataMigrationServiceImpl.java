@@ -628,8 +628,8 @@ public class HpcDataMigrationServiceImpl implements HpcDataMigrationService {
             String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
             String summaryFilter, Calendar longRunningBefore, int offset, int limit) throws HpcException {
         return dataMigrationDAO.getDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId,
-                dashboardTimestamp(createdFrom), dashboardTimestamp(createdTo), summaryFilter,
-                dashboardTimestamp(longRunningBefore), offset, limit);
+                getDashboardTimestamp(createdFrom), getDashboardTimestamp(createdTo), summaryFilter,
+                getDashboardTimestamp(longRunningBefore), offset, limit);
     }
 
     @Override
@@ -644,8 +644,8 @@ public class HpcDataMigrationServiceImpl implements HpcDataMigrationService {
             String configurationId, Calendar createdFrom, Calendar createdTo, String summaryFilter,
             Calendar longRunningBefore) throws HpcException {
         return dataMigrationDAO.countDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId,
-                dashboardTimestamp(createdFrom), dashboardTimestamp(createdTo), summaryFilter,
-                dashboardTimestamp(longRunningBefore));
+                getDashboardTimestamp(createdFrom), getDashboardTimestamp(createdTo), summaryFilter,
+                getDashboardTimestamp(longRunningBefore));
     }
 
     @Override
@@ -653,12 +653,8 @@ public class HpcDataMigrationServiceImpl implements HpcDataMigrationService {
             String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
             Calendar longRunningBefore) throws HpcException {
         return dataMigrationDAO.getDashboardMigrationTaskSummaryCounts(userId, type, statusOrResult,
-                configurationId, dashboardTimestamp(createdFrom), dashboardTimestamp(createdTo),
-                dashboardTimestamp(longRunningBefore));
-    }
-
-    private java.sql.Timestamp dashboardTimestamp(Calendar calendar) {
-        return calendar != null ? new java.sql.Timestamp(calendar.getTimeInMillis()) : null;
+                configurationId, getDashboardTimestamp(createdFrom), getDashboardTimestamp(createdTo),
+                getDashboardTimestamp(longRunningBefore));
     }
 
     @Override
@@ -926,6 +922,16 @@ public class HpcDataMigrationServiceImpl implements HpcDataMigrationService {
 
         int count = dataMigrationDAO.cleanupStagedMetadataAttribute(stagedMetadataAttribute);
         logger.info("{} staged metadata attribute cleaned up.", count);
+    }
+    
+    /**
+     * Convert a Calendar to a java.sql.Timestamp for use in dashboard queries.
+     * 
+     * @param calendar the Calendar to convert
+     * @return the corresponding java.sql.Timestamp, or null if the calendar is null
+     */
+    private java.sql.Timestamp getDashboardTimestamp(Calendar calendar) {
+        return calendar != null ? new java.sql.Timestamp(calendar.getTimeInMillis()) : null;
     }
 }
 

@@ -335,7 +335,7 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 				task.setToS3ArchiveConfigurationId(rs.getString("TO_S3_ARCHIVE_CONFIGURATION_ID"));
 				task.setMetadataFromArchiveFileContainerId(rs.getString("METADATA_FROM_ARCHIVE_FILE_CONTAINER_ID"));
 				task.setMetadataToArchiveFileContainerId(rs.getString("METADATA_TO_ARCHIVE_FILE_CONTAINER_ID"));
-				task.setFromS3ArchiveLocation(dashboardLocation(rs, "FROM"));
+				task.setFromS3ArchiveLocation(getDashboardLocation(rs, "FROM"));
 				task.setType(HpcDataMigrationType.fromValue(rs.getString("TYPE")));
 				task.setStatus(HpcDataMigrationStatus.fromValue(rs.getString("STATUS")));
 				task.setInProcess(rs.getBoolean("IN_PROCESS"));
@@ -346,7 +346,7 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 				task.setSize(rs.wasNull() ? null : size);
 				task.setRetryTaskId(rs.getString("RETRY_TASK_ID"));
 				task.setRetryUserId(rs.getString("RETRY_USER_ID"));
-				task.setCreated(dashboardTimestamp(rs.getTimestamp("CREATED")));
+				task.setCreated(getDashboardTimestamp(rs.getTimestamp("CREATED")));
 				taskStatus.setInProgress(true);
 				taskStatus.setTask(task);
 			} else {
@@ -360,8 +360,8 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 				result.setToS3ArchiveConfigurationId(rs.getString("TO_S3_ARCHIVE_CONFIGURATION_ID"));
 				result.setMetadataFromArchiveFileContainerId(rs.getString("METADATA_FROM_ARCHIVE_FILE_CONTAINER_ID"));
 				result.setMetadataToArchiveFileContainerId(rs.getString("METADATA_TO_ARCHIVE_FILE_CONTAINER_ID"));
-				result.setFromS3ArchiveLocation(dashboardLocation(rs, "FROM"));
-				result.setToS3ArchiveLocation(dashboardLocation(rs, "TO"));
+				result.setFromS3ArchiveLocation(getDashboardLocation(rs, "FROM"));
+				result.setToS3ArchiveLocation(getDashboardLocation(rs, "TO"));
 				result.setType(HpcDataMigrationType.fromValue(rs.getString("TYPE")));
 				result.setResult(HpcDataMigrationResult.fromValue(rs.getString("RESULT")));
 				result.setMessage(rs.getString("MESSAGE"));
@@ -371,8 +371,8 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 				result.setSize(rs.wasNull() ? null : size);
 				result.setRetryTaskId(rs.getString("RETRY_TASK_ID"));
 				result.setRetryUserId(rs.getString("RETRY_USER_ID"));
-				result.setCreated(dashboardTimestamp(rs.getTimestamp("CREATED")));
-				result.setCompleted(dashboardTimestamp(rs.getTimestamp("COMPLETED")));
+				result.setCreated(getDashboardTimestamp(rs.getTimestamp("CREATED")));
+				result.setCompleted(getDashboardTimestamp(rs.getTimestamp("COMPLETED")));
 				taskStatus.setInProgress(false);
 				taskStatus.setResult(result);
 			}
@@ -380,7 +380,8 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 		};
 	}
 
-	private HpcFileLocation dashboardLocation(java.sql.ResultSet rs, String direction) throws java.sql.SQLException {
+	// Mapper to get a dashboard file location from a result set.
+	private HpcFileLocation getDashboardLocation(java.sql.ResultSet rs, String direction) throws java.sql.SQLException {
 		String bucket = rs.getString(direction + "_S3_ARCHIVE_LOCATION_FILE_CONTAINER_ID");
 		String fileId = rs.getString(direction + "_S3_ARCHIVE_LOCATION_FILE_ID");
 		if (StringUtils.isBlank(bucket) && StringUtils.isBlank(fileId)) {
@@ -392,7 +393,8 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 		return location;
 	}
 
-	private Calendar dashboardTimestamp(Timestamp timestamp) {
+	// Mapper to get a Calendar timestamp for dashboard migration tasks and results.
+	private Calendar getDashboardTimestamp(Timestamp timestamp) {
 		if (timestamp == null) {
 			return null;
 		}
@@ -551,9 +553,9 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 	public HpcDataMigrationTaskStatus getDashboardMigrationTask(String taskId, String userId) throws HpcException {
 		String predicate = "TASK.ID = ? and TASK.PARENT_ID is null";
 		try {
-			return jdbcTemplate.queryForObject(dashboardDetailRows(predicate, userId),
+			return jdbcTemplate.queryForObject(getDashboardDetailRows(predicate, userId),
 					(rs, rowNum) -> dashboardMigrationTaskRowMapper(rs.getBoolean("ACTIVE")).mapRow(rs, rowNum),
-					dashboardDetailParameters(taskId, userId).toArray());
+					getDashboardDetailParameters(taskId, userId).toArray());
 		} catch (EmptyResultDataAccessException e) {
 			return null;
 		} catch (DataAccessException e) {
@@ -566,8 +568,8 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 	public HpcMigrationTaskFiles getDashboardMigrationTaskFiles(String taskId, String userId, int offset, int limit)
 			throws HpcException {
 		String predicate = "TASK.PARENT_ID = ? and TASK.TYPE in " + DASHBOARD_FILE_TYPES;
-		String sql = "with files as (" + dashboardDetailRows(predicate, userId) + ")\n" + DASHBOARD_FILE_PAGE_SQL;
-		List<Object> parameters = dashboardDetailParameters(taskId, userId);
+		String sql = "with files as (" + getDashboardDetailRows(predicate, userId) + ")\n" + DASHBOARD_FILE_PAGE_SQL;
+		List<Object> parameters = getDashboardDetailParameters(taskId, userId);
 		parameters.add(offset);
 		parameters.add(limit);
 		try {
@@ -981,7 +983,7 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
 	 * @param userId the user ID to filter the tasks (optional)
 	 * @return
 	 */
-	private String dashboardDetailRows(String predicate, String userId) {
+	private String getDashboardDetailRows(String predicate, String userId) {
       String where = " where " + predicate + (userId != null ? " and TASK.USER_ID = ?" : "");
       return "select " + DASHBOARD_TASK_COLUMNS + DASHBOARD_RESULT_LOCATION_COLUMNS
               + "TASK.DATA_SIZE, 0 as ACTIVE, null as STATUS, TASK.RESULT, TASK.COMPLETED, TASK.MESSAGE, "
@@ -1000,7 +1002,7 @@ public class HpcDataMigrationDAOImpl implements HpcDataMigrationDAO {
    * @param userId the user ID to filter the tasks (optional)
    * @return
    */
-  private List<Object> dashboardDetailParameters(String taskId, String userId) {
+  private List<Object> getDashboardDetailParameters(String taskId, String userId) {
       List<Object> parameters = new ArrayList<>();
       for (int arm = 0; arm < 2; arm++) {
           parameters.add(taskId);

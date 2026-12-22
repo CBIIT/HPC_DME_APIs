@@ -73,7 +73,7 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void nonAdminCannotWidenScopeWithRequestParameters() throws HpcException {
-        HpcRequestInvoker invoker = invoker(HpcUserRole.USER, "owner");
+        HpcRequestInvoker invoker = getInvoker(HpcUserRole.USER, "owner");
         when(securityService.getRequestInvoker()).thenReturn(invoker);
         when(dataMigrationService.countDashboardMigrationTasks(true, "owner", null, null, null, null, null))
                 .thenReturn(0);
@@ -92,7 +92,7 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void summaryCountsAndFlagsOpenTasksWithinTheAuthenticatedUserScope() throws HpcException {
-        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.USER, "owner"));
+        when(securityService.getRequestInvoker()).thenReturn(getInvoker(HpcUserRole.USER, "owner"));
         when(dataMigrationService.getDashboardMigrationTaskSummaryCounts(eq("owner"), eq("COLLECTION"), isNull(),
                 isNull(), isNull(), isNull(), any(Calendar.class)))
                 .thenReturn(Map.of("completed", 8, "failed", 5, "long-running", 3));
@@ -102,13 +102,13 @@ class HpcDataMigrationDashboardTest {
                 .thenReturn(1);
 
         Calendar now = Calendar.getInstance();
-        Calendar olderThan24Hours = calendarAt(now.getTimeInMillis() - 24L * 60 * 60 * 1000 - 1000);
-        Calendar youngerThan24Hours = calendarAt(now.getTimeInMillis() - 24L * 60 * 60 * 1000 + 60_000);
+        Calendar olderThan24Hours = getCalendarAt(now.getTimeInMillis() - 24L * 60 * 60 * 1000 - 1000);
+        Calendar youngerThan24Hours = getCalendarAt(now.getTimeInMillis() - 24L * 60 * 60 * 1000 + 60_000);
         List<HpcDataMigrationTaskStatus> openTasks = List.of(
-                activeTask("received", HpcDataMigrationStatus.RECEIVED, olderThan24Hours),
-                activeTask("auto-tiering", HpcDataMigrationStatus.AUTO_TIERING_RECEIVED, olderThan24Hours),
-                activeTask("in-progress", HpcDataMigrationStatus.IN_PROGRESS, olderThan24Hours),
-                activeTask("recent", HpcDataMigrationStatus.RECEIVED, youngerThan24Hours));
+                getActiveTask("received", HpcDataMigrationStatus.RECEIVED, olderThan24Hours),
+                getActiveTask("auto-tiering", HpcDataMigrationStatus.AUTO_TIERING_RECEIVED, olderThan24Hours),
+                getActiveTask("in-progress", HpcDataMigrationStatus.IN_PROGRESS, olderThan24Hours),
+                getActiveTask("recent", HpcDataMigrationStatus.RECEIVED, youngerThan24Hours));
         when(dataMigrationService.getDashboardMigrationTasks(eq(true), eq("owner"), eq("COLLECTION"), isNull(),
                 isNull(), isNull(), isNull(), eq("all"), any(Calendar.class), eq(0), eq(200)))
                 .thenReturn(openTasks);
@@ -148,31 +148,31 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void selectedCategoryUsesItsScopeCountAndKeepsAllSummaryCounts() throws HpcException {
-        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
+        when(securityService.getRequestInvoker()).thenReturn(getInvoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
         when(dataMigrationService.getDashboardMigrationTaskSummaryCounts(isNull(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), any(Calendar.class)))
                 .thenReturn(Map.of("completed", 7, "failed", 2, "long-running", 4));
         when(dataMigrationService.getDashboardMigrationTasks(eq(false), isNull(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), eq("completed"), any(Calendar.class), eq(0), eq(200)))
                 .thenReturn(List.of(
-                        completedFile("completed-1", HpcDataMigrationType.COLLECTION,
+                        getCompletedFile("completed-1", HpcDataMigrationType.COLLECTION,
                                 HpcDataMigrationResult.COMPLETED, null),
-                        completedFile("completed-2", HpcDataMigrationType.COLLECTION,
+                        getCompletedFile("completed-2", HpcDataMigrationType.COLLECTION,
                                 HpcDataMigrationResult.COMPLETED_IGNORED_ITEMS, null)));
         when(dataMigrationService.getDashboardMigrationTasks(eq(false), isNull(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), eq("failed"), any(Calendar.class), eq(0), eq(200)))
-                .thenReturn(List.of(completedFile("failed-1", HpcDataMigrationType.COLLECTION,
+                .thenReturn(List.of(getCompletedFile("failed-1", HpcDataMigrationType.COLLECTION,
                         HpcDataMigrationResult.FAILED, null),
-                        completedFile("failed-2", HpcDataMigrationType.COLLECTION,
+                        getCompletedFile("failed-2", HpcDataMigrationType.COLLECTION,
                                 HpcDataMigrationResult.FAILED, null)));
-        Calendar longRunningCreated = calendarAt(
+        Calendar longRunningCreated = getCalendarAt(
                 System.currentTimeMillis() - 24L * 60 * 60 * 1000 - 1000);
         when(dataMigrationService.getDashboardMigrationTasks(eq(true), isNull(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), eq("long-running"), any(Calendar.class), eq(0), eq(200)))
                 .thenReturn(List.of(
-                        activeTask("waiting", HpcDataMigrationStatus.RECEIVED, longRunningCreated),
-                        activeTask("queued", HpcDataMigrationStatus.AUTO_TIERING_RECEIVED, longRunningCreated),
-                        activeTask("running", HpcDataMigrationStatus.IN_PROGRESS, longRunningCreated)));
+                        getActiveTask("waiting", HpcDataMigrationStatus.RECEIVED, longRunningCreated),
+                        getActiveTask("queued", HpcDataMigrationStatus.AUTO_TIERING_RECEIVED, longRunningCreated),
+                        getActiveTask("running", HpcDataMigrationStatus.IN_PROGRESS, longRunningCreated)));
 
         var completed = busService.getMigrationTaskSummary(
                 1, 200, "all", null, null, null, null, null, null, "completed");
@@ -207,7 +207,7 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void systemAdminMineScopeUsesAuthenticatedOwner() throws HpcException {
-        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
+        when(securityService.getRequestInvoker()).thenReturn(getInvoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
         when(dataMigrationService.countDashboardMigrationTasks(true, "admin", null, null, null, null, null))
                 .thenReturn(0);
         when(dataMigrationService.countDashboardMigrationTasks(false, "admin", null, null, null, null, null))
@@ -222,7 +222,7 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void ownerRowsExposeOriginalTypeAndMoveRenameFlagAndHideRetryLineageIds() throws HpcException {
-        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.USER, "owner"));
+        when(securityService.getRequestInvoker()).thenReturn(getInvoker(HpcUserRole.USER, "owner"));
         when(dataMigrationService.countDashboardMigrationTasks(true, "owner", null, null, null, null, null))
                 .thenReturn(1);
         when(dataMigrationService.countDashboardMigrationTasks(false, "owner", null, null, null, null, null))
@@ -275,12 +275,12 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void detailScopesFilePagesAndKeepsTheWholeTaskTotal() throws HpcException {
-        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.GROUP_ADMIN, "owner"));
+        when(securityService.getRequestInvoker()).thenReturn(getInvoker(HpcUserRole.GROUP_ADMIN, "owner"));
         HpcDataMigrationTask parent = new HpcDataMigrationTask();
         parent.setId("bulk");
         parent.setStatus(HpcDataMigrationStatus.IN_PROGRESS);
         parent.setType(HpcDataMigrationType.COLLECTION);
-        Calendar created = calendarAt(1_767_326_400_000L);
+        Calendar created = getCalendarAt(1_767_326_400_000L);
         parent.setCreated(created);
         HpcDataMigrationTaskStatus active = new HpcDataMigrationTaskStatus();
         active.setInProgress(true);
@@ -290,7 +290,7 @@ class HpcDataMigrationDashboardTest {
         files.setTotalCount(3);
         files.setSuccessfulItemCount(2);
         files.setTotalMigratedBytes(200L);
-        files.getFiles().add(completedFile("file-3", HpcDataMigrationType.DATA_OBJECT, HpcDataMigrationResult.FAILED, 40L));
+        files.getFiles().add(getCompletedFile("file-3", HpcDataMigrationType.DATA_OBJECT, HpcDataMigrationResult.FAILED, 40L));
         when(dataMigrationService.getDashboardMigrationTaskFiles("bulk", "owner", 2, 2)).thenReturn(files);
 
         var detail = busService.getMigrationTaskDetail("bulk", 2, 2, "all");
@@ -307,31 +307,31 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void detailPrefersRecordedLocationsAndMetadataBucketsToConfigurationDefaults() throws HpcException {
-        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
+        when(securityService.getRequestInvoker()).thenReturn(getInvoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
         HpcDataTransferConfiguration config = new HpcDataTransferConfiguration();
         HpcArchive archive = new HpcArchive();
-        archive.setFileLocation(location("default-bucket", "default-key"));
+        archive.setFileLocation(getLocation("default-bucket", "default-key"));
         config.setBaseArchiveDestination(archive);
         when(dataManagementService.getS3ArchiveConfiguration("config")).thenReturn(config);
         when(dataManagementService.getS3ArchiveConfiguration("missing"))
                 .thenThrow(new HpcException("missing", HpcErrorType.INVALID_REQUEST_INPUT));
 
-        HpcDataMigrationTaskStatus active = activeTask("bulk", HpcDataMigrationStatus.IN_PROGRESS, null);
+        HpcDataMigrationTaskStatus active = getActiveTask("bulk", HpcDataMigrationStatus.IN_PROGRESS, null);
         active.getTask().setFromS3ArchiveConfigurationId("config");
         active.getTask().setToS3ArchiveConfigurationId("missing");
         active.getTask().setMetadataFromArchiveFileContainerId("metadata-from");
         active.getTask().setMetadataToArchiveFileContainerId("metadata-to");
-        active.getTask().setFromS3ArchiveLocation(location("recorded-from", "from-key"));
+        active.getTask().setFromS3ArchiveLocation(getLocation("recorded-from", "from-key"));
         when(dataMigrationService.getDashboardMigrationTask("bulk", null)).thenReturn(active);
 
-        HpcDataMigrationTaskStatus file = completedFile("file", HpcDataMigrationType.DATA_OBJECT_METADATA_UPDATE,
+        HpcDataMigrationTaskStatus file = getCompletedFile("file", HpcDataMigrationType.DATA_OBJECT_METADATA_UPDATE,
                 HpcDataMigrationResult.COMPLETED, null);
         file.getResult().setFromS3ArchiveConfigurationId("config");
         file.getResult().setToS3ArchiveConfigurationId("missing");
         file.getResult().setMetadataFromArchiveFileContainerId("metadata-from");
         file.getResult().setMetadataToArchiveFileContainerId("metadata-to");
-        file.getResult().setFromS3ArchiveLocation(location("actual-from", "actual-from-key"));
-        file.getResult().setToS3ArchiveLocation(location("actual-to", "actual-to-key"));
+        file.getResult().setFromS3ArchiveLocation(getLocation("actual-from", "actual-from-key"));
+        file.getResult().setToS3ArchiveLocation(getLocation("actual-to", "actual-to-key"));
         HpcMigrationTaskFiles files = new HpcMigrationTaskFiles();
         files.getFiles().add(file);
         when(dataMigrationService.getDashboardMigrationTaskFiles("bulk", null, 0, 200)).thenReturn(files);
@@ -354,7 +354,7 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void detailDoesNotQueryChildrenOfAnInvisibleTask() throws HpcException {
-        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "owner"));
+        when(securityService.getRequestInvoker()).thenReturn(getInvoker(HpcUserRole.SYSTEM_ADMIN, "owner"));
 
         assertNull(busService.getMigrationTaskDetail("someone-elses-task", 1, 200, "mine"));
 
@@ -364,19 +364,19 @@ class HpcDataMigrationDashboardTest {
 
     @Test
     void detailCountsOnlySuccessfulPhysicalMigrationsAndPreservesUnknownSize() throws HpcException {
-        when(securityService.getRequestInvoker()).thenReturn(invoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
-        var move = completedFile("move", HpcDataMigrationType.DATA_OBJECT, HpcDataMigrationResult.COMPLETED, 42L);
-        Calendar created = calendarAt(1_767_326_400_000L);
-        Calendar completed = calendarAt(created.getTimeInMillis() + 60_000L);
+        when(securityService.getRequestInvoker()).thenReturn(getInvoker(HpcUserRole.SYSTEM_ADMIN, "admin"));
+        var move = getCompletedFile("move", HpcDataMigrationType.DATA_OBJECT, HpcDataMigrationResult.COMPLETED, 42L);
+        Calendar created = getCalendarAt(1_767_326_400_000L);
+        Calendar completed = getCalendarAt(created.getTimeInMillis() + 60_000L);
         move.getResult().setCreated(created);
         move.getResult().setCompleted(completed);
         move.getResult().setAlignArchivePath(true);
         move.getResult().setPath("/collection/renamed.txt");
         when(dataMigrationService.getDashboardMigrationTask("move", null)).thenReturn(move);
         when(dataMigrationService.getDashboardMigrationTask("unknown", null))
-                .thenReturn(completedFile("unknown", HpcDataMigrationType.DATA_OBJECT, HpcDataMigrationResult.COMPLETED, null));
+                .thenReturn(getCompletedFile("unknown", HpcDataMigrationType.DATA_OBJECT, HpcDataMigrationResult.COMPLETED, null));
         when(dataMigrationService.getDashboardMigrationTask("metadata", null))
-                .thenReturn(completedFile("metadata", HpcDataMigrationType.DATA_OBJECT_METADATA_UPDATE,
+                .thenReturn(getCompletedFile("metadata", HpcDataMigrationType.DATA_OBJECT_METADATA_UPDATE,
                         HpcDataMigrationResult.COMPLETED, 42L));
 
         var migrated = busService.getMigrationTaskDetail("move", 1, 200, null);
@@ -395,7 +395,7 @@ class HpcDataMigrationDashboardTest {
         assertEquals(1, busService.getMigrationTaskDetail("metadata", 1, 200, null).getSuccessfulItemCount());
     }
 
-    private HpcDataMigrationTaskStatus completedFile(String id, HpcDataMigrationType type,
+    private HpcDataMigrationTaskStatus getCompletedFile(String id, HpcDataMigrationType type,
             HpcDataMigrationResult result, Long size) {
         HpcDataMigrationTaskResult file = new HpcDataMigrationTaskResult();
         file.setId(id);
@@ -409,14 +409,14 @@ class HpcDataMigrationDashboardTest {
         return status;
     }
 
-    private HpcFileLocation location(String bucket, String fileId) {
+    private HpcFileLocation getLocation(String bucket, String fileId) {
         HpcFileLocation location = new HpcFileLocation();
         location.setFileContainerId(bucket);
         location.setFileId(fileId);
         return location;
     }
 
-    private HpcDataMigrationTaskStatus activeTask(String id, HpcDataMigrationStatus migrationStatus,
+    private HpcDataMigrationTaskStatus getActiveTask(String id, HpcDataMigrationStatus migrationStatus,
             Calendar created) {
         HpcDataMigrationTask task = new HpcDataMigrationTask();
         task.setId(id);
@@ -429,13 +429,13 @@ class HpcDataMigrationDashboardTest {
         return status;
     }
 
-    private Calendar calendarAt(long epochMillis) {
+    private Calendar getCalendarAt(long epochMillis) {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(epochMillis);
         return calendar;
     }
 
-    private HpcRequestInvoker invoker(HpcUserRole role, String userId) {
+    private HpcRequestInvoker getInvoker(HpcUserRole role, String userId) {
         HpcNciAccount account = new HpcNciAccount();
         account.setUserId(userId);
         HpcRequestInvoker invoker = new HpcRequestInvoker();
