@@ -160,7 +160,10 @@ public class HpcMigrationTaskExcelExporter {
         int rowIndex = 0;
         rowIndex = writeSummaryText(sheet, rowIndex, "Task ID", task.getTaskId());
         rowIndex = writeSummaryText(sheet, rowIndex, "Type",
-                task.getTypeLabel() != null ? task.getTypeLabel() : task.getType());
+                task.getTypeLabel() == null || "Move / Rename".equals(task.getTypeLabel())
+                        ? task.getType() : task.getTypeLabel());
+        rowIndex = writeSummaryText(sheet, rowIndex, "Move/Rename",
+                Boolean.TRUE.equals(task.getAlignArchivePath()) ? "Yes" : "");
         rowIndex = writeSummaryText(sheet, rowIndex, "Status",
                 Boolean.TRUE.equals(task.getActive()) ? task.getStatus() : task.getResult());
         if (notBlank(task.getPath())) {
