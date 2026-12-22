@@ -8,6 +8,7 @@
  */
 package gov.nih.nci.hpc.service.impl;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +18,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import gov.nih.nci.hpc.dao.HpcGlobusTransferTaskDAO;
 import gov.nih.nci.hpc.dao.HpcSystemAccountDAO;
@@ -30,6 +34,7 @@ import gov.nih.nci.hpc.domain.user.HpcIntegratedSystemAccount;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystemAccountProperty;
 import gov.nih.nci.hpc.exception.HpcException;
 import gov.nih.nci.hpc.integration.HpcSecretsProxy;
+import gov.nih.nci.hpc.util.HpcSqlExceptionDiagnostics;
 
 /**
  * HPC System Account Locator.
@@ -95,6 +100,36 @@ public class HpcSystemAccountLocator {
 		}
 	}
 
+	/** A write of system accounts to the DB, run in the transaction of writeAndReload. */
+	@FunctionalInterface
+	public interface SystemAccountsWrite {
+		/**
+		 * Write the system account changes to the DB.
+		 *
+		 * @throws HpcException If the write fails.
+		 */
+		void write() throws HpcException;
+	}
+
+	/** Carries an HpcException out of the transaction callback, so the transaction rolls back. */
+	private static final class RollbackException extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		// The exception that caused the rollback.
+		private final HpcException hpcException;
+
+		/**
+		 * Constructor.
+		 *
+		 * @param hpcException The exception that caused the rollback.
+		 */
+		private RollbackException(HpcException hpcException) {
+			super(null, null, false, false);
+			this.hpcException = hpcException;
+		}
+	}
+
 	private static final String DOC_CLASSIFIER_DEFAULT = "DEFAULT";
 	private static final String PROPERTY_NAME_CLASSIFIER = "classifier";
 
@@ -128,6 +163,12 @@ public class HpcSystemAccountLocator {
 	@Autowired
 	HpcTrinoConnectionDAO trinoConnectionDAO = null;
 
+	// The Oracle transaction template: a system account write and the reload that follows it commit
+	// or roll back together.
+	@Autowired
+	@Qualifier("hpcOracleTransactionTemplate")
+	TransactionTemplate oracleTransactionTemplate = null;
+
 	// Flag indicating whether Trino is available (if not, the Trino secret is not read).
 	@Value("${hpc.dao.trino.available:true}")
 	private Boolean trinoAvailable = null;
@@ -145,69 +186,55 @@ public class HpcSystemAccountLocator {
 	// ---------------------------------------------------------------------//
 
 	/**
-	 * Reload the system accounts. Called by Spring as init-method, and after a system account is
-	 * registered. New maps are built from the DB, the AWS account(s) credentials are replaced with
-	 * the AWS secret (if an AWS account is configured), the Trino secret is applied to the Trino
-	 * connection pool (if Trino is available), and only then the new maps are published, as one
-	 * unit. If loading the accounts, reading a secret or connecting to Trino fails, the previously
-	 * published maps remain in use (and the Trino pool keeps its previous credentials). The data
-	 * management configuration is reloaded after the new maps are published; if that fails, the new
-	 * maps remain published.
+	 * Reload the system accounts. Called by Spring as init-method. New maps are built from the DB,
+	 * the AWS account(s) credentials are replaced with the AWS secret (if an AWS account is
+	 * configured), the Trino secret is applied to the Trino connection pool (if Trino is available),
+	 * and only then the new maps are published, as one unit. If loading the accounts, reading a
+	 * secret or connecting to Trino fails, the previously published maps remain in use (and the Trino
+	 * pool keeps its previous credentials). The data management configuration is reloaded after the
+	 * new maps are published; if that fails, the new maps remain published.
 	 *
 	 * @throws HpcException If the system accounts can't be loaded, a secret can't be read or is
 	 *                      invalid, the Trino connection fails, or the data management configuration
 	 *                      can't be reloaded.
 	 */
 	public synchronized void reload() throws HpcException {
-		final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> newSingularSystemAccounts = initSystemAccountsData();
-		final Map<HpcDataTransferType, HpcIntegratedSystemAccount> newSingularDataTransferAccounts = new ConcurrentHashMap<>();
-		final Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> newMultiDataTransferAccounts = new ConcurrentHashMap<>();
-		initDataTransferAccountsData(newSingularDataTransferAccounts, newMultiDataTransferAccounts);
-
-		// Replace the AWS account(s) credentials with the AWS secret.
-		final List<HpcIntegratedSystemAccount> awsAccounts = new ArrayList<>();
-		newSingularSystemAccounts.values().forEach(account -> addIfAws(account, awsAccounts));
-		newSingularDataTransferAccounts.values().forEach(account -> addIfAws(account, awsAccounts));
-		newMultiDataTransferAccounts.values().forEach(classifierMap -> classifierMap.values()
-				.forEach(pool -> pool.forEach(wrapper -> addIfAws(wrapper.getSystemAccount(), awsAccounts))));
-		if (!awsAccounts.isEmpty()) {
-			final HpcIntegratedSystemAccount awsCredentials = secretsProxy
-					.getSystemAccountCredentials(HpcIntegratedSystem.AWS);
-			awsAccounts.forEach(account -> {
-				account.setUsername(awsCredentials.getUsername());
-				account.setPassword(awsCredentials.getPassword());
-			});
-		}
-
-		// Apply the Trino secret to the Trino connection pool.
-		if (Boolean.FALSE.equals(trinoAvailable)) {
-			logger.info("Trino is not available. Skipping Trino credentials and connection test");
-		} else {
-			final HpcIntegratedSystemAccount trinoCredentials = secretsProxy
-					.getSystemAccountCredentials(HpcIntegratedSystem.TRINO);
-			trinoConnectionDAO.connect(trinoCredentials.getUsername(), trinoCredentials.getPassword());
-		}
-
-		// Publish the new maps as one unit.
-		systemAccounts = new SystemAccounts(newSingularSystemAccounts, newSingularDataTransferAccounts,
-				newMultiDataTransferAccounts);
-
-		this.dataMgmtConfigLocator.reload();
+		publish(loadSystemAccounts());
 	}
 
 	/**
-	 * Verify that the secret a system account takes its credentials from on reload can be read, so a
-	 * registration that the next reload (or a restart) can't use is rejected before it's saved. Only
-	 * AWS accounts take their credentials from a secret; other accounts are not checked.
+	 * Write system account changes to the DB and reload the system accounts, in one Oracle
+	 * transaction. The new maps are built (as in reload) on the transaction's connection, so they
+	 * include the write; they are published only after the commit. If the write, loading the
+	 * accounts, reading a secret, connecting to Trino or the commit fails, the write is rolled back
+	 * and the previously published maps remain in use, so a retry starts from the same state. The
+	 * data management configuration is reloaded after the new maps are published; if that fails,
+	 * the write and the new maps remain.
 	 *
-	 * @param account The system account to be saved.
-	 * @throws HpcException If the account is an AWS account and the AWS secret can't be read or is
-	 *                      invalid.
+	 * @param write The DB write.
+	 * @throws HpcException If the write, the reload or the transaction fails, or the data management
+	 *                      configuration can't be reloaded.
 	 */
-	public void validateSecretCredentials(HpcIntegratedSystemAccount account) throws HpcException {
-		if (account != null && HpcIntegratedSystem.AWS.equals(account.getIntegratedSystem())) {
-			secretsProxy.getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+	public synchronized void writeAndReload(SystemAccountsWrite write) throws HpcException {
+		final SystemAccounts loaded;
+		try {
+			loaded = oracleTransactionTemplate.execute(status -> {
+				try {
+					write.write();
+					return loadSystemAccounts();
+				} catch (HpcException e) {
+					throw new RollbackException(e);
+				}
+			});
+		} catch (RollbackException e) {
+			throw e.hpcException;
+		} catch (TransactionException e) {
+			// The driver exception is not included: its message may contain connection details.
+			logger.error("System accounts transaction failed ({})", describe(e));
+			throw new HpcException("Failed to save the system account: the DB transaction failed",
+					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE);
 		}
+		publish(loaded);
 	}
 
 	/**
@@ -270,6 +297,74 @@ public class HpcSystemAccountLocator {
 		return pool != null ? pool.size() : 0;
 	}
 
+
+	/**
+	 * Build the system accounts maps from the DB, replace the AWS account(s) credentials with the AWS
+	 * secret (if an AWS account is configured) and apply the Trino secret to the Trino connection
+	 * pool (if Trino is available). Nothing is published.
+	 *
+	 * @return The new system accounts snapshot.
+	 * @throws HpcException If the system accounts can't be loaded, a secret can't be read or is
+	 *                      invalid, or the Trino connection fails.
+	 */
+	private SystemAccounts loadSystemAccounts() throws HpcException {
+		final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> newSingularSystemAccounts = initSystemAccountsData();
+		final Map<HpcDataTransferType, HpcIntegratedSystemAccount> newSingularDataTransferAccounts = new ConcurrentHashMap<>();
+		final Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> newMultiDataTransferAccounts = new ConcurrentHashMap<>();
+		initDataTransferAccountsData(newSingularDataTransferAccounts, newMultiDataTransferAccounts);
+
+		// Replace the AWS account(s) credentials with the AWS secret.
+		final List<HpcIntegratedSystemAccount> awsAccounts = new ArrayList<>();
+		newSingularSystemAccounts.values().forEach(account -> addIfAws(account, awsAccounts));
+		newSingularDataTransferAccounts.values().forEach(account -> addIfAws(account, awsAccounts));
+		newMultiDataTransferAccounts.values().forEach(classifierMap -> classifierMap.values()
+				.forEach(pool -> pool.forEach(wrapper -> addIfAws(wrapper.getSystemAccount(), awsAccounts))));
+		if (!awsAccounts.isEmpty()) {
+			final HpcIntegratedSystemAccount awsCredentials = secretsProxy
+					.getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+			awsAccounts.forEach(account -> {
+				account.setUsername(awsCredentials.getUsername());
+				account.setPassword(awsCredentials.getPassword());
+			});
+		}
+
+		// Apply the Trino secret to the Trino connection pool.
+		if (Boolean.FALSE.equals(trinoAvailable)) {
+			logger.info("Trino is not available. Skipping Trino credentials and connection test");
+		} else {
+			final HpcIntegratedSystemAccount trinoCredentials = secretsProxy
+					.getSystemAccountCredentials(HpcIntegratedSystem.TRINO);
+			trinoConnectionDAO.connect(trinoCredentials.getUsername(), trinoCredentials.getPassword());
+		}
+
+		return new SystemAccounts(newSingularSystemAccounts, newSingularDataTransferAccounts,
+				newMultiDataTransferAccounts);
+	}
+
+	/**
+	 * Publish a system accounts snapshot as one unit, then reload the data management configuration.
+	 *
+	 * @param loaded The system accounts snapshot.
+	 * @throws HpcException If the data management configuration can't be reloaded (the snapshot
+	 *                      remains published).
+	 */
+	private void publish(SystemAccounts loaded) throws HpcException {
+		systemAccounts = loaded;
+		this.dataMgmtConfigLocator.reload();
+	}
+
+	/**
+	 * Describe a failed transaction for a log line, without any exception message: the SQL state and
+	 * error code of the driver exception when there is one, otherwise the exception class chain.
+	 *
+	 * @param e The transaction exception.
+	 * @return The description.
+	 */
+	private static String describe(TransactionException e) {
+		final Throwable cause = e.getMostSpecificCause();
+		return cause instanceof SQLException ? HpcSqlExceptionDiagnostics.describe((SQLException) cause)
+				: HpcSqlExceptionDiagnostics.causeChain(e);
+	}
 
 	/**
 	 * Build the system accounts map (systems with exactly one account) from the DB.

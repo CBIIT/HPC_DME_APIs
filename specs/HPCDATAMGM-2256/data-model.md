@@ -66,3 +66,7 @@ The DB is never written.
    Swap: publish new maps (volatile) -> dataMgmtConfigLocator.reload() -> [Published maps M1]
 Any failure before Swap --> HpcException; M0 stays published (startup: context fails)
 ```
+
+On registration (`writeAndReload`), the account write and the steps before Swap run in one Oracle
+transaction; Swap happens only after the commit. Any failure before Swap (including the commit)
+rolls the write back and keeps M0.

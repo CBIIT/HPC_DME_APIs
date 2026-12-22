@@ -553,19 +553,17 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 			throw new HpcException("Invalid system account input", HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 
-		// The DB write commits immediately, so check the secret the account needs before writing it.
-		systemAccountLocator.validateSecretCredentials(account);
-
-		if (!account.getIntegratedSystem().equals(HpcIntegratedSystem.GLOBUS)
-				&& systemAccountDAO.getSystemAccount(account.getIntegratedSystem()) != null
-				&& !systemAccountDAO.getSystemAccount(account.getIntegratedSystem()).isEmpty()) {
-			systemAccountDAO.update(account, dataTransferType, classifier);
-		} else {
-			systemAccountDAO.upsert(account, dataTransferType, classifier);
-		}
-
-		// Refresh the system accounts cache.
-		systemAccountLocator.reload();
+		// Save the account and refresh the system accounts cache in one transaction: if the reload
+		// fails (e.g. the AWS secret can't be read), the write is rolled back and the cache is kept.
+		systemAccountLocator.writeAndReload(() -> {
+			if (!account.getIntegratedSystem().equals(HpcIntegratedSystem.GLOBUS)
+					&& systemAccountDAO.getSystemAccount(account.getIntegratedSystem()) != null
+					&& !systemAccountDAO.getSystemAccount(account.getIntegratedSystem()).isEmpty()) {
+				systemAccountDAO.update(account, dataTransferType, classifier);
+			} else {
+				systemAccountDAO.upsert(account, dataTransferType, classifier);
+			}
+		});
 	}
 
 	@Override

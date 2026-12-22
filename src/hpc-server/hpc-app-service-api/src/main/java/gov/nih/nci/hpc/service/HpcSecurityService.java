@@ -239,7 +239,9 @@ public interface HpcSecurityService {
 	public boolean authenticateSso(String nciUserId, String smSession) throws HpcException;
 
 	/**
-	 * Add a system account.
+	 * Add a system account and reload the system accounts, in one DB transaction: if the reload fails
+	 * (e.g. the AWS secret can't be read), the account is not saved and the previous accounts stay in
+	 * use.
 	 *
 	 * @param account          The system account to be added/updated.
 	 * @param dataTransferType The data transfer type to associate with the system

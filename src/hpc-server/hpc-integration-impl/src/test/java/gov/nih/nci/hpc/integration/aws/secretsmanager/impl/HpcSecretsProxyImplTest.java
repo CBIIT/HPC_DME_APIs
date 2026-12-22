@@ -10,6 +10,7 @@ package gov.nih.nci.hpc.integration.aws.secretsmanager.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -532,6 +533,7 @@ public class HpcSecretsProxyImplTest {
 		assertTrue(e.getMessage().contains("system " + system.value()), e.getMessage());
 		assertFalse(e.getMessage().contains(USERNAME), e.getMessage());
 		assertFalse(e.getMessage().contains(PASSWORD), e.getMessage());
+		assertNull(e.getCause());
 		return e;
 	}
 }

@@ -17,12 +17,15 @@ mvn -B -pl hpc-common,hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am
   -Dtest='HpcSqlExceptionDiagnosticsTest,HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcSystemAccountLocatorTest' \
   -Dsurefire.failIfNoSpecifiedTests=false
 mvn -B clean install    # full build
+# No v1 Secrets Manager SDK on the classpath (fails if the tree can't be built or the SDK is found)
+mvn -B -q -pl hpc-app-service-impl dependency:tree -DoutputFile=target/dependency-tree.txt \
+  && ! grep -q aws-java-sdk-secretsmanager hpc-app-service-impl/target/dependency-tree.txt \
+  && echo "OK: no v1 Secrets Manager SDK"
 cd ../..
 python3 -m unittest discover -s utils/secrets-rollout/tests   # operator tool
 ```
 
-Expected: all pass; no v1 Secrets Manager on the classpath:
-`mvn -pl hpc-app-service-impl dependency:tree | grep -c aws-java-sdk-secretsmanager` → `0`.
+Expected: all pass, and the dependency check prints `OK: no v1 Secrets Manager SDK`.
 
 ## 2. Provision secrets (DEV, placeholders only – never commit values)
 

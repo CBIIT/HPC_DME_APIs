@@ -150,8 +150,8 @@ Manager endpoint for `hpc.service.systemAccount.aws.region`.
 #### Software Architecture
 
 ```text
-Spring init / HpcSecurityService.addSystemAccount
-        │ reload()
+Spring init: reload()   /   HpcSecurityService.addSystemAccount: writeAndReload(write)
+        │                          (write + reload in one Oracle transaction; publish after commit)
         ▼
 HpcSystemAccountLocator (app) ──► HpcSystemAccountDAO (Oracle)   : rows (AWS row = configured + attributes)
         │                    ──► HpcSecretsProxy (integration)  : AWS secret (only if AWS row), TRINO secret (only if Trino available)
@@ -178,15 +178,16 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
 | hpc-server/hpc-dao-impl | `trino.impl.HpcTrinoConnectionDAOImpl` | new | `@Qualifier("hpcTrinoDataSource") BasicDataSource`; synchronized: run a bounded `SELECT 1` on a separate connection opened with the pool's URL and the driver registered with the `DriverManager` (the driver connects lazily; reusing it avoids leaking a driver's HTTP client per reload), then set username/password and `restart()` the pool, so concurrent pool users never get rejected credentials; an open pool with unchanged credentials is not restarted, so reloads for other system accounts don't interrupt Trino queries; restore the previous credentials if the restart fails; `DATABASE_ERROR`/`VAST` on failure (no values, no driver message and no driver exception as cause; only the SQL state and vendor error code of the driver's (deepest) `SQLException` and the cause chain's class names are logged, through the shared `gov.nih.nci.hpc.util.HpcSqlExceptionDiagnostics` (hpc-common)) – keeps `VAST` to match the existing Trino DAO; `TRINO` is used only to name the secret (FR-005) |
 | hpc-server/hpc-dao-impl | `trino.impl.HpcAutoTieringDAOImpl` | modified | Remove private `dbConnect` (and now-unused `trinoAvailable`/logger if unused) – connection test moves to `connect` |
 | hpc-server/hpc-dao-impl | `oracle.impl.HpcSystemAccountDAOImpl` | modified | Row mapper decrypts `PASSWORD` only if bytes non-null/non-empty, else `null` (TN-012) |
-| hpc-server/hpc-dao-impl | `hpc-dao-impl-beans-configuration.xml` | modified | Remove `username`/`password` from `hpcTrinoDataSource`; remove `init-method`/`depends-on` (+ comment) from `hpcTrinoAutoTieringDAO`; add bean `hpcTrinoConnectionDAO` |
+| hpc-server/hpc-dao-impl | `hpc-dao-impl-beans-configuration.xml` | modified | Remove `username`/`password` from `hpcTrinoDataSource`; remove `init-method`/`depends-on` (+ comment) from `hpcTrinoAutoTieringDAO`; add bean `hpcTrinoConnectionDAO`; add `hpcOracleTransactionManager` (`JdbcTransactionManager` on `hpcOracleDataSource`) and `hpcOracleTransactionTemplate` for programmatic transactions (no `tx:annotation-driven`, so existing `@Transactional` annotations stay inert) |
 | hpc-server/hpc-dao-impl | tests (`HpcSystemAccountDAOImplTest`, `HpcTrinoConnectionDAOImplTest`) | new | Null/empty `PASSWORD` → null, no decrypt call; connect tests on a separate connection before setting the pool credentials and restarting; an open pool with unchanged credentials is not restarted; a failed test leaves the pool untouched; a failure is reported without values or the `SQLException` as cause |
 | hpc-server/hpc-dao-impl | `pom.xml` | modified | + JUnit 5 (`junit-jupiter-api`, `-engine`) and Mockito (`mockito-core`, `mockito-junit-jupiter`) test deps (module had only JUnit 4) |
 | hpc-server/hpc-app-service-impl | `HpcSystemAccountLocator` | modified | See below |
 | hpc-server/hpc-app-service-impl | `pom.xml` | modified | Remove `aws-java-sdk-secretsmanager` and `commons-dbcp2` (only the locator used them) |
-| hpc-server/hpc-app-service-impl | `HpcSystemAccountLocatorTest` | rewritten | Mocks `HpcSystemAccountDAO`, `HpcSecretsProxy`, `HpcTrinoConnectionDAO`, `HpcDataManagementConfigurationLocator` |
+| hpc-server/hpc-app-service-impl | `HpcSecurityServiceImpl` | modified | `addSystemAccount` passes its update/upsert to `HpcSystemAccountLocator.writeAndReload`, so a failed reload rolls the write back (a retry doesn't add a second Globus row) |
+| hpc-server/hpc-app-service-impl | `HpcSystemAccountLocatorTest` | rewritten | Mocks `HpcSystemAccountDAO`, `HpcSecretsProxy`, `HpcTrinoConnectionDAO`, `HpcDataManagementConfigurationLocator`, `TransactionTemplate`; covers rollback on a write, secret, Trino or commit failure (previous snapshot kept, no driver exception or message in the error) |
 | hpc-server | `pom.xml` | modified | Remove v1 `aws-java-sdk-secretsmanager` from dependencyManagement; update the v1 TODO comment |
 | hpc-server | 3 properties files | modified | See Configuration & Deployment |
-| hpc-server/hpc-ws-rs-test | `hpc-ws-rs-test-configuration.xml` | modified if needed | Provide mock `hpcSecretsProxy`/`hpcTrinoConnectionDAO` beans if the context wires the locator's dependencies |
+| hpc-server/hpc-ws-rs-test | `hpc-ws-rs-test-configuration.xml` | modified if needed | Provide mock `hpcSecretsProxy`/`hpcTrinoConnectionDAO`/`hpcOracleTransactionTemplate` beans (in `hpc-ws-rs-test-mock.xml`) since the context wires the locator's dependencies |
 | hpc-server/hpc-ws-rs-test | `hpc-ws-rs-test-mock.xml` | modified | S3 class names → `aws.s3.v1.impl` |
 | hpc-server/hpc-common | `util.HpcSqlExceptionDiagnostics` | new | Describes a JDBC failure without messages: SQL state and error code of the deepest `SQLException` (dbcp2 wraps the driver's) and the cause chain's class names, bounded for cyclic chains. Shared by the Trino (and Oracle) connection DAOs |
 | repo | `utils/secrets-rollout/hpc_secret_provision.py` (+ `hpc_secrets_common.py`, tests) | new | Operator tool (Python 3.6+, stdlib): creates or verifies a secret without echoing values (stops if the echo can't be turned off); only the system's exact field set; owner-only temporary file; stops on any AWS error, reported only by a recognized AWS error code when AWS CLI v2 exits 254 with that operation's error line (anything else is an unrecognized error, never "not found"); invalid `--name`/`--fields` exit 2; never overwrites an existing secret, re-reading it after the values are entered; reads back to verify. Tested against a fake AWS CLI (quickstart.md §1–2) |
@@ -212,6 +213,14 @@ volatile maps swapped in → consumers (HpcDataTransferServiceImpl, HpcDataTieri
   An `HpcException` from steps 1–3 propagates before step 4, so the current snapshot is kept; an
   exception from `dataMgmtConfigLocator.reload()` propagates after step 4, so the new snapshot stays
   published. At startup either fails the context (init-method).
+- `writeAndReload(write)` (synchronized, used by `HpcSecurityServiceImpl.addSystemAccount`) runs the
+  write and steps 1–3 in one `hpcOracleTransactionTemplate` transaction (the DAOs' `JdbcTemplate`
+  joins it, so step 1 reads the uncommitted write), then step 4 after the commit. Any failure in the
+  write, steps 1–3 or the commit rolls the write back and keeps the current snapshot; the
+  `HpcException` is rethrown unchanged, and a transaction failure becomes `DATABASE_ERROR`/`ORACLE`
+  with no driver exception or message (logged as SQL state, error code and class chain). Trino may
+  already have the secret's credentials when the commit fails; they come from the secret, not the
+  write, so they stay valid.
 - Ordering: Trino is applied before the swap so a Trino failure keeps everything unchanged (the DAO
   tests the credentials on a separate connection before the pool uses them). Once Trino `connect`
   succeeds, the pool uses the new credentials even if a later step fails (no rollback needed – they
@@ -260,15 +269,16 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
 - Startup: any secret error (missing, access denied, unreachable, invalid format, extra key) or Trino
   connect failure throws from the locator's `init-method`, so the WAR fails to start with a message
   naming system, secret and key (FR-011).
-- Registration (`registerSystemAccount`): the DB write commits immediately (no transaction), so
-  `addSystemAccount` first reads the AWS secret when the account is an AWS account
-  (`HpcSystemAccountLocator.validateSecretCredentials`); an unreadable or invalid AWS secret rejects
-  the request before the row is written, so the next reload or restart doesn't fail on it. The keys
+- Registration (`registerSystemAccount`): `addSystemAccount` writes the account and reloads the
+  accounts in one Oracle transaction (`HpcSystemAccountLocator.writeAndReload`); if the reload fails
+  (e.g. an unreadable or invalid AWS secret, a Trino failure) or the commit fails, the write is
+  rolled back and the previous accounts stay in use, so the next reload or restart doesn't fail on
+  it and a retry doesn't add a duplicate row. The keys
   sent are stored in the row but not used by this release; until the rollback window closes, send
   the current valid AWS key, never placeholders (see Rollback).
 - Runtime reload (after `registerSystemAccount`): the exception propagates to the caller. If loading
-  the accounts, reading a secret or the Trino test fails, the previous snapshot and Trino pool
-  credentials stay in use (build-then-swap). If only the data management configuration reload fails,
+  the accounts, reading a secret or the Trino test fails, the write is rolled back and the previous
+  snapshot and Trino pool credentials stay in use (build-then-swap). If only the data management configuration reload fails,
   the new snapshot (and Trino credentials) stay published.
 - Not-configured cases: Trino disabled → no `TRINO` read, no connect (FR-009); no `AWS` row → no AWS
   read (FR-010).

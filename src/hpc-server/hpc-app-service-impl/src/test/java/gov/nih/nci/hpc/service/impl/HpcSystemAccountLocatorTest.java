@@ -9,10 +9,14 @@
 package gov.nih.nci.hpc.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -20,6 +24,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.SQLException;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +34,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import gov.nih.nci.hpc.dao.HpcGlobusTransferTaskDAO;
 import gov.nih.nci.hpc.dao.HpcSystemAccountDAO;
@@ -79,6 +87,13 @@ public class HpcSystemAccountLocatorTest {
 	// The mocked Trino connection DAO.
 	@Mock
 	private HpcTrinoConnectionDAO trinoConnectionDAO = null;
+
+	// The mocked Oracle transaction template.
+	@Mock
+	private TransactionTemplate oracleTransactionTemplate = null;
+
+	// Whether the stubbed transaction was rolled back (the callback threw).
+	private boolean rolledBack = false;
 
 	// The locator under test.
 	@InjectMocks
@@ -244,21 +259,97 @@ public class HpcSystemAccountLocatorTest {
 	}
 
 	/**
-	 * An AWS registration is checked against the AWS secret before it's saved, and an invalid AWS
-	 * secret rejects it; other registrations read no secret.
+	 * A write and the reload that follows it run in one transaction: the reload sees the write, the
+	 * new accounts are published after the transaction ends and the data management configuration
+	 * is reloaded.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
 	@Test
-	public void testValidateSecretCredentials() throws HpcException {
-		doThrow(new HpcException("Invalid AWS secret", HpcErrorType.UNEXPECTED_ERROR)).when(secretsProxy)
+	public void testWriteAndReload() throws HpcException {
+		systemAccountLocator.reload();
+		stubTransaction();
+		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
+
+		systemAccountLocator.writeAndReload(() -> {
+			systemAccountDAO.update(awsRow(), HpcDataTransferType.S_3, AWS_CLASSIFIER);
+			assertEquals("test-aws-user", systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS)
+					.getUsername());
+		});
+
+		assertEquals("test-aws-user-2", systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS).getUsername());
+		verify(oracleTransactionTemplate).execute(any());
+		verify(systemAccountDAO).update(any(), any(), any());
+		verify(dataMgmtConfigLocator, times(2)).reload();
+		assertFalse(rolledBack);
+	}
+
+	/**
+	 * When the write, reading the AWS secret or the Trino connection fails, the exception propagates
+	 * unchanged, the transaction rolls back, the previous accounts stay published and the data
+	 * management configuration is not reloaded.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testWriteAndReloadFailureRollsBack() throws HpcException {
+		systemAccountLocator.reload();
+		HpcIntegratedSystemAccount published = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
+		stubTransaction();
+
+		HpcException writeFailure = new HpcException("Failed to upsert", HpcErrorType.DATABASE_ERROR);
+		assertSame(writeFailure, assertThrows(HpcException.class, () -> systemAccountLocator.writeAndReload(() -> {
+			throw writeFailure;
+		})));
+		assertTrue(rolledBack);
+
+		rolledBack = false;
+		HpcException secretFailure = new HpcException("Secret DEV/AWS for system AWS was not found",
+				HpcErrorType.SPRING_CONFIGURATION_ERROR);
+		when(secretsProxy.getSystemAccountCredentials(HpcIntegratedSystem.AWS)).thenThrow(secretFailure);
+		assertSame(secretFailure, assertThrows(HpcException.class,
+				() -> systemAccountLocator.writeAndReload(() -> systemAccountDAO.upsert(awsRow(), null, null))));
+		assertTrue(rolledBack);
+
+		rolledBack = false;
+		doReturn(account(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2", null)).when(secretsProxy)
 				.getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+		HpcException trinoFailure = new HpcException("Failed to connect to Trino DB", HpcErrorType.DATABASE_ERROR);
+		doThrow(trinoFailure).when(trinoConnectionDAO).connect(anyString(), anyString());
+		assertSame(trinoFailure, assertThrows(HpcException.class,
+				() -> systemAccountLocator.writeAndReload(() -> systemAccountDAO.upsert(awsRow(), null, null))));
+		assertTrue(rolledBack);
 
-		assertThrows(HpcException.class, () -> systemAccountLocator.validateSecretCredentials(awsRow()));
-		systemAccountLocator.validateSecretCredentials(account(HpcIntegratedSystem.IRODS, "db-irods-user",
-				"db-irods-pass", null));
+		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
+		verify(dataMgmtConfigLocator, times(1)).reload();
+	}
 
-		verify(secretsProxy, times(1)).getSystemAccountCredentials(any());
+	/**
+	 * When the transaction itself fails (e.g. the commit), the previous accounts stay published, the
+	 * data management configuration is not reloaded and the error carries no driver exception or
+	 * message.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testWriteAndReloadCommitFailure() throws HpcException {
+		systemAccountLocator.reload();
+		HpcIntegratedSystemAccount published = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
+		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
+		when(oracleTransactionTemplate.execute(any())).thenAnswer(invocation -> {
+			((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null);
+			throw new TransactionSystemException("Could not commit JDBC transaction",
+					new SQLException("ORA-01017: invalid password secret-text", "28000", 1017));
+		});
+
+		HpcException e = assertThrows(HpcException.class,
+				() -> systemAccountLocator.writeAndReload(() -> systemAccountDAO.upsert(awsRow(), null, null)));
+
+		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
+		assertNull(e.getCause());
+		assertFalse(e.getMessage().contains("secret-text"));
+		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
+		verify(dataMgmtConfigLocator, times(1)).reload();
 	}
 
 	// ---------------------------------------------------------------------//
@@ -276,6 +367,20 @@ public class HpcSystemAccountLocatorTest {
 	private void stubSecret(HpcIntegratedSystem system, String username, String password) throws HpcException {
 		lenient().when(secretsProxy.getSystemAccountCredentials(system))
 				.thenReturn(account(system, username, password, null));
+	}
+
+	/**
+	 * Stub the transaction template to run the callback and record a rollback when it throws.
+	 */
+	private void stubTransaction() {
+		when(oracleTransactionTemplate.execute(any())).thenAnswer(invocation -> {
+			try {
+				return ((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null);
+			} catch (RuntimeException e) {
+				rolledBack = true;
+				throw e;
+			}
+		});
 	}
 
 	/**

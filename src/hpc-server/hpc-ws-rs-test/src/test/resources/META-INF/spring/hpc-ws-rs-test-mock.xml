@@ -97,12 +97,15 @@
 	<bean id="hpcMetadataDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcMetadataDAOImpl" />
 	<bean id="hpcUserNamedQueryDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcUserNamedQueryDAOImpl" />
 	
-	<!-- Dependencies of hpcSystemAccountLocator (secrets store and Trino connection) -->
+	<!-- Dependencies of hpcSystemAccountLocator (secrets store, Trino connection and Oracle transactions) -->
 	<bean id="hpcSecretsProxy" class="org.mockito.Mockito" factory-method="mock">
 		<constructor-arg type="java.lang.Class" value="gov.nih.nci.hpc.integration.HpcSecretsProxy" />
 	</bean>
 	<bean id="hpcTrinoConnectionDAO" class="org.mockito.Mockito" factory-method="mock">
 		<constructor-arg type="java.lang.Class" value="gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO" />
+	</bean>
+	<bean id="hpcOracleTransactionTemplate" class="org.mockito.Mockito" factory-method="mock">
+		<constructor-arg type="java.lang.Class" value="org.springframework.transaction.support.TransactionTemplate" />
 	</bean>
 	
 </beans>
