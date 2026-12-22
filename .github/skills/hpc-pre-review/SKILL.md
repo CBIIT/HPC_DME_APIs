@@ -21,7 +21,10 @@ $ARGUMENTS
 Run from the repository root (`git rev-parse --show-toplevel`).
 
 1. Base branch: from the input; otherwise the PR base (`gh pr view --json baseRefName -q .baseRefName`);
-   otherwise the newest `origin/releases/X.Y.Z`. Fetch it first (`git fetch origin <base> --quiet`).
+   otherwise the newest release branch on origin:
+   `git ls-remote --heads origin 'releases/*' | sed 's#.*refs/heads/##' | grep -E '^releases/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1`.
+   `<base>` is always the branch name without `origin/` (e.g. `releases/3.33.0`). Fetch it first
+   (`git fetch origin <base> --quiet`).
 2. Diff: `git diff --stat origin/<base>...HEAD` plus uncommitted changes (`git status --porcelain`).
 3. Feature directory: from the input; otherwise `feature_directory` in `.specify/feature.json`;
    otherwise `specs/HPCDATAMGM-<id>` from the branch name. It may not exist (bug fixes).
