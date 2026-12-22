@@ -1,7 +1,9 @@
 """Tests of hpc_secret_provision.py against the fake AWS CLI."""
 
+import getpass
 import os
 import unittest
+import warnings
 from unittest import mock
 
 from support import FakeAwsTestCase, prompter
@@ -155,6 +157,42 @@ class ProvisionTest(FakeAwsTestCase):
         self.assertIn("STOPPED: The secret file could not be written (OSError)", err)
         self.assertEqual([], self.creates())
         self.assert_not_in_output([USER, PASSWORD], out, err)
+
+    def test_existing_secret_changed_while_entering_values_stops(self):
+        self.put_secret(NAME, VALUES)
+        entries = [USER, USER, PASSWORD, PASSWORD]
+
+        def prompt(_):
+            if len(entries) == 1:
+                self.put_secret(NAME, {"username": USER, "password": "rotated-pass-value"}, "v-rotated")
+            return entries.pop(0)
+
+        status, out, err = self.run_main(hpc_secret_provision.main, ARGS, prompt=prompt)
+
+        self.assertEqual(1, status)
+        self.assertIn("STOPPED: DEV/TRINO exists with other values than entered", err)
+        self.assertNotIn("EXISTS", out)
+        self.assert_not_in_output([PASSWORD, "rotated-pass-value"], out, err)
+
+    def test_echoed_input_fallback_stops_without_reading_a_value(self):
+        def getpass_without_terminal(_):
+            warnings.warn("Can not control echo on the terminal.", getpass.GetPassWarning)
+            raise AssertionError("an echoed value was read")
+
+        status, _, err = self.run_main(hpc_secret_provision.main, ARGS, prompt=getpass_without_terminal)
+
+        self.assertEqual(1, status)
+        self.assertIn("STOPPED: Input can't be hidden here", err)
+        self.assertEqual([], self.creates())
+
+    def test_field_set_other_than_the_systems_stops_before_any_aws_call(self):
+        for name, fields in [("DEV/AWS", "username"), ("DEV/TRINO", "username,password,key"),
+                             ("DEV/OTHER", "username,password")]:
+            status, _, err = self.provision(args=["--region", "r", "--name", name, "--fields", fields])
+
+            self.assertEqual(1, status)
+            self.assertIn("STOPPED: ", err)
+        self.assertEqual([], self.state().get("calls", []))
 
     def test_unremovable_secret_file_is_reported(self):
         with mock.patch("hpc_secrets_common.shutil.rmtree"):

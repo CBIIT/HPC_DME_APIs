@@ -150,6 +150,7 @@ locator logic. No Postman change (no endpoint change, plan § API Design).
 - [X] T046 [P] Add `hpc-common` `gov.nih.nci.hpc.util.HpcSqlExceptionDiagnostics` (deepest `SQLException` codes + cause chain class names, no messages) with `HpcSqlExceptionDiagnosticsTest`, and use it in both `HpcTrinoConnectionDAOImpl` catch blocks (PR #279 review)
 - [X] T047 Create `utils/secrets-rollout/` (`hpc_secret_provision.py`, `hpc_secrets_common.py`, `tests/`, `README.md`): no-echo input, owner-only temporary file, stop on any AWS error, verify existing secrets instead of overwriting, read back after create; tested against a fake AWS CLI; quickstart.md §2 calls it (PR #279 review, constitution Development Workflow: operator logic is tested code)
 - [X] T048 Update `doc/development/HPC_Admin_Guide.docx` (Secrets store credentials): non-blank, non-placeholder values; provisioning with `hpc_secret_provision.py` instead of `cat`/`create-secret` shell; rotation from an owner-only file outside the checkout (PR #279 review)
+- [X] T049 Harden `utils/secrets-rollout`: stop on `GetPassWarning` before echoed input (`prompt_hidden`), re-read an existing secret after the prompts, require the system's exact field set (`SYSTEM_FIELDS`), report AWS CLI failures by error code only, run the tests under `utils/secrets-rollout/target/` (PR #275/#279 review)
 
 ---
 

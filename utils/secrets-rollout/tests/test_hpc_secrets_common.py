@@ -1,10 +1,12 @@
 """Tests of hpc_secrets_common.py (secret format checks match HpcSecretsProxyImpl)."""
 
+import getpass
 import unittest
+import warnings
 
 import support  # noqa: F401 (puts the tools on sys.path)
-from hpc_secrets_common import (ToolError, aws_error, parse_fields, parse_secret,
-                                validate_secret_name)
+from hpc_secrets_common import (UNRECOGNIZED_AWS_ERROR, ToolError, aws_error, parse_fields,
+                                parse_secret, prompt_hidden, system_fields, validate_secret_name)
 
 FIELDS = ["username", "password"]
 
@@ -53,9 +55,33 @@ class NamesAndErrorsTest(unittest.TestCase):
     def test_aws_error(self):
         self.assertEqual("AccessDeniedException", aws_error(
             "\nAn error occurred (AccessDeniedException) when calling the GetSecretValue operation: x"))
-        self.assertEqual("Unable to locate credentials.", aws_error("\nUnable to locate credentials.\n"))
-        self.assertEqual(200, len(aws_error("x" * 500)))
-        self.assertEqual("no error output", aws_error(""))
+        for stderr in ["", "\nUnable to locate credentials.\n",
+                       "Error when retrieving credentials from custom-process: AKIAEXAMPLE secretvalue"]:
+            self.assertEqual(UNRECOGNIZED_AWS_ERROR, aws_error(stderr))
+
+    def test_system_fields(self):
+        self.assertEqual(["username", "password"], system_fields("TRINO", ["password", "username"]))
+        for system, fields, message in [("AWS", ["username"], "must have exactly the fields username,password"),
+                                        ("TRINO", ["username", "password", "key"], "must have exactly"),
+                                        ("OTHER", ["key"], "Unknown system 'OTHER'")]:
+            with self.assertRaises(ToolError) as raised:
+                system_fields(system, fields)
+            self.assertIn(message, str(raised.exception))
+
+    def test_prompt_hidden_stops_before_echoed_fallback_input(self):
+        read = []
+
+        def getpass_without_terminal(text):
+            # As getpass.fallback_getpass: warn, then read with echo.
+            warnings.warn("Can not control echo on the terminal.", getpass.GetPassWarning)
+            read.append(text)
+            return "echoed-secret-value"
+
+        with self.assertRaises(ToolError) as raised:
+            prompt_hidden(getpass_without_terminal, "password: ")
+        self.assertIn("interactive terminal", str(raised.exception))
+        self.assertEqual([], read)
+        self.assertEqual("value", prompt_hidden(lambda text: "value", "password: "))
 
 
 if __name__ == "__main__":

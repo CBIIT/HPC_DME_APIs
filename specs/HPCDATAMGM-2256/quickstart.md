@@ -28,10 +28,12 @@ Expected: all pass; no v1 Secrets Manager on the classpath:
 
 Run the operator tool from the repository root
 ([utils/secrets-rollout/README.md](../../utils/secrets-rollout/README.md); test it with
-`python3 -m unittest discover -s utils/secrets-rollout/tests`). It asks for each value twice without
-echo, stops on any AWS error other than "not found", creates a missing secret through an owner-only
-temporary file that it deletes, reads it back, and never changes an existing secret (it only checks
-that it holds the values entered):
+`python3 -m unittest discover -s utils/secrets-rollout/tests`). It accepts only the system's
+fields (`username,password` for `TRINO` and `AWS`), asks for each value twice without echo (it stops
+if the echo can't be turned off), stops on any AWS error other than "not found" (reported by AWS
+error code only), creates a missing secret through an owner-only temporary file that it deletes,
+reads it back, and never changes an existing secret (it reads it again after the values are entered
+and checks that it holds them):
 
 ```bash
 utils/secrets-rollout/hpc_secret_provision.py --region us-east-1 --name DEV/TRINO --fields username,password

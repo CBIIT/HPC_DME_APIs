@@ -1,19 +1,22 @@
 """Shared helpers of the HPC-DME secrets rollout tools.
 
-Secrets are named <prefix>/<SYSTEM> (e.g. DEV/ORACLE) and hold a JSON object with exactly the
-secret's fields (username, password, key) as non-blank strings, the format HpcSecretsProxyImpl
-enforces at startup. The AWS CLI gets secret values in a file, never on its command line, and no
-error message contains a secret value.
+Secrets are named <prefix>/<SYSTEM> (e.g. DEV/TRINO) and hold a JSON object with exactly the
+system's fields (SYSTEM_FIELDS) as non-blank strings, the format HpcSecretsProxyImpl and its
+callers enforce at startup; other field sets are rejected. The AWS CLI gets secret values in a file, never on its command line, values are
+read only with the echo off, and no error message contains a secret value or AWS CLI output other
+than the AWS error code.
 
 Python 3.6+ standard library only.
 """
 
+import getpass
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import warnings
 
 # The placeholder of unset values in the bundled hpc-server properties files.
 CONFIGURE_ME_PLACEHOLDER = "< Configure Me >"
@@ -21,14 +24,22 @@ CONFIGURE_ME_PLACEHOLDER = "< Configure Me >"
 # The fields a secret may hold.
 SECRET_FIELDS = ("username", "password", "key")
 
+# The exact fields the server requires in each system's secret (HpcSecretsProxy callers). Other
+# field sets are rejected: the server would refuse such a secret at startup.
+SYSTEM_FIELDS = {
+    "TRINO": ("username", "password"),
+    "AWS": ("username", "password"),
+}
+
 # The characters allowed in a secret name part (as HpcSecretsProxyImpl).
 _NAME_PART = re.compile(r"[A-Za-z0-9_+=.@-]+\Z")
 
 # The AWS error code in an AWS CLI error, e.g. "An error occurred (AccessDeniedException) ...".
 _AWS_ERROR_CODE = re.compile(r"An error occurred \(([A-Za-z0-9]+)\)")
 
-# The longest AWS CLI error line reported (the CLI never echoes a value passed in a file).
-_MAX_ERROR_LENGTH = 200
+# Reported for an AWS CLI failure without an AWS error code. Its output is not shown: a
+# credential_process helper's error output, for example, may contain credentials.
+UNRECOGNIZED_AWS_ERROR = "AWS CLI error without an AWS error code (its output is not shown)"
 
 
 class ToolError(Exception):
@@ -78,6 +89,29 @@ def parse_fields(text):
     return fields
 
 
+def system_fields(system, fields):
+    """Check the fields are exactly those the server requires for the system's secret, and return
+    them in the standard order."""
+    required = SYSTEM_FIELDS.get(system)
+    if required is None:
+        raise ToolError("Unknown system '{}': expected one of {}".format(
+            system, ", ".join(sorted(SYSTEM_FIELDS))))
+    if set(fields) != set(required):
+        raise ToolError("The {} secret must have exactly the fields {}".format(system, ",".join(required)))
+    return list(required)
+
+
+def prompt_hidden(prompt, text):
+    """Read a value with the prompt function (getpass.getpass) and stop, before any value is read,
+    if it can't turn the echo off (getpass then warns and falls back to echoed input)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return prompt(text)
+        except getpass.GetPassWarning:
+            raise ToolError("Input can't be hidden here: run the tool in an interactive terminal")
+
+
 def value_problem(value):
     """Return why a value can't be a secret value (as the app checks it), or None if it can."""
     if not isinstance(value, str):
@@ -120,12 +154,9 @@ def parse_secret(text, fields):
 
 
 def aws_error(stderr):
-    """Describe an AWS CLI failure: the AWS error code, or the first error line (shortened)."""
+    """Describe an AWS CLI failure by its AWS error code, never by its other output."""
     match = _AWS_ERROR_CODE.search(stderr or "")
-    if match:
-        return match.group(1)
-    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
-    return lines[0][:_MAX_ERROR_LENGTH] if lines else "no error output"
+    return match.group(1) if match else UNRECOGNIZED_AWS_ERROR
 
 
 def read_secret(aws, region, name, fields):

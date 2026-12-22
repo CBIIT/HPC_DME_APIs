@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Create an HPC-DME secret in AWS Secrets Manager, or verify an existing one.
 
-Reads each value twice without echo (the terminal is restored even on Ctrl-C), checks it as the
-app does, and then:
+Reads each value twice without echo (the terminal is restored even on Ctrl-C; it stops if the echo
+can't be turned off), checks it as the app does, and then:
 - if the secret doesn't exist, creates it from an owner-only temporary file and reads it back;
-- if it exists, never changes it: it must be valid and hold exactly the values entered.
+- if it exists, never changes it: read again after the values are entered, it must be valid and
+  hold exactly the values entered.
+The fields must be exactly those the server requires for the system (SYSTEM_FIELDS).
 Prints only names, statuses and version IDs, never a value. Exits 0 when the secret holds the
 values entered, 1 on any failure (stop: don't deploy), 2 on invalid arguments.
 
@@ -17,16 +19,16 @@ import argparse
 import getpass
 import sys
 
-from hpc_secrets_common import (AwsCli, ToolError, create_secret, parse_fields, read_secret,
-                                validate_secret_name, value_problem)
+from hpc_secrets_common import (AwsCli, ToolError, create_secret, parse_fields, prompt_hidden,
+                                read_secret, system_fields, validate_secret_name, value_problem)
 
 
 def read_values(fields, prompt):
     """Read each field's value twice without echo; the two entries must match and be valid."""
     values = {}
     for field in fields:
-        value = prompt("{} (input hidden): ".format(field))
-        if prompt("{} again: ".format(field)) != value:
+        value = prompt_hidden(prompt, "{} (input hidden): ".format(field))
+        if prompt_hidden(prompt, "{} again: ".format(field)) != value:
             raise ToolError("The two entries for {} differ".format(field))
         problem = value_problem(value)
         if problem:
@@ -37,6 +39,7 @@ def read_values(fields, prompt):
 
 def provision(aws, region, name, fields, description, prompt):
     """Create or verify the secret. Returns the line to print on success; raises ToolError."""
+    # The first read stops on access or format errors before any value is entered.
     existing = read_secret(aws, region, name, fields)
     if existing.status == "error":
         raise ToolError("{} could not be read: {}".format(name, existing.reason))
@@ -46,7 +49,7 @@ def provision(aws, region, name, fields, description, prompt):
         error = create_secret(aws, region, name, description, values)
         if error == "ResourceExistsException":
             # Created concurrently (e.g. from another host): verify it like any existing secret.
-            existing = read_secret(aws, region, name, fields)
+            pass
         elif error:
             raise ToolError("{} could not be created: {}".format(name, error))
         else:
@@ -58,6 +61,8 @@ def provision(aws, region, name, fields, description, prompt):
                 raise ToolError("{} was created but holds other values than entered".format(name))
             return "CREATED {} (version {}): read back and verified".format(name, created.version)
 
+    # Read again: the secret may have changed (e.g. been rotated) while the values were entered.
+    existing = read_secret(aws, region, name, fields)
     if existing.status != "found":
         raise ToolError("{} could not be read: {}".format(name, existing.reason or existing.status))
     if existing.values != values:
@@ -74,12 +79,13 @@ def main(argv=None, prompt=getpass.getpass, aws=None):
     parser.add_argument("--region", required=True, help="AWS region, e.g. us-east-1")
     parser.add_argument("--name", required=True, help="secret name <prefix>/<SYSTEM>, e.g. DEV/TRINO")
     parser.add_argument("--fields", required=True,
-                        help="comma-separated fields: username, password and/or key")
+                        help="comma-separated fields, exactly those of the system: "
+                             "username,password for TRINO and AWS")
     parser.add_argument("--description", help="secret description (default: DME <SYSTEM> secret)")
     args = parser.parse_args(argv)
     try:
         system = validate_secret_name(args.name)[1]
-        fields = parse_fields(args.fields)
+        fields = system_fields(system, parse_fields(args.fields))
         description = args.description or "DME {} secret ({})".format(system, ", ".join(fields))
         print(provision(aws or AwsCli(), args.region, args.name, fields, description, prompt))
         return 0

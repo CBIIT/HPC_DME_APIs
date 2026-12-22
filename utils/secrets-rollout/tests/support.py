@@ -13,13 +13,17 @@ import unittest
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(TESTS_DIR))
 
+# The test workspace (holds the executable fake "aws"): under target/, as CI mounts /tmp noexec.
+TARGET_DIR = os.path.join(os.path.dirname(TESTS_DIR), "target")
+
 
 class FakeAwsTestCase(unittest.TestCase):
     """Puts a fake "aws" first on the PATH, with its state in a temporary directory, and sends the
     tools' temporary files to a directory the tests can check is left empty."""
 
     def setUp(self):
-        self.work = tempfile.mkdtemp(prefix="hpc-secrets-test-")
+        os.makedirs(TARGET_DIR, exist_ok=True)
+        self.work = tempfile.mkdtemp(prefix="hpc-secrets-test-", dir=TARGET_DIR)
         self.addCleanup(shutil.rmtree, self.work, True)
         bin_dir = os.path.join(self.work, "bin")
         os.mkdir(bin_dir)
