@@ -47,9 +47,12 @@ ignores to build output such as `target/`.
 Past PR reviews repeatedly flagged the same classes of issue; avoid them up front (constitution
 Principles IV, V, VIII and Development Workflow).
 - Secrets never leave the process: not in logs, error messages, exception causes (driver/SDK
-  exceptions can carry credentials), echoed input, command lines, shell history or printed hashes.
+  exceptions can carry credentials), echoed input, command lines, shell history, printed hashes
+  or generated values printed to the terminal (write them to an owner-only file instead).
 - Runtime changes (reloads, pool/client swaps) validate before publishing, publish atomically,
-  keep the previous state on failure, no-op when unchanged, and close what they replace.
+  keep the previous state on failure, no-op when unchanged, and close what they replace. When
+  they follow a DB write, validate inside the transaction and apply only after the commit, in
+  steps that can't fail.
 - Designs cover coexistence with the previous release, shared resources across environments,
   rollback, rotation and gated cleanup, not only the end state.
 - Shell (in `utils/scripts`, runbooks or Markdown) stops on the first failure, treats only an
