@@ -16,6 +16,7 @@ import gov.nih.nci.hpc.domain.datamanagement.HpcAutoTieringSearchSource;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationResult;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationStatus;
 import gov.nih.nci.hpc.domain.datamigration.HpcDataMigrationType;
+import gov.nih.nci.hpc.domain.model.HpcMigrationTaskFiles;
 import gov.nih.nci.hpc.domain.datatransfer.*;
 import gov.nih.nci.hpc.domain.datatransfer.HpcDeepArchiveStatus;
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
@@ -615,6 +616,59 @@ public class HpcDataMigrationServiceImpl implements HpcDataMigrationService {
     }
 
     @Override
+    public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo, int offset,
+            int limit) throws HpcException {
+        return getDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId, createdFrom,
+                createdTo, null, null, offset, limit);
+    }
+
+    @Override
+    public List<HpcDataMigrationTaskStatus> getDashboardMigrationTasks(boolean active, String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+            String summaryFilter, Calendar longRunningBefore, int offset, int limit) throws HpcException {
+        return dataMigrationDAO.getDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId,
+                getDashboardTimestamp(createdFrom), getDashboardTimestamp(createdTo), summaryFilter,
+                getDashboardTimestamp(longRunningBefore), offset, limit);
+    }
+
+    @Override
+    public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+            String configurationId, Calendar createdFrom, Calendar createdTo) throws HpcException {
+        return countDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId, createdFrom,
+                createdTo, null, null);
+    }
+
+    @Override
+    public int countDashboardMigrationTasks(boolean active, String userId, String type, String statusOrResult,
+            String configurationId, Calendar createdFrom, Calendar createdTo, String summaryFilter,
+            Calendar longRunningBefore) throws HpcException {
+        return dataMigrationDAO.countDashboardMigrationTasks(active, userId, type, statusOrResult, configurationId,
+                getDashboardTimestamp(createdFrom), getDashboardTimestamp(createdTo), summaryFilter,
+                getDashboardTimestamp(longRunningBefore));
+    }
+
+    @Override
+    public Map<String, Integer> getDashboardMigrationTaskSummaryCounts(String userId, String type,
+            String statusOrResult, String configurationId, Calendar createdFrom, Calendar createdTo,
+            Calendar longRunningBefore) throws HpcException {
+        return dataMigrationDAO.getDashboardMigrationTaskSummaryCounts(userId, type, statusOrResult,
+                configurationId, getDashboardTimestamp(createdFrom), getDashboardTimestamp(createdTo),
+                getDashboardTimestamp(longRunningBefore));
+    }
+
+    @Override
+    public HpcDataMigrationTaskStatus getDashboardMigrationTask(String taskId, String userId) throws HpcException {
+        return dataMigrationDAO.getDashboardMigrationTask(taskId, userId);
+    }
+
+    @Override
+    public HpcMigrationTaskFiles getDashboardMigrationTaskFiles(String taskId, String userId, int offset, int limit)
+            throws HpcException {
+        return dataMigrationDAO.getDashboardMigrationTaskFiles(taskId, userId, offset, limit);
+    }
+
+    @Override
     public HpcDataMigrationTaskStatus getMigrationTaskStatus(String taskId, HpcDataMigrationType taskType)
             throws HpcException {
         if (taskType == null || StringUtils.isEmpty(taskId)) {
@@ -868,6 +922,16 @@ public class HpcDataMigrationServiceImpl implements HpcDataMigrationService {
 
         int count = dataMigrationDAO.cleanupStagedMetadataAttribute(stagedMetadataAttribute);
         logger.info("{} staged metadata attribute cleaned up.", count);
+    }
+    
+    /**
+     * Convert a Calendar to a java.sql.Timestamp for use in dashboard queries.
+     * 
+     * @param calendar the Calendar to convert
+     * @return the corresponding java.sql.Timestamp, or null if the calendar is null
+     */
+    private java.sql.Timestamp getDashboardTimestamp(Calendar calendar) {
+        return calendar != null ? new java.sql.Timestamp(calendar.getTimeInMillis()) : null;
     }
 }
 

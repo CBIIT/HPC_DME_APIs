@@ -55,46 +55,25 @@
 							</resources>
 						</configuration>
 					</execution>
-				</executions>
-			</plugin>
-			
-			<plugin>
-				<groupId>org.apache.maven.plugins</groupId>
-				<artifactId>maven-dependency-plugin</artifactId>
-				<!-- The only reason we are declaring the doxia dependency is to 
-				be able to exclude struts because it uses version struts 1.3.8 
-				which is an issue with NCI security -->
-			 	<dependencies>
-					<dependency>
-         				<groupId>org.apache.maven.doxia</groupId>
-         				<artifactId>doxia-site-renderer</artifactId>
-         				<version>1.4</version>
-         				<exclusions>
-            				<exclusion>
-               					<groupId>org.apache.struts</groupId>
-               					<artifactId>*</artifactId>
-            				</exclusion>
-         				</exclusions>
-					</dependency>
-				</dependencies>
-				<executions>
+					<!-- Copy the hpc-domain-types XSDs from source rather than unpacking
+					its jar, which isn't packaged yet in reactor builds that stop
+					before the package phase (e.g. compile, test, IDE builds - MDEP-98) -->
 					<execution>
-						<id>unpack-domain-types</id>
+						<id>copy-domain-types-schema</id>
 						<phase>initialize</phase>
 						<goals>
-							<goal>unpack</goal>
+							<goal>copy-resources</goal>
 						</goals>
 						<configuration>
-							<artifactItems>
-								<artifactItem>
-									<groupId>${project.groupId}</groupId>
-									<artifactId>hpc-domain-types</artifactId>
-									<version>${project.version}</version>
-									<overWrite>true</overWrite>
-									<outputDirectory>xjc-build</outputDirectory>
-									<includes>**/*.xsd</includes>
-								</artifactItem>
-							</artifactItems>
+							<outputDirectory>${basedir}/xjc-build/schema</outputDirectory>
+							<resources>
+								<resource>
+									<directory>${basedir}/../hpc-domain-types/src/main/resources/schema</directory>
+									<includes>
+										<include>**/*.xsd</include>
+									</includes>
+								</resource>
+							</resources>
 						</configuration>
 					</execution>
 				</executions>
