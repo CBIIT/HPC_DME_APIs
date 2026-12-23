@@ -47,12 +47,17 @@ outside the repository (never in the repo, never globally, never in a shared dir
 `/tmp`):
 
 ```bash
+set -euo pipefail
 VENV="${XDG_CACHE_HOME:-$HOME/.cache}/hpc-design-doc-venv"
-[ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
-"$VENV/bin/pip" install -q -r .github/skills/hpc-design-doc/scripts/requirements.txt
+if [ ! -x "$VENV/bin/python" ]; then python3 -m venv "$VENV"; fi
+"$VENV/bin/python" -m pip install -q -r .github/skills/hpc-design-doc/scripts/requirements.txt
+"$VENV/bin/python" -m pip check
 "$VENV/bin/python" .github/skills/hpc-design-doc/scripts/generate_design_doc.py \
   --feature-dir specs/HPCDATAMGM-<id> [--description "<what changed>"]
 ```
+
+The shell exits on any setup failure; do not run the generator with an older environment if venv
+creation, dependency installation or `pip check` fails.
 
 Options: `--description` sets the Version History "Description of Change" (default: "Initial
 version generated from spec.md and plan.md" / "Regenerated from spec.md and plan.md"); `--author`

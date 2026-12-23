@@ -40,8 +40,9 @@ Run from the repository root (`git rev-parse --show-toplevel`).
    grep, git). For commands that need an environment (AWS, curl to servers, SQL), check them
    statically: correct HTTP verb per the contract, IAM actions allowed by the documented policy,
    stop-on-failure, not-found handling, secrets kept out of argv/output.
-3. If `src/hpc-server` changed and no full build ran on this commit, run the affected modules:
-   `mvn -B -q -pl <modules> -am package` (JDK 21) and report the result.
+3. If `src/hpc-server` changed and no full build ran on this commit, run the affected modules from
+   the server project directory (the repository root has no Maven POM):
+   `(cd src/hpc-server && mvn -B -q -pl <modules> -am package)` (JDK 21) and report the result.
 4. Drift sweep: for each behavior changed in the diff (new/renamed classes, methods, properties,
    secret names, error types, ordering of steps), grep the feature directory, Javadoc in the diff,
    `src/*/.github/copilot-instructions.md` and the PR description for statements that now
