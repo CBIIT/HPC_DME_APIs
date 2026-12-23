@@ -22,8 +22,9 @@ they are based on.
 - `reload()` fills the account maps in place (no swap); a failure mid-reload can leave partial data.
 - `hpcTrinoDataSource` takes `${hpc.dao.trino.username}` / `${hpc.dao.trino.password}` from properties;
   `hpcTrinoAutoTieringDAO` has `init-method="dbConnect"` and `depends-on="hpcSystemAccountLocator"`.
-- `HpcSystemAccountDAOImpl`'s row mapper always calls `HpcEncryptor.decrypt(rs.getBytes("PASSWORD"))`;
-  a `NULL` column makes `decrypt` log a "Failed to decrypt" error with an NPE and return null.
+- Before T018, `HpcSystemAccountDAOImpl`'s row mapper always called
+  `HpcEncryptor.decrypt(rs.getBytes("PASSWORD"))`; a `NULL` column made `decrypt` log a "Failed to
+  decrypt" error with an NPE and return null.
 - `hpc-integration-impl` already uses AWS SDK v2 (BOM `amazon-aws-v2.version` 2.54.12) and Jackson;
   it has no `src/test` and no test dependencies.
 - No existing property names the environment or class of environments (searched the 3 properties
@@ -144,10 +145,12 @@ they are based on.
 
 ### D7 – Null-safe password decrypt
 
-- **Decision**: In `HpcSystemAccountDAOImpl`'s row mapper, decrypt `PASSWORD` only when the bytes are
-  non-null and non-empty; otherwise set the password to `null`.
-- **Rationale**: TN-012 – after the optional nullable/clear steps, loading the `AWS` row must not log
-  decrypt errors or fail.
+- **Decision**: In `HpcSystemAccountDAOImpl`'s row mapper, identify the system before reading
+  credentials. For `AWS`, do not read `USERNAME` or `PASSWORD`; for other systems, decrypt
+  `PASSWORD` only when the bytes are non-null and non-empty, otherwise set it to `null`.
+- **Rationale**: New-release AWS credentials come only from Secrets Manager, while legacy database
+  values remain available for rollback. Avoid retaining their plaintext in memory or logging
+  decrypt errors when loading the AWS row.
 - **Alternatives**: Change `HpcEncryptor.decrypt` – rejected: shared utility with wider blast radius.
 
 ### D8 – Dependencies
@@ -196,3 +199,13 @@ they are based on.
 - **Alternatives**: `secrets.aws.impl` (function first) – rejected by the convention. Also renaming
   `hpc.integration.s3.*` properties – rejected: configuration change in every environment for no
   behaviour change.
+
+### D12 – Preserve legacy AWS row credentials on metadata updates
+
+- **Decision**: Updating an existing AWS account changes only `DATA_TRANSFER_TYPE` and
+  `CLASSIFIER`; leave `USERNAME` and `PASSWORD` untouched for previous-release rollback. Keep the
+  regular credential update behavior for non-AWS accounts.
+- **Rationale**: The new release reads AWS credentials from Secrets Manager, but a rollback release
+  still requires the legacy database credentials.
+- **Alternatives**: Re-encrypt submitted AWS credentials during metadata updates – rejected: the
+  request may contain placeholders and would overwrite working rollback credentials.

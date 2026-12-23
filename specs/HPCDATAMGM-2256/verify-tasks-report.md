@@ -88,7 +88,7 @@ The S3 move is correct, but the task's claim that the grep returns nothing is fa
 | T015 | ✅ VERIFIED | `HpcTrinoConnectionDAOImpl` synchronized connect/restart/test; value-free `DATABASE_ERROR`/`VAST`; wired by bean `hpcTrinoConnectionDAO` |
 | T016 | ✅ VERIFIED | Data source has no username/password; `hpcTrinoAutoTieringDAO` plain bean; `hpcTrinoConnectionDAO` added |
 | T017 | ✅ VERIFIED | No `dbConnect`/`trinoAvailable` in Trino `HpcAutoTieringDAOImpl`; Oracle classes untouched |
-| T018 | ✅ VERIFIED | Null/empty `PASSWORD` → `null`, else decrypt |
+| T018 | ✅ VERIFIED | AWS username/password are not read; non-AWS null/empty `PASSWORD` → `null`, else decrypt |
 | T019 | ✅ VERIFIED | Locator: v1/json-simple/old fields removed, no DAO writes, volatile maps, overlay + conditional Trino connect before publish |
 | T020 | ✅ VERIFIED | Both deps removed; no remaining users in module |
 | T021 | ✅ VERIFIED | Parent dependencyManagement entry removed; TODO mentions only `aws-java-sdk-s3`; small diff (line endings preserved) |
@@ -96,7 +96,7 @@ The S3 move is correct, but the task's claim that the grep returns nothing is fa
 | T023 | ✅ VERIFIED | Mock beans in `hpc-ws-rs-test-mock.xml` (allowed by the task's "or the file where … mocked" clause) |
 | T024 | ✅ VERIFIED | Valid AWS/Trino, verbatim values, old AWS/Trino formats rejected |
 | T025 | ✅ VERIFIED | `testReload` covers overlay, row classifier, IRODS DB creds, Trino connect, AWS read once, no DB writes |
-| T026 | ✅ VERIFIED | Null, empty, encrypted password tests |
+| T026 | ✅ VERIFIED | AWS credentials skipped on read and preserved on update; non-AWS null, empty and encrypted password tests |
 | T027 | ✅ VERIFIED | `testConnect` |
 | T028 | ✅ VERIFIED | Not found / AWS service / SDK client / binary / JSON / non-object / missing-empty-non-string / extra key mapped; INVALID_REQUEST_INPUT for null system/bad discriminator |
 | T029 | ✅ VERIFIED | One test per failure + invalid prefix + invalid discriminator |
@@ -144,7 +144,7 @@ None.
 | T023 | ✅ VERIFIED | test mock beans |
 | T024 | ✅ VERIFIED | proxy tests |
 | T025 | ✅ VERIFIED | locator tests |
-| T026 | ✅ VERIFIED | row mapper tests |
+| T026 | ✅ VERIFIED | AWS credentials skipped on read and preserved on update; non-AWS row mapper tests |
 | T027 | ✅ VERIFIED | connect test |
 | T028 | ✅ VERIFIED | failure mapping |
 | T029 | ✅ VERIFIED | failure tests |

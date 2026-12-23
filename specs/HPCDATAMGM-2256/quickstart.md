@@ -67,6 +67,7 @@ scheduler and scheduler-migration (`/hpc-deploy`).
 | 6 | `hpc.dao.trino.available=false`, with `DEV/TRINO`, and on a test prefix without a `TRINO` secret | Starts; no `DEV/TRINO` read in CloudTrail/logs | SC-006, AC 6 |
 | 7 | Remove the `AWS` row (test DB only), with `DEV/AWS`, and on a test prefix without an `AWS` secret | Starts; AWS secret not read | SC-006, AC 7 |
 | 8 | DEV1 and DEV2 both `DEV`; a second prefix (e.g. `DEVX`) with its own secrets | Same-prefix apps read identical secrets; `DEVX` app reads only `DEVX/*` | SC-003, AC 4 |
+| 9 | Update metadata on an existing AWS account using placeholder request credentials | Metadata changes; the stored legacy `USERNAME`/`PASSWORD` remain unchanged for rollback | FR-013 |
 
 `DEV/*` is shared by DEV1, DEV2 and local environments, so never delete or corrupt it for a negative
 test. A deleted secret stays scheduled for deletion for its recovery window (7–30 days) and blocks
