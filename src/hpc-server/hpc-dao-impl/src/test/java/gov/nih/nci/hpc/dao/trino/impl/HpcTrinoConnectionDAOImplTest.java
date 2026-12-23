@@ -150,6 +150,27 @@ public class HpcTrinoConnectionDAOImplTest {
 	}
 
 	/**
+	 * An unchecked driver failure is reported without its message or cause, which may contain the
+	 * credentials.
+	 *
+	 * @throws Exception on unexpected failure.
+	 */
+	@Test
+	public void testTestConnectionRuntimeFailureIsRedacted() throws Exception {
+		doThrow(new IllegalStateException("driver failure " + USERNAME + " " + PASSWORD)).when(trinoConnectionDAO)
+				.openTestConnection(USERNAME, PASSWORD);
+
+		HpcException e = assertThrows(HpcException.class,
+				() -> trinoConnectionDAO.testConnection(USERNAME, PASSWORD));
+
+		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
+		assertFalse(e.getMessage().contains(USERNAME));
+		assertFalse(e.getMessage().contains(PASSWORD));
+		assertNull(e.getCause());
+		verifyNoInteractions(dataSource);
+	}
+
+	/**
 	 * New credentials are applied by replacing the pool.
 	 */
 	@Test

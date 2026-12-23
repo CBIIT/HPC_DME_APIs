@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doAnswer;
@@ -347,6 +348,24 @@ public class HpcSystemAccountLocatorTest {
 		verify(trinoConnectionDAO).applyCredentials("test-trino-user-2", "test-trino-pass-2");
 		verify(dataMgmtConfigLocator, times(2)).publish(any());
 		verifyNoDBWrites();
+	}
+
+	/**
+	 * Reload never reads the startup secrets (Oracle, LDAP, JWT): they are read once, at startup, by
+	 * the secrets loader.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testReloadDoesNotReadStartupSecrets() throws HpcException {
+		systemAccountLocator.reload();
+		systemAccountLocator.reload();
+
+		for (HpcIntegratedSystem system : List.of(HpcIntegratedSystem.ORACLE, HpcIntegratedSystem.LDAP,
+				HpcIntegratedSystem.JWT)) {
+			verify(secretsProxy, never()).getSecret(eq(system), any());
+			verify(secretsProxy, never()).getSystemAccountCredentials(system);
+		}
 	}
 
 	/**

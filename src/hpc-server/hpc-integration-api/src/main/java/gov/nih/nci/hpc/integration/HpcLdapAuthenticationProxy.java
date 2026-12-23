@@ -64,4 +64,15 @@ public interface HpcLdapAuthenticationProxy
      * @throws HpcException on LDAP failure.
      */
 	public HpcNciAccount getNihSac(String nedId) throws HpcException;
+
+	/**
+	 * Set the credentials of the LDAP service account, which is used to search the directory (user
+	 * look-ups, and finding a user's distinguished name before authenticating them). Makes no bind.
+	 * Until it is called, the methods that search the directory fail.
+	 *
+	 * @param username The LDAP service account username.
+	 * @param password The LDAP service account password.
+	 * @throws HpcException (INVALID_REQUEST_INPUT) If the username or password is empty.
+	 */
+	public void setServiceAccountCredentials(String username, String password) throws HpcException;
 }

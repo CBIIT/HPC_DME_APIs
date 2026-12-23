@@ -247,22 +247,6 @@ public class HpcDataManagementConfigurationDAOImpl implements HpcDataManagementC
 	// ---------------------------------------------------------------------//
 
 	/**
-	 * Verify connection to DB. Called by Spring as init-method.
-	 *
-	 * @throws HpcException If it failed to connect to the database.
-	 */
-	@SuppressWarnings("unused")
-	private void dbConnect() throws HpcException {
-		try {
-			jdbcTemplate.getDataSource().getConnection();
-
-		} catch (Exception e) {
-			throw new HpcException("Failed to connect to ORACLE DB. Check credentials config",
-					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE, e);
-		}
-	}
-
-	/**
 	 * Instantiate a data hierarchy from a string.
 	 *
 	 * @param dataHierarchyJSONStr The data hierarchy JSON string.

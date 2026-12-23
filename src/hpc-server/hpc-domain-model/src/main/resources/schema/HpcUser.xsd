@@ -98,4 +98,24 @@
 		</xsd:complexType>
 	</xsd:element>
 
+	<!-- The standard field names (JSON keys) of a secret in the secrets store -->
+	<xsd:simpleType name="HpcSecretField">
+		<xsd:restriction base="xsd:string">
+			<xsd:enumeration value="username" />
+			<xsd:enumeration value="password" />
+			<xsd:enumeration value="key" />
+		</xsd:restriction>
+	</xsd:simpleType>
+
+	<!-- A secret of an integrated system read from the secrets store. Only the requested fields are
+	     set. Never log it: the generated toString() prints the values -->
+	<xsd:complexType name="HpcSystemSecret">
+		<xsd:sequence>
+			<xsd:element name="integratedSystem" type="hpc-domain-user:HpcIntegratedSystem" />
+			<xsd:element name="username" type="xsd:string" minOccurs="0" />
+			<xsd:element name="password" type="xsd:string" minOccurs="0" />
+			<xsd:element name="key" type="xsd:string" minOccurs="0" />
+		</xsd:sequence>
+	</xsd:complexType>
+
 </xsd:schema>

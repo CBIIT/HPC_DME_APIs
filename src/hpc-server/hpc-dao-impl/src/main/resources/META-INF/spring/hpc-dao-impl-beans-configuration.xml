@@ -21,19 +21,19 @@
 
 	<context:annotation-config />
 	
-	<!-- HPC Oracle DB data source -->
-	<bean id="hpcOracleDataSource" class="org.apache.commons.dbcp2.BasicDataSource" destroy-method="close">
+	<!-- HPC Oracle DB data source. The credentials are read from the secrets store and applied by
+	     hpcOracleConnectionDAO (called by hpcSecretsLoader); no connection is handed out until then.
+	     The connection properties bound opening a connection (TCP connect, and the Oracle Net
+	     handshake and login) to 30 s (ms values), so an unreachable DB fails instead of hanging -->
+	<bean id="hpcOracleDataSource" class="gov.nih.nci.hpc.dao.oracle.impl.HpcOracleDataSource" destroy-method="close">
         <property name="driverClassName" value="oracle.jdbc.driver.OracleDriver" />
         <property name="url" value="${hpc.dao.oracle.url}" />
-        <property name="username" value="${hpc.dao.oracle.username}" />
-        <property name="password" value="${hpc.dao.oracle.password}" />
         <property name="maxTotal" value="${hpc.dao.oracle.maxActive}" />
+        <property name="connectionProperties" value="oracle.net.CONNECT_TIMEOUT=30000;oracle.net.OUTBOUND_CONNECT_TIMEOUT=30000" />
     </bean>
     
-    <!-- HPC Oracle Encryptor -->
-	<bean id="hpcOracleEncryptor" class="gov.nih.nci.hpc.dao.oracle.impl.HpcEncryptor">
-		<constructor-arg value="${hpc.dao.oracle.encryptor.key}" />
-	</bean>
+    <!-- HPC Oracle Encryptor. The key is read from the secrets store and set by hpcOracleConnectionDAO -->
+	<bean id="hpcOracleEncryptor" class="gov.nih.nci.hpc.dao.oracle.impl.HpcEncryptor" />
 	
 	<!-- Spring Oracle JDBC Template -->
     <bean id="hpcOracleJdbcTemplate" class="org.springframework.jdbc.core.JdbcTemplate">
@@ -85,8 +85,7 @@
 	<bean id="hpcUserBookmarkDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcUserBookmarkDAOImpl" />
 	<bean id="hpcGroupDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcGroupDAOImpl" /> 
 	<bean id="hpcDataManagementConfigurationDAO" 
-	      class="gov.nih.nci.hpc.dao.oracle.impl.HpcDataManagementConfigurationDAOImpl" 
-	      init-method="dbConnect"/>
+	      class="gov.nih.nci.hpc.dao.oracle.impl.HpcDataManagementConfigurationDAOImpl" />
 	 <bean id="hpcCatalogDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcCatalogDAOImpl" /> 
 	<bean id="hpcDataMigrationDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcDataMigrationDAOImpl" /> 
 	<bean id="hpcDataTieringDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcDataTieringDAOImpl" /> 
@@ -95,6 +94,7 @@
 	<bean id="hpcGlobusTransferTaskDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcGlobusTransferTaskDAOImpl" />
 	<bean id="hpcTrinoAutoTieringDAO" class="gov.nih.nci.hpc.dao.trino.impl.HpcAutoTieringDAOImpl" />
 	<bean id="hpcTrinoConnectionDAO" class="gov.nih.nci.hpc.dao.trino.impl.HpcTrinoConnectionDAOImpl" />
+	<bean id="hpcOracleConnectionDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcOracleConnectionDAOImpl" />
 	<bean id="hpcOracleAutoTieringDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcAutoTieringDAOImpl" />
 	<bean id="hpcLastAccessDAO" class="gov.nih.nci.hpc.dao.oracle.impl.HpcLastAccessDAOImpl" init-method="init">
 		<property name="bucketInterval1" value="${hpc.dao.lastaccess.bucket.interval.1}" />

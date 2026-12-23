@@ -159,9 +159,10 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 	@Autowired
 	private HpcQueryConfigurationLocator queryConfigurationLocator = null;
 
-	// The authentication token signature key.
-	@Value("${hpc.service.security.authenticationTokenSignatureKey}")
-	private String authenticationTokenSignatureKey = null;
+	// The startup secrets loader (holds the authentication token signature key, read from the
+	// secrets store).
+	@Autowired
+	private HpcSecretsLoader secretsLoader = null;
 
 	// The authentication token expiration period in minutes.
 	@Value("${hpc.service.security.authenticationTokenExpirationPeriod}")
@@ -594,7 +595,7 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 		}
 
 		return Jwts.builder().setSubject(TOKEN_SUBJECT).setClaims(claims).setExpiration(tokenExpiration.getTime())
-				.signWith(SignatureAlgorithm.HS256, authenticationTokenSignatureKey).compact();
+				.signWith(SignatureAlgorithm.HS256, secretsLoader.getJwtSigningKey()).compact();
 	}
 
 	@Override
@@ -606,7 +607,7 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 			String jwtHeader = new String(decoder.decode(chunks[0]));
 			if(jwtHeader.contains("HS256")) {
 				// This is DME token.
-				JwtParser jwtParser = Jwts.parser().setSigningKey(authenticationTokenSignatureKey).build();
+				JwtParser jwtParser = Jwts.parser().setSigningKey(secretsLoader.getJwtSigningKey()).build();
 				Claims jwsClaims = (Claims) jwtParser.parse(authenticationToken).getPayload();
 		
 

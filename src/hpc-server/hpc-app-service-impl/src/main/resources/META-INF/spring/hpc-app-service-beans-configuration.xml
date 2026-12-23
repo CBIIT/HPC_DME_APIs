@@ -20,6 +20,10 @@
 	                       http://www.springframework.org/schema/util http://www.springframework.org/schema/util/spring-util.xsd">
 	<context:annotation-config />
 	
+	<!--  HPC Secrets Loader: reads the Oracle, LDAP and JWT secrets from the secrets store and applies
+	      them at startup. Every bean that reads the Oracle DB at startup must depend on it -->
+	<bean id="hpcSecretsLoader" class="gov.nih.nci.hpc.service.impl.HpcSecretsLoader" init-method="load" />
+	
 	<!--  HPC Data Management Authenticator -->
 	<bean id="hpcDataManagementAuthenticator" class="gov.nih.nci.hpc.service.impl.HpcDataManagementAuthenticator" />
 	
@@ -56,7 +60,7 @@
 	
 	<!--  HPC System Accounts Locator -->
 	<bean id="hpcSystemAccountLocator" class="gov.nih.nci.hpc.service.impl.HpcSystemAccountLocator"
-	      init-method="reload" />
+	      init-method="reload" depends-on="hpcSecretsLoader" />
 	      
 	<!--  Email Notification Sender beans -->
 	<bean id="hpcMailSender" class="org.springframework.mail.javamail.JavaMailSenderImpl">
@@ -104,12 +108,12 @@
 	<!--  The DOC to base path map -->
 	<bean id="hpcDataManagementConfigurationLocator" 
 	      class="gov.nih.nci.hpc.service.impl.HpcDataManagementConfigurationLocator" 
-	      init-method="reload" />
+	      init-method="reload" depends-on="hpcSecretsLoader" />
 	      
 	<!--  The query config base path map -->
 	<bean id="hpcQueryConfigurationLocator" 
 	      class="gov.nih.nci.hpc.service.impl.HpcQueryConfigurationLocator" 
-	      init-method="reload" />
+	      init-method="reload" depends-on="hpcSecretsLoader" />
 	      
 	<!--  The metadata retriever -->
 	<bean id="hpcMetadataRetriever" class="gov.nih.nci.hpc.service.impl.HpcOracleMetadataRetrieverImpl" />

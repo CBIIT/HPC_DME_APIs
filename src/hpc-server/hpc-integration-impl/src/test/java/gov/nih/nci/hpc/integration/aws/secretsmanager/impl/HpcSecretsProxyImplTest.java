@@ -19,6 +19,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.Arrays;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -26,6 +29,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
+import gov.nih.nci.hpc.domain.model.HpcSecretField;
+import gov.nih.nci.hpc.domain.model.HpcSystemSecret;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystem;
 import gov.nih.nci.hpc.domain.user.HpcIntegratedSystemAccount;
 import gov.nih.nci.hpc.exception.HpcException;
@@ -57,6 +62,16 @@ public class HpcSecretsProxyImplTest {
 
 	// The environment prefix used in the tests.
 	private static final String PREFIX = "DEV";
+
+	// A fake key used in the tests.
+	private static final String KEY = "test-key-0123456";
+
+	// The field lists of the secrets read at startup.
+	private static final List<HpcSecretField> ORACLE_FIELDS = List.of(HpcSecretField.USERNAME,
+			HpcSecretField.PASSWORD, HpcSecretField.KEY);
+	private static final List<HpcSecretField> CREDENTIALS_FIELDS = List.of(HpcSecretField.USERNAME,
+			HpcSecretField.PASSWORD);
+	private static final List<HpcSecretField> KEY_FIELDS = List.of(HpcSecretField.KEY);
 
 	// ---------------------------------------------------------------------//
 	// Instance members
@@ -479,6 +494,163 @@ public class HpcSecretsProxyImplTest {
 		assertEquals(HpcIntegratedSystem.GLOBUS, account.getIntegratedSystem());
 	}
 
+	/**
+	 * A valid Oracle secret (username, password and key) is returned verbatim, with the integrated
+	 * system set, from the secret named &lt;prefix&gt;/ORACLE.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testValidOracleSecret() throws HpcException {
+		stubSecret("{\"username\":\"" + USERNAME + "\",\"password\":\" " + PASSWORD + "\",\"key\":\"" + KEY
+				+ "\"}");
+
+		HpcSystemSecret secret = newProxy(PREFIX).getSecret(HpcIntegratedSystem.ORACLE, ORACLE_FIELDS);
+
+		assertEquals(HpcIntegratedSystem.ORACLE, secret.getIntegratedSystem());
+		assertEquals(USERNAME, secret.getUsername());
+		assertEquals(" " + PASSWORD, secret.getPassword());
+		assertEquals(KEY, secret.getKey());
+		assertEquals("DEV/ORACLE", requestedSecretName());
+	}
+
+	/**
+	 * A valid JWT secret (key only) is read from the secret named &lt;prefix&gt;/JWT, and the fields
+	 * not requested are null.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testValidJwtSecret() throws HpcException {
+		stubSecret("{\"key\":\"" + KEY + "\"}");
+
+		HpcSystemSecret secret = newProxy(PREFIX).getSecret(HpcIntegratedSystem.JWT, KEY_FIELDS);
+
+		assertEquals(HpcIntegratedSystem.JWT, secret.getIntegratedSystem());
+		assertEquals(KEY, secret.getKey());
+		assertNull(secret.getUsername());
+		assertNull(secret.getPassword());
+		assertEquals("DEV/JWT", requestedSecretName());
+	}
+
+	/**
+	 * A valid LDAP secret (username and password) is read from the secret named &lt;prefix&gt;/LDAP.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testValidLdapSecret() throws HpcException {
+		stubSecret(VALID_SECRET);
+
+		HpcSystemSecret secret = newProxy(PREFIX).getSecret(HpcIntegratedSystem.LDAP, CREDENTIALS_FIELDS);
+
+		assertEquals(USERNAME, secret.getUsername());
+		assertEquals(PASSWORD, secret.getPassword());
+		assertNull(secret.getKey());
+		assertEquals("DEV/LDAP", requestedSecretName());
+	}
+
+	/**
+	 * An LDAP secret with a key it doesn't use is rejected; the key is counted, not named.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testLdapSecretWithKeyRejected() throws HpcException {
+		stubSecret("{\"username\":\"" + USERNAME + "\",\"password\":\"" + PASSWORD + "\",\"key\":\"" + KEY
+				+ "\"}");
+
+		HpcException e = assertGetSecretError(HpcIntegratedSystem.LDAP, CREDENTIALS_FIELDS, "DEV/LDAP");
+		assertTrue(e.getMessage().contains("has 1 unexpected key(s); only the keys username and password are allowed"),
+				e.getMessage());
+	}
+
+	/**
+	 * A JWT secret with a username it doesn't use is rejected, with the single allowed key named.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testJwtSecretWithUsernameRejected() throws HpcException {
+		stubSecret("{\"username\":\"" + USERNAME + "\",\"key\":\"" + KEY + "\"}");
+
+		HpcException e = assertGetSecretError(HpcIntegratedSystem.JWT, KEY_FIELDS, "DEV/JWT");
+		assertTrue(e.getMessage().contains("has 1 unexpected key(s); only the key key is allowed"), e.getMessage());
+	}
+
+	/**
+	 * AWS and Trino secrets with a key are rejected, with the 2256 message.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testAwsAndTrinoSecretWithKeyRejected() throws HpcException {
+		stubSecret("{\"username\":\"" + USERNAME + "\",\"password\":\"" + PASSWORD + "\",\"key\":\"" + KEY
+				+ "\"}");
+
+		for (HpcIntegratedSystem system : new HpcIntegratedSystem[] { HpcIntegratedSystem.AWS,
+				HpcIntegratedSystem.TRINO }) {
+			HpcException e = assertConfigurationError(system, "DEV/" + system.value());
+			assertTrue(e.getMessage().contains("has 1 unexpected key(s); only the keys username and password are allowed"),
+					e.getMessage());
+			assertFalse(e.getMessage().contains(KEY), e.getMessage());
+		}
+	}
+
+	/**
+	 * An Oracle secret with a missing or empty key is rejected, naming the key.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testOracleSecretWithMissingOrEmptyKeyRejected() throws HpcException {
+		for (String secretString : new String[] {
+				"{\"username\":\"" + USERNAME + "\",\"password\":\"" + PASSWORD + "\"}",
+				"{\"username\":\"" + USERNAME + "\",\"password\":\"" + PASSWORD + "\",\"key\":\"\"}",
+				"{\"username\":\"" + USERNAME + "\",\"password\":\"" + PASSWORD + "\",\"key\":16}" }) {
+			stubSecret(secretString);
+			HpcException e = assertGetSecretError(HpcIntegratedSystem.ORACLE, ORACLE_FIELDS, "DEV/ORACLE");
+			assertTrue(e.getMessage().contains("key: key"), e.getMessage());
+		}
+	}
+
+	/**
+	 * An extra field named like a secret value (a key pasted as a field name) is counted, not echoed.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testOracleSecretExtraFieldNotEchoed() throws HpcException {
+		stubSecret("{\"username\":\"" + USERNAME + "\",\"password\":\"" + PASSWORD + "\",\"key\":\"" + KEY
+				+ "\",\"" + KEY + "-copy\":\"x\"}");
+
+		HpcException e = assertGetSecretError(HpcIntegratedSystem.ORACLE, ORACLE_FIELDS, "DEV/ORACLE");
+		assertTrue(e.getMessage().contains("has 1 unexpected key(s); only the keys username, password and key are allowed"),
+				e.getMessage());
+	}
+
+	/**
+	 * A null system, or a null, empty, null-holding or duplicate field list is rejected as invalid
+	 * input, without calling the secrets store.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testGetSecretInvalidInput() throws HpcException {
+		HpcSecretsProxyImpl proxy = newProxy(PREFIX);
+
+		assertEquals(HpcErrorType.INVALID_REQUEST_INPUT,
+				assertThrows(HpcException.class, () -> proxy.getSecret(null, KEY_FIELDS)).getErrorType());
+		for (List<HpcSecretField> fields : Arrays.asList(null, List.<HpcSecretField>of(),
+				Arrays.asList(HpcSecretField.KEY, null),
+				List.of(HpcSecretField.USERNAME, HpcSecretField.PASSWORD, HpcSecretField.USERNAME))) {
+			assertEquals(HpcErrorType.INVALID_REQUEST_INPUT,
+					assertThrows(HpcException.class, () -> proxy.getSecret(HpcIntegratedSystem.JWT, fields))
+							.getErrorType());
+		}
+		verify(secretsManagerClient, never()).getSecretValue(any(GetSecretValueRequest.class));
+	}
+
 	// ---------------------------------------------------------------------//
 	// Helper Methods
 	// ---------------------------------------------------------------------//
@@ -533,6 +705,30 @@ public class HpcSecretsProxyImplTest {
 		assertTrue(e.getMessage().contains("system " + system.value()), e.getMessage());
 		assertFalse(e.getMessage().contains(USERNAME), e.getMessage());
 		assertFalse(e.getMessage().contains(PASSWORD), e.getMessage());
+		assertNull(e.getCause());
+		return e;
+	}
+
+	/**
+	 * Assert that reading a system's secret fails with a configuration error whose message names the
+	 * system and secret and contains none of the fake values.
+	 *
+	 * @param system     The integrated system.
+	 * @param fields     The requested fields.
+	 * @param secretName The expected secret name.
+	 * @return The exception.
+	 * @throws HpcException If the proxy can't be created.
+	 */
+	private HpcException assertGetSecretError(HpcIntegratedSystem system, List<HpcSecretField> fields,
+			String secretName) throws HpcException {
+		HpcSecretsProxyImpl proxy = newProxy(PREFIX);
+		HpcException e = assertThrows(HpcException.class, () -> proxy.getSecret(system, fields));
+		assertEquals(HpcErrorType.SPRING_CONFIGURATION_ERROR, e.getErrorType());
+		assertTrue(e.getMessage().contains(secretName), e.getMessage());
+		assertTrue(e.getMessage().contains("system " + system.value()), e.getMessage());
+		assertFalse(e.getMessage().contains(USERNAME), e.getMessage());
+		assertFalse(e.getMessage().contains(PASSWORD), e.getMessage());
+		assertFalse(e.getMessage().contains(KEY), e.getMessage());
 		assertNull(e.getCause());
 		return e;
 	}

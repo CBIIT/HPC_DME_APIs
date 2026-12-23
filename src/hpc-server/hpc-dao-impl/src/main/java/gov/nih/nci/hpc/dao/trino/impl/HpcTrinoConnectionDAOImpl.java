@@ -82,8 +82,11 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 				Statement statement = connection.createStatement()) {
 			statement.setQueryTimeout(TEST_QUERY_TIMEOUT_SECONDS);
 			statement.execute(TEST_QUERY_SQL);
-		} catch (SQLException e) {
-			logger.error("Trino DB test connection failed ({})", HpcSqlExceptionDiagnostics.describe(e));
+		} catch (SQLException | RuntimeException e) {
+			String diagnostics = e instanceof SQLException
+					? HpcSqlExceptionDiagnostics.describe((SQLException) e)
+					: HpcSqlExceptionDiagnostics.causeChain(e);
+			logger.error("Trino DB test connection failed ({})", diagnostics);
 			// The driver exception is not included, so a credential value can't leak into the error.
 			throw new HpcException("Failed to connect to Trino DB. Check the Trino secret and connection config",
 					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.VAST);

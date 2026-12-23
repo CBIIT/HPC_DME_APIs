@@ -13,6 +13,7 @@ package gov.nih.nci.hpc.dao.oracle.impl;
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
 import gov.nih.nci.hpc.exception.HpcException;
 
+import java.security.InvalidKeyException;
 import java.security.Key;
 
 import javax.crypto.Cipher;
@@ -23,7 +24,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>
- * HPC Encryptor. 
+ * HPC Encryptor. The Oracle encryption key is read from the secrets store at startup and set by
+ * {@link HpcOracleConnectionDAOImpl}. Until then, it neither encrypts nor decrypts.
  * </p>
  *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
@@ -32,12 +34,19 @@ import org.slf4j.LoggerFactory;
 public class HpcEncryptor
 { 
     //---------------------------------------------------------------------//
+    // Constants
+    //---------------------------------------------------------------------//
+	
+	// The error message when the encryptor is used before the key is set.
+	static final String KEY_NOT_APPLIED_MESSAGE = "Oracle encryption key has not been applied";
+	
+    //---------------------------------------------------------------------//
     // Instance members
     //---------------------------------------------------------------------//
 	
-	// Ciphers.
-	private Cipher encryptCipher = null;
-	private Cipher decryptCipher = null;
+	// Ciphers (set once, at startup, by setKey; cleared by clearKey if the startup fails).
+	private volatile Cipher encryptCipher = null;
+	private volatile Cipher decryptCipher = null;
 	
 	// The logger instance.
 	private final Logger logger = 
@@ -48,41 +57,10 @@ public class HpcEncryptor
     //---------------------------------------------------------------------//
 	
     /**
-     * Default Constructor.
-     * 
-     * @throws HpcException Constructor is disabled.
-     */
-    private HpcEncryptor() throws HpcException
-    {
-    	throw new HpcException("Constructor Disabled",
-                               HpcErrorType.SPRING_CONFIGURATION_ERROR);
-    }   
-    
-    /**
      * Constructor for Spring Dependency Injection.
-     * 
-     * @param key The encryption key.
-     * @throws HpcException If an encryption key was not provided.
      */
-    private HpcEncryptor(String key) throws HpcException
+    public HpcEncryptor()
     {
-    	if(key == null) {
-    	   throw new HpcException("Null Key",
-    			                  HpcErrorType.SPRING_CONFIGURATION_ERROR);
-    	}
-    	
-    	Key aesKey = new SecretKeySpec(key.getBytes(), "AES");
-    	try {
-    		 encryptCipher = Cipher.getInstance("AES");
-    		 encryptCipher.init(Cipher.ENCRYPT_MODE, aesKey);
-    		 
-    		 decryptCipher = Cipher.getInstance("AES");
-    		 decryptCipher.init(Cipher.DECRYPT_MODE, aesKey);
-    		 
-    	} catch(Exception e) {
-    		    throw new HpcException("Failed to instantiate an AES Cipher", 
-    		    	                   HpcErrorType.UNEXPECTED_ERROR, e);
-    	} 
     }
     
     //---------------------------------------------------------------------//
@@ -90,15 +68,67 @@ public class HpcEncryptor
     //---------------------------------------------------------------------//
     
     /**
+     * Set the encryption key: build the AES ciphers from the key bytes, used verbatim.
+     * 
+     * @param key The encryption key (AES; 16, 24 or 32 bytes).
+     * @throws HpcException If the key is null (SPRING_CONFIGURATION_ERROR), rejected by AES
+     *                      (SPRING_CONFIGURATION_ERROR, without the key), or the AES cipher can't
+     *                      be created (UNEXPECTED_ERROR).
+     */
+    void setKey(String key) throws HpcException
+    {
+    	if(key == null) {
+    	   throw new HpcException("Null Key",
+    			                  HpcErrorType.SPRING_CONFIGURATION_ERROR);
+    	}
+    	
+    	Key aesKey = new SecretKeySpec(key.getBytes(), "AES");
+    	Cipher encrypt = null;
+    	Cipher decrypt = null;
+    	try {
+    		 encrypt = Cipher.getInstance("AES");
+    		 decrypt = Cipher.getInstance("AES");
+    		 
+    	} catch(Exception e) {
+    		    throw new HpcException("Failed to instantiate an AES Cipher", 
+    		    	                   HpcErrorType.UNEXPECTED_ERROR, e);
+    	}
+    	try {
+    		 encrypt.init(Cipher.ENCRYPT_MODE, aesKey);
+    		 decrypt.init(Cipher.DECRYPT_MODE, aesKey);
+    		 
+    	} catch(InvalidKeyException e) {
+    		    // The exception is not chained: its message may include the key length.
+    		    throw new HpcException("Invalid Oracle encryption key (AES requires 16, 24 or 32 bytes)",
+    		    	                   HpcErrorType.SPRING_CONFIGURATION_ERROR);
+    	}
+    	
+    	encryptCipher = encrypt;
+    	decryptCipher = decrypt;
+    }
+    
+    /**
+     * Clear the encryption key, so the encryptor neither encrypts nor decrypts until a key is set.
+     * Used when the startup fails after the key was set.
+     */
+    void clearKey()
+    {
+    	encryptCipher = null;
+    	decryptCipher = null;
+    }
+    
+    /**
      * Encrypt text.
      * 
      * @param text The text to encrypt.
      * @return The encrypted text.
+     * @throws IllegalStateException If the encryption key has not been set.
      */
 	public byte[] encrypt(String text)
 	{
+		Cipher cipher = appliedCipher(encryptCipher);
 		try {
-		     return encryptCipher.doFinal(text.getBytes());
+		     return cipher.doFinal(text.getBytes());
 		     
 		} catch(Exception e) {
 			    logger.error("Failed to encrypt: " + e);
@@ -112,11 +142,13 @@ public class HpcEncryptor
      * 
      * @param binary The binary to decrypt.
      * @return The decrypted text.
+     * @throws IllegalStateException If the encryption key has not been set.
      */
 	public String decrypt(byte[] binary) 
 	{
+		Cipher cipher = appliedCipher(decryptCipher);
 		try {
-		     return new String(decryptCipher.doFinal(binary));
+		     return new String(cipher.doFinal(binary));
 		     
 		} catch(Exception e) {
 			    logger.error("Failed to decrypt: " + e);
@@ -124,6 +156,25 @@ public class HpcEncryptor
 		
 		return null; 
 	}
+    
+    //---------------------------------------------------------------------//
+    // Helper Methods
+    //---------------------------------------------------------------------//
+    
+    /**
+     * Check that the encryption key has been set, reading the cipher once so a concurrent
+     * clearKey can't cause a NullPointerException.
+     * 
+     * @param cipher The cipher field value.
+     * @return The cipher.
+     * @throws IllegalStateException If the encryption key has not been set.
+     */
+	private Cipher appliedCipher(Cipher cipher)
+	{
+		if(cipher == null) {
+		   throw new IllegalStateException(KEY_NOT_APPLIED_MESSAGE);
+		}
+		return cipher;
+	}
 }
 
- 
