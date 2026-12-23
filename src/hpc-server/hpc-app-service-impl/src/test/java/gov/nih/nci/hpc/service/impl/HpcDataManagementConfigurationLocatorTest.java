@@ -8,23 +8,23 @@
  */
 package gov.nih.nci.hpc.service.impl;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.ExpectedException;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
-import org.mockito.junit.MockitoJUnitRunner;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import gov.nih.nci.hpc.dao.HpcDataManagementConfigurationDAO;
 import gov.nih.nci.hpc.domain.datatransfer.HpcArchive;
@@ -42,7 +42,7 @@ import gov.nih.nci.hpc.integration.HpcDataManagementProxy;
  *
  * @author <a href="mailto:sunita.menon@nih.gov">Sunita Menon</a>
  */
-@RunWith(MockitoJUnitRunner.class)
+@ExtendWith(MockitoExtension.class)
 public class HpcDataManagementConfigurationLocatorTest {
 
   // ---------------------------------------------------------------------//
@@ -60,12 +60,9 @@ public class HpcDataManagementConfigurationLocatorTest {
   @Mock
   HpcDataManagementProxy dataManagementProxy;
 
-  // Expected exception rule.
-  @Rule public ExpectedException expectedException = ExpectedException.none();
-
   List<HpcDataManagementConfiguration>  configurations = null;
 
-  @Before
+  @BeforeEach
   public void init() throws HpcException {
 	 
       configurations = new ArrayList<HpcDataManagementConfiguration>();
@@ -186,10 +183,8 @@ public class HpcDataManagementConfigurationLocatorTest {
       Mockito.lenient().when(dataManagementProxy.getRelativePath(basepath)).thenReturn(basepath);
     
       //Exception is thrown because there is no "/" in the basepath
-      expectedException.expect(HpcException.class);
-	  expectedException.expectMessage("Invalid base path [" + basepath + "]. Only one level path supported.");
-	 
-      dataManagementConfigurationLocator.reload();
+      HpcException e = assertThrows(HpcException.class, () -> dataManagementConfigurationLocator.reload());
+      assertEquals("Invalid base path [" + basepath + "]. Only one level path supported.", e.getMessage());
    
   }
   
@@ -215,10 +210,8 @@ public class HpcDataManagementConfigurationLocatorTest {
       Mockito.lenient().when(dataManagementProxy.getRelativePath(basepath)).thenReturn(basepath);
     
       //Exception is thrown because there is no "/" in the basepath
-      expectedException.expect(HpcException.class);
-	  expectedException.expectMessage("Invalid base path [" + basepath + "]. Only one level path supported.");
-	 
-      dataManagementConfigurationLocator.reload();
+      HpcException e = assertThrows(HpcException.class, () -> dataManagementConfigurationLocator.reload());
+      assertEquals("Invalid base path [" + basepath + "]. Only one level path supported.", e.getMessage());
    
   }
   
@@ -244,11 +237,8 @@ public class HpcDataManagementConfigurationLocatorTest {
       Mockito.lenient().when(dataManagementProxy.getRelativePath(basepath)).thenReturn(basepath);
     
       //Exception is thrown because there is no "/" in the basepath
-      expectedException.expect(HpcException.class);
-	  expectedException.expectMessage(
-	            "Duplicate base-path in data management configurations:/CCR_CMM_Archive");
-	 
-      dataManagementConfigurationLocator.reload();
+      HpcException e = assertThrows(HpcException.class, () -> dataManagementConfigurationLocator.reload());
+      assertEquals("Duplicate base-path in data management configurations:/CCR_CMM_Archive", e.getMessage());
    
   }
   
@@ -283,10 +273,55 @@ public class HpcDataManagementConfigurationLocatorTest {
       Mockito.lenient().when(dataManagementProxy.getRelativePath(basepath)).thenReturn(basepath);
     
       // Exception is thrown because no type is set for either hpcS3Archive nor hpcGlobusArchive
-      expectedException.expect(HpcException.class);
-	  expectedException.expectMessage("Could not locate S3 archive configuration: S3_CONFIG_ID");
-	 
+      HpcException e = assertThrows(HpcException.class, () -> dataManagementConfigurationLocator.reload());
+      assertEquals("Could not locate S3 archive configuration: S3_CONFIG_ID", e.getMessage());
+  }
+  
+  
+  /**
+   * Failure test: a failed reload keeps the previously published configurations
+   * 
+   * @throws HpcException
+   */
+  @Test
+  public void testFailedReloadKeepsPublishedConfigurations() throws HpcException {
+	  
+      HpcDataManagementConfiguration configuration = new HpcDataManagementConfiguration();
+      configuration.setId("someId2");
+      String basepath = "/CCR_CMM_Archive";
+      configuration.setDoc("FNLCR");
+      configuration.setBasePath(basepath);
+      configurations.add(configuration);
+
+      // Fails on the duplicate base path, after the first configuration was loaded.
+      assertThrows(HpcException.class, () -> dataManagementConfigurationLocator.reload());
+
+      assertEquals("someId1", dataManagementConfigurationLocator.getConfigurationId("/CCR_CMM_Archive"));
+      assertNotNull(dataManagementConfigurationLocator.get("someId1"));
+      assertEquals(1, dataManagementConfigurationLocator.size());
+      assertEquals(Set.of("CMM"), dataManagementConfigurationLocator.getDocs());
+      assertNotNull(dataManagementConfigurationLocator.getS3ArchiveConfiguration("S3_CONFIG_ID"));
+  }
+  
+  
+  /**
+   * Success test: a reload publishes the new configurations and removes the ones no longer in the DB
+   * 
+   * @throws HpcException
+   */
+  @Test
+  public void testReloadReplacesConfigurations() throws HpcException {
+	  
+      HpcDataManagementConfiguration configuration = configurations.get(0);
+      configuration.setId("someId3");
+      configuration.setDoc("NEW");
+
       dataManagementConfigurationLocator.reload();
+
+      assertNull(dataManagementConfigurationLocator.get("someId1"));
+      assertEquals(HpcDataTransferType.S_3, dataManagementConfigurationLocator.getArchiveDataTransferType("someId3"));
+      assertEquals(1, dataManagementConfigurationLocator.size());
+      assertEquals(Set.of("NEW"), dataManagementConfigurationLocator.getDocs());
   }
   
   
@@ -299,12 +334,9 @@ public class HpcDataManagementConfigurationLocatorTest {
   public void testNoArchiveDataTransferType() throws HpcException {
 	    
 	  //Exception is thrown because someIdx configuration id does not exist
-      expectedException.expect(HpcException.class);
-	  expectedException.expectMessage("Could not locate configuration: someIdx");
-	  
-	  //This is from the setup data loaded in init method
-	  HpcDataTransferType type = dataManagementConfigurationLocator.getArchiveDataTransferType("someIdx");
-	  assertEquals(type, HpcDataTransferType.S_3);
+      HpcException e = assertThrows(HpcException.class,
+              () -> dataManagementConfigurationLocator.getArchiveDataTransferType("someIdx"));
+      assertEquals("Could not locate configuration: someIdx", e.getMessage());
 	    
   }
   
@@ -319,10 +351,10 @@ public class HpcDataManagementConfigurationLocatorTest {
 	    
 	 
 	  //Exception is thrown because someIdx configuration id does not exist
-      expectedException.expect(HpcException.class);
-	  expectedException.expectMessage( "Could not locate data transfer configuration: someIdx, S_3, S3 Archive: SomeS3Config");
-	  
-	  dataManagementConfigurationLocator.getDataTransferConfiguration("someIdx", "SomeS3Config", HpcDataTransferType.S_3);
+      HpcException e = assertThrows(HpcException.class, () -> dataManagementConfigurationLocator
+              .getDataTransferConfiguration("someIdx", "SomeS3Config", HpcDataTransferType.S_3));
+      assertEquals("Could not locate data transfer configuration: someIdx, S_3, S3 Archive: SomeS3Config",
+              e.getMessage());
 	  
 	    
   }

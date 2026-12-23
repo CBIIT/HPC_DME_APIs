@@ -49,9 +49,9 @@
 		<constructor-arg ref="hpcOracleTransactionManager" />
 	</bean>
 
-	<!-- HPC Trino DB data source. The credentials are read from the secrets store and applied by
-	     hpcTrinoConnectionDAO (called by hpcSystemAccountLocator) -->
-	<bean id="hpcTrinoDataSource" class="org.apache.commons.dbcp2.BasicDataSource" destroy-method="close">
+	<!-- HPC Trino DB data source. The credentials are read from the secrets store, verified and applied
+	     by hpcTrinoConnectionDAO (called by hpcSystemAccountLocator), which swaps in a new connection pool -->
+	<bean id="hpcTrinoDataSource" class="gov.nih.nci.hpc.dao.trino.impl.HpcTrinoDataSource" destroy-method="close">
 		<property name="driverClassName" value="io.trino.jdbc.TrinoDriver" />
 		<property name="url" value="${hpc.dao.trino.url}" />
 		<property name="maxTotal" value="${hpc.dao.trino.maxActive}" />

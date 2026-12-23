@@ -61,12 +61,15 @@ The DB is never written.
 [Published maps M0] --reload--> Building (new maps from DB)
    Building --AWS row present--> Reading AWS secret --ok--> overlay
    Building --no AWS row------------------------------------> (skip)
-   --trino available--> Reading TRINO secret --ok--> Trino connect --ok-->
+   --trino available--> Reading TRINO secret --ok--> Trino test query --ok-->
    --trino disabled------------------------------------------------------>
-   Swap: publish new maps (volatile) -> dataMgmtConfigLocator.reload() -> [Published maps M1]
-Any failure before Swap --> HpcException; M0 stays published (startup: context fails)
+   Preparing configurations (dataMgmtConfigLocator.prepare) --ok-->
+   Swap (can't fail): replace Trino pool if credentials changed -> publish new maps (volatile)
+        -> dataMgmtConfigLocator.publish -> [Published maps M1]
+Any failure before Swap --> HpcException; M0, the configurations and the Trino pool stay in use
+(startup: context fails)
 ```
 
 On registration (`writeAndReload`), the account write and the steps before Swap run in one Oracle
 transaction; Swap happens only after the commit. Any failure before Swap (including the commit)
-rolls the write back and keeps M0.
+rolls the write back and keeps M0, the configurations and the Trino pool.

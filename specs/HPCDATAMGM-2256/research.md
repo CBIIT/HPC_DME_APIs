@@ -113,14 +113,19 @@ they are based on.
 ### D6 – Trino credentials applied through a downward DAO call
 
 - **Decision**: Add a DAO API `gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO` with
-  `void connect(String username, String password) throws HpcException`, implemented by
-  `gov.nih.nci.hpc.dao.trino.impl.HpcTrinoConnectionDAOImpl` (bean `hpcTrinoConnectionDAO`), which, in
-  `synchronized` on the data source, tests the credentials with `SELECT 1` on a separate connection, then
-  sets them on `hpcTrinoDataSource` and `restart()`s it (skipped when the open pool already uses them), throwing `DATABASE_ERROR`/`VAST` on failure (message without values). The locator
-  (app layer) calls it after reading the `TRINO` secret. Remove `username`/`password` from the
+  `void testConnection(String username, String password) throws HpcException` and
+  `void applyCredentials(String username, String password)`, implemented by
+  `gov.nih.nci.hpc.dao.trino.impl.HpcTrinoConnectionDAOImpl` (bean `hpcTrinoConnectionDAO`).
+  `testConnection` runs `SELECT 1` on a separate connection and throws `DATABASE_ERROR`/`VAST` on
+  failure (message without values); the pool is not touched. `applyCredentials` can't fail: unless the
+  pool already uses the credentials, it has `hpcTrinoDataSource` (now `HpcTrinoDataSource`, a delegating
+  data source) swap in a new lazily connecting pool and close the old one. The locator (app layer) tests
+  after reading the `TRINO` secret and applies only after the registration commit (a dbcp2 `restart()`
+  opens connections, so it could fail or hang after the commit, and changing the pool before the commit
+  would leave it changed by a rolled-back registration). Remove `username`/`password` from the
   `hpcTrinoDataSource` bean, and remove `init-method="dbConnect"` and `depends-on` from
   `hpcTrinoAutoTieringDAO` (its private `dbConnect` is deleted; the connection test now runs in
-  `connect`). Remove `commons-dbcp2` from `hpc-app-service-impl`.
+  `testConnection`). Remove `commons-dbcp2` from `hpc-app-service-impl`.
 - **Rationale**: TN-011 – the DAO never calls up into app services; the app service calls down. It also
   removes the JDBC pool type from the app layer. The `HpcAutoTieringDAO` interface (with an Oracle
   implementation) stays unchanged.

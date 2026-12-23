@@ -19,13 +19,13 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-import org.apache.commons.dbcp2.BasicDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,7 +58,7 @@ public class HpcTrinoConnectionDAOImplTest {
 
 	// The mocked Trino data source.
 	@Mock
-	private BasicDataSource dataSource = null;
+	private HpcTrinoDataSource dataSource = null;
 
 	// The mocked Trino test connection.
 	@Mock
@@ -87,137 +87,91 @@ public class HpcTrinoConnectionDAOImplTest {
 	// ---------------------------------------------------------------------//
 
 	/**
-	 * Connect runs a bounded test query on a separate connection (the Trino driver connects lazily),
-	 * closes it, and only then sets the pool credentials and restarts the pool.
+	 * The test runs a bounded test query on a separate connection (the Trino driver connects lazily)
+	 * and closes it, without touching the data source.
 	 *
 	 * @throws Exception on unexpected failure.
 	 */
 	@Test
-	public void testConnect() throws Exception {
+	public void testTestConnection() throws Exception {
 		doReturn(connection).when(trinoConnectionDAO).openTestConnection(USERNAME, PASSWORD);
 		when(connection.createStatement()).thenReturn(statement);
 
-		trinoConnectionDAO.connect(USERNAME, PASSWORD);
+		trinoConnectionDAO.testConnection(USERNAME, PASSWORD);
 
-		InOrder order = inOrder(trinoConnectionDAO, statement, connection, dataSource);
+		InOrder order = inOrder(trinoConnectionDAO, statement, connection);
 		order.verify(trinoConnectionDAO).openTestConnection(USERNAME, PASSWORD);
 		order.verify(statement).setQueryTimeout(30);
 		order.verify(statement).execute("SELECT 1");
 		order.verify(statement).close();
 		order.verify(connection).close();
-		order.verify(dataSource).setUsername(USERNAME);
-		order.verify(dataSource).setPassword(PASSWORD);
-		order.verify(dataSource).restart();
-		verify(dataSource, never()).getConnection();
+		verifyNoInteractions(dataSource);
 	}
 
 	/**
-	 * An open pool that already uses the same credentials is not restarted, so concurrent Trino
-	 * queries are not interrupted. The credentials are still verified with the test query.
+	 * Credentials rejected by the test query (the driver connects lazily) fail the test, and the
+	 * data source is not touched.
 	 *
 	 * @throws Exception on unexpected failure.
 	 */
 	@Test
-	public void testConnectUnchangedCredentialsSkipsRestart() throws Exception {
-		doReturn(connection).when(trinoConnectionDAO).openTestConnection(USERNAME, PASSWORD);
-		when(connection.createStatement()).thenReturn(statement);
-		when(dataSource.getUsername()).thenReturn(USERNAME);
-		when(dataSource.getPassword()).thenReturn(PASSWORD);
-		when(dataSource.isClosed()).thenReturn(false);
-
-		trinoConnectionDAO.connect(USERNAME, PASSWORD);
-
-		verify(statement).execute("SELECT 1");
-		verify(dataSource, never()).setUsername(anyString());
-		verify(dataSource, never()).setPassword(anyString());
-		verify(dataSource, never()).restart();
-	}
-
-	/**
-	 * A closed pool is restarted even when the credentials are unchanged.
-	 *
-	 * @throws Exception on unexpected failure.
-	 */
-	@Test
-	public void testConnectClosedPoolRestarts() throws Exception {
-		doReturn(connection).when(trinoConnectionDAO).openTestConnection(USERNAME, PASSWORD);
-		when(connection.createStatement()).thenReturn(statement);
-		when(dataSource.getUsername()).thenReturn(USERNAME);
-		when(dataSource.getPassword()).thenReturn(PASSWORD);
-		when(dataSource.isClosed()).thenReturn(true);
-
-		trinoConnectionDAO.connect(USERNAME, PASSWORD);
-
-		verify(dataSource).restart();
-	}
-
-	/**
-	 * Credentials rejected by the test query (the driver connects lazily) fail the connect and are
-	 * never applied to the pool, so concurrent pool users keep the current credentials.
-	 *
-	 * @throws Exception on unexpected failure.
-	 */
-	@Test
-	public void testConnectTestQueryFailureLeavesPoolUnchanged() throws Exception {
+	public void testTestConnectionQueryFailure() throws Exception {
 		doReturn(connection).when(trinoConnectionDAO).openTestConnection("rejected-user", "rejected-pass");
 		when(connection.createStatement()).thenReturn(statement);
 		when(statement.execute("SELECT 1")).thenThrow(new SQLException("Authentication failed"));
 
 		HpcException e = assertThrows(HpcException.class,
-				() -> trinoConnectionDAO.connect("rejected-user", "rejected-pass"));
+				() -> trinoConnectionDAO.testConnection("rejected-user", "rejected-pass"));
 
 		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
 		verify(connection).close();
-		verify(dataSource, never()).setUsername(anyString());
-		verify(dataSource, never()).setPassword(anyString());
-		verify(dataSource, never()).restart();
+		verifyNoInteractions(dataSource);
 	}
 
 	/**
 	 * A failed test connection is reported as a database error without the credentials, the driver
-	 * message or the driver exception as its cause, and the pool is untouched.
+	 * message or the driver exception as its cause.
 	 *
 	 * @throws Exception on unexpected failure.
 	 */
 	@Test
-	public void testConnectFailure() throws Exception {
+	public void testTestConnectionFailure() throws Exception {
 		doThrow(new SQLException("Authentication failed for " + USERNAME + "/" + PASSWORD)).when(trinoConnectionDAO)
 				.openTestConnection(USERNAME, PASSWORD);
 
-		HpcException e = assertThrows(HpcException.class, () -> trinoConnectionDAO.connect(USERNAME, PASSWORD));
+		HpcException e = assertThrows(HpcException.class,
+				() -> trinoConnectionDAO.testConnection(USERNAME, PASSWORD));
 
 		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
 		assertFalse(e.getMessage().contains(USERNAME));
 		assertFalse(e.getMessage().contains(PASSWORD));
 		assertNull(e.getCause());
-		verify(dataSource, never()).restart();
+		verifyNoInteractions(dataSource);
 	}
 
 	/**
-	 * If the pool restart fails after the new credentials passed the test query, the previous
-	 * credentials are restored and the pool is restarted with them.
-	 *
-	 * @throws Exception on unexpected failure.
+	 * New credentials are applied by replacing the pool.
 	 */
 	@Test
-	public void testPoolRestartFailureRestoresPreviousCredentials() throws Exception {
-		doReturn(connection).when(trinoConnectionDAO).openTestConnection("new-user", "new-pass");
-		when(connection.createStatement()).thenReturn(statement);
-		when(dataSource.getUsername()).thenReturn(USERNAME);
-		when(dataSource.getPassword()).thenReturn(PASSWORD);
-		doThrow(new SQLException("restart failed")).doNothing().when(dataSource).restart();
+	public void testApplyCredentials() {
+		when(dataSource.usesCredentials(USERNAME, PASSWORD)).thenReturn(false);
 
-		HpcException e = assertThrows(HpcException.class, () -> trinoConnectionDAO.connect("new-user", "new-pass"));
+		trinoConnectionDAO.applyCredentials(USERNAME, PASSWORD);
 
-		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
-		assertNull(e.getCause());
-		InOrder order = inOrder(dataSource);
-		order.verify(dataSource).setUsername("new-user");
-		order.verify(dataSource).setPassword("new-pass");
-		order.verify(dataSource).restart();
-		order.verify(dataSource).setUsername(USERNAME);
-		order.verify(dataSource).setPassword(PASSWORD);
-		order.verify(dataSource).restart();
+		verify(dataSource).replacePool(USERNAME, PASSWORD);
+	}
+
+	/**
+	 * The pool is not replaced when it already uses the credentials, so concurrent Trino queries are
+	 * not interrupted.
+	 */
+	@Test
+	public void testApplyUnchangedCredentialsKeepsPool() {
+		when(dataSource.usesCredentials(USERNAME, PASSWORD)).thenReturn(true);
+
+		trinoConnectionDAO.applyCredentials(USERNAME, PASSWORD);
+
+		verify(dataSource, never()).replacePool(anyString(), anyString());
 	}
 
 	/**

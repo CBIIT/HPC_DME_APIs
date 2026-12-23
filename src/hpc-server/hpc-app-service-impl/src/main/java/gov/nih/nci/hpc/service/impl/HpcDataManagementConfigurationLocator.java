@@ -36,9 +36,36 @@ import gov.nih.nci.hpc.integration.HpcDataManagementProxy;
 /**
  * HPC Data Management configuration locator.
  *
+ * <p>A reload loads and validates the configurations into a new snapshot first ({@link #prepare()}),
+ * and only then publishes it ({@link #publish(Configurations)}), so a failed reload leaves the
+ * previously published configurations in use.
+ *
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
 public class HpcDataManagementConfigurationLocator extends HashMap<String, HpcDataManagementConfiguration> {
+
+	/**
+	 * A loaded and validated snapshot of the data management configurations, not yet published. The
+	 * maps are not modified after publication.
+	 */
+	static final class Configurations {
+
+		// The data management configurations by ID.
+		private final Map<String, HpcDataManagementConfiguration> configurations = new HashMap<>();
+
+		// The data management configurations by base path.
+		private final Map<String, HpcDataManagementConfiguration> basePathConfigurations = new HashMap<>();
+
+		// The DOCs.
+		private final Set<String> docs = new HashSet<>();
+
+		// The S3 archive configurations by ID.
+		private final Map<String, HpcDataTransferConfiguration> s3ArchiveConfigurations = new HashMap<>();
+
+		// The distinguished name searches by base path.
+		private final Map<String, HpcDistinguishedNameSearch> distinguishedNameSearches = new HashMap<>();
+	}
+
 	// ---------------------------------------------------------------------//
 	// Instance members
 	// ---------------------------------------------------------------------//
@@ -53,18 +80,19 @@ public class HpcDataManagementConfigurationLocator extends HashMap<String, HpcDa
 	@Autowired
 	private HpcDataManagementConfigurationDAO dataManagementConfigurationDAO = null;
 
-	// A map of all supported base paths (to allow quick search).
-	private Map<String, HpcDataManagementConfiguration> basePathConfigurations = new HashMap<>();
+	// A map of all supported base paths (to allow quick search). This and the following maps are
+	// replaced (not modified) when a reload is published.
+	private volatile Map<String, HpcDataManagementConfiguration> basePathConfigurations = new HashMap<>();
 
 	// A set of all supported docs (to allow quick search).
-	private Set<String> docs = new HashSet<>();
+	private volatile Set<String> docs = new HashSet<>();
 
 	// A map of all supported S3 archive configurations (to allow quick search by.
 	// ID).
-	private Map<String, HpcDataTransferConfiguration> s3ArchiveConfigurations = new HashMap<>();
+	private volatile Map<String, HpcDataTransferConfiguration> s3ArchiveConfigurations = new HashMap<>();
 
 	// A map of all supported distinguished name searches.
-	private Map<String, HpcDistinguishedNameSearch> distinguishedNameSearches = new HashMap<>();
+	private volatile Map<String, HpcDistinguishedNameSearch> distinguishedNameSearches = new HashMap<>();
 
 	// The logger instance.
 	private final Logger logger = LoggerFactory.getLogger(this.getClass().getName());
@@ -157,27 +185,38 @@ public class HpcDataManagementConfigurationLocator extends HashMap<String, HpcDa
 	}
 
 	/**
-	 * Load the data management configurations from the DB.
+	 * Reload the data management configurations from the DB: load and validate them into a new
+	 * snapshot, then publish it. If loading or validation fails, the previously published
+	 * configurations remain in use.
 	 * 
 	 * @return A collection with all the data management configurations.
 	 * @throws HpcException On configuration error.
 	 */
-	public Collection<HpcDataManagementConfiguration> reload() throws HpcException {
-		clear();
-		basePathConfigurations.clear();
-		docs.clear();
-		s3ArchiveConfigurations.clear();
-		distinguishedNameSearches.clear();
+	public synchronized Collection<HpcDataManagementConfiguration> reload() throws HpcException {
+		final Configurations configurations = prepare();
+		publish(configurations);
+		return configurations.basePathConfigurations.values();
+	}
+
+	/**
+	 * Load the data management configurations from the DB and validate them into a new snapshot. The
+	 * published configurations are not changed.
+	 * 
+	 * @return The loaded and validated configurations.
+	 * @throws HpcException On configuration error.
+	 */
+	Configurations prepare() throws HpcException {
+		final Configurations configurations = new Configurations();
 
 		// Load the distinguished name search bases.
 		dataManagementConfigurationDAO.getDistinguishedNameSearches()
-				.forEach(distinguishedNameSearch -> distinguishedNameSearches
+				.forEach(distinguishedNameSearch -> configurations.distinguishedNameSearches
 						.put(toNormalizedPath(distinguishedNameSearch.getBasePath()), distinguishedNameSearch));
 
 		// Load the S3 archive configurations.
 		dataManagementConfigurationDAO.getS3ArchiveConfigurations()
-				.forEach(s3ArchiveConfiguration -> s3ArchiveConfigurations.put(s3ArchiveConfiguration.getId(),
-						s3ArchiveConfiguration));
+				.forEach(s3ArchiveConfiguration -> configurations.s3ArchiveConfigurations
+						.put(s3ArchiveConfiguration.getId(), s3ArchiveConfiguration));
 
 		// Load the data management configurations.
 		for (HpcDataManagementConfiguration dataManagementConfiguration : dataManagementConfigurationDAO
@@ -194,7 +233,7 @@ public class HpcDataManagementConfigurationLocator extends HashMap<String, HpcDa
 
 			// Ensure base path is unique (i.e. no 2 configurations share the same base
 			// path).
-			if (basePathConfigurations.put(basePath, dataManagementConfiguration) != null) {
+			if (configurations.basePathConfigurations.put(basePath, dataManagementConfiguration) != null) {
 				throw new HpcException("Duplicate base-path in data management configurations:"
 						+ dataManagementConfiguration.getBasePath(), HpcErrorType.UNEXPECTED_ERROR);
 			}
@@ -221,19 +260,38 @@ public class HpcDataManagementConfigurationLocator extends HashMap<String, HpcDa
 				// If the upload S3 configuration or default S3 download configuration not
 				// found, an
 				// exception will be thrown.
-				getS3ArchiveConfiguration(dataManagementConfiguration.getS3UploadConfigurationId());
-				getS3ArchiveConfiguration(dataManagementConfiguration.getS3DefaultDownloadConfigurationId());
+				getS3ArchiveConfiguration(configurations.s3ArchiveConfigurations,
+						dataManagementConfiguration.getS3UploadConfigurationId());
+				getS3ArchiveConfiguration(configurations.s3ArchiveConfigurations,
+						dataManagementConfiguration.getS3DefaultDownloadConfigurationId());
 			}
 
 			// Populate the DOCs list.
-			docs.add(dataManagementConfiguration.getDoc());
+			configurations.docs.add(dataManagementConfiguration.getDoc());
 
 			// Populate the configurationId -> configuration map.
-			put(dataManagementConfiguration.getId(), dataManagementConfiguration);
+			configurations.configurations.put(dataManagementConfiguration.getId(), dataManagementConfiguration);
 		}
 
+		return configurations;
+	}
+
+	/**
+	 * Publish a snapshot loaded by {@link #prepare()}. Can't fail. The configuration ID map (this
+	 * locator) is updated in place: the new configurations are put first and stale IDs removed
+	 * after, so an ID present in both snapshots stays resolvable.
+	 *
+	 * @param configurations The loaded and validated configurations.
+	 */
+	synchronized void publish(Configurations configurations) {
+		putAll(configurations.configurations);
+		keySet().retainAll(configurations.configurations.keySet());
+		basePathConfigurations = configurations.basePathConfigurations;
+		docs = configurations.docs;
+		s3ArchiveConfigurations = configurations.s3ArchiveConfigurations;
+		distinguishedNameSearches = configurations.distinguishedNameSearches;
+
 		logger.trace("Data Management Configurations: " + toString());
-		return basePathConfigurations.values();
 	}
 
 	/**
@@ -244,24 +302,7 @@ public class HpcDataManagementConfigurationLocator extends HashMap<String, HpcDa
 	 * @throws HpcException if the configuration was not found.
 	 */
 	public HpcDataTransferConfiguration getS3ArchiveConfiguration(String s3ArchiveConfigurationId) throws HpcException {
-		HpcDataTransferConfiguration s3ArchiveConfiguration = s3ArchiveConfigurations.get(s3ArchiveConfigurationId);
-
-		if (s3ArchiveConfiguration == null) {
-			throw new HpcException("Could not locate S3 archive configuration: " + s3ArchiveConfigurationId,
-					HpcErrorType.INVALID_REQUEST_INPUT);
-		}
-
-		// Ensure encryption algorithm and key are both defined or both omitted.
-		if ((StringUtils.isEmpty(s3ArchiveConfiguration.getEncryptionAlgorithm())
-				&& !StringUtils.isEmpty(s3ArchiveConfiguration.getEncryptionKey()))
-				|| (!StringUtils.isEmpty(s3ArchiveConfiguration.getEncryptionAlgorithm())
-						&& StringUtils.isEmpty(s3ArchiveConfiguration.getEncryptionKey()))) {
-			throw new HpcException(
-					"Misconfigured encryption key/algorithm for S3 archive configuration: " + s3ArchiveConfigurationId,
-					HpcErrorType.UNEXPECTED_ERROR);
-		}
-
-		return s3ArchiveConfiguration;
+		return getS3ArchiveConfiguration(s3ArchiveConfigurations, s3ArchiveConfigurationId);
 	}
 
 	/**
@@ -282,5 +323,40 @@ public class HpcDataManagementConfigurationLocator extends HashMap<String, HpcDa
 	 */
 	public Set<String> getDistinguishedNameSearchBasePaths() {
 		return distinguishedNameSearches.keySet();
+	}
+
+	// ---------------------------------------------------------------------//
+	// Helper Methods
+	// ---------------------------------------------------------------------//
+
+	/**
+	 * Get an S3 Archive configuration by ID from a map, and validate its encryption settings.
+	 *
+	 * @param s3ArchiveConfigurations  The S3 archive configurations by ID.
+	 * @param s3ArchiveConfigurationId The S3 archive configuration ID.
+	 * @return The S3 configuration for the requested S3 configuration ID.
+	 * @throws HpcException if the configuration was not found or is misconfigured.
+	 */
+	private static HpcDataTransferConfiguration getS3ArchiveConfiguration(
+			Map<String, HpcDataTransferConfiguration> s3ArchiveConfigurations, String s3ArchiveConfigurationId)
+			throws HpcException {
+		HpcDataTransferConfiguration s3ArchiveConfiguration = s3ArchiveConfigurations.get(s3ArchiveConfigurationId);
+
+		if (s3ArchiveConfiguration == null) {
+			throw new HpcException("Could not locate S3 archive configuration: " + s3ArchiveConfigurationId,
+					HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+
+		// Ensure encryption algorithm and key are both defined or both omitted.
+		if ((StringUtils.isEmpty(s3ArchiveConfiguration.getEncryptionAlgorithm())
+				&& !StringUtils.isEmpty(s3ArchiveConfiguration.getEncryptionKey()))
+				|| (!StringUtils.isEmpty(s3ArchiveConfiguration.getEncryptionAlgorithm())
+						&& StringUtils.isEmpty(s3ArchiveConfiguration.getEncryptionKey()))) {
+			throw new HpcException(
+					"Misconfigured encryption key/algorithm for S3 archive configuration: " + s3ArchiveConfigurationId,
+					HpcErrorType.UNEXPECTED_ERROR);
+		}
+
+		return s3ArchiveConfiguration;
 	}
 }

@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -30,9 +31,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionCallback;
@@ -150,9 +153,13 @@ public class HpcSystemAccountLocatorTest {
 		assertEquals("db-irods-user", irods.getUsername());
 		assertEquals("db-irods-pass", irods.getPassword());
 
-		verify(trinoConnectionDAO).connect("test-trino-user", "test-trino-pass");
+		InOrder order = inOrder(trinoConnectionDAO, dataMgmtConfigLocator);
+		order.verify(trinoConnectionDAO).testConnection("test-trino-user", "test-trino-pass");
+		order.verify(dataMgmtConfigLocator).prepare();
+		order.verify(trinoConnectionDAO).applyCredentials("test-trino-user", "test-trino-pass");
+		order.verify(dataMgmtConfigLocator).publish(any());
 		verify(secretsProxy, times(1)).getSystemAccountCredentials(HpcIntegratedSystem.AWS);
-		verify(dataMgmtConfigLocator).reload();
+		verify(dataMgmtConfigLocator).publish(any());
 		verifyNoDBWrites();
 	}
 
@@ -168,7 +175,8 @@ public class HpcSystemAccountLocatorTest {
 		systemAccountLocator.reload();
 
 		verify(secretsProxy, never()).getSystemAccountCredentials(HpcIntegratedSystem.TRINO);
-		verify(trinoConnectionDAO, never()).connect(anyString(), anyString());
+		verify(trinoConnectionDAO, never()).testConnection(anyString(), anyString());
+		verify(trinoConnectionDAO, never()).applyCredentials(anyString(), anyString());
 		assertEquals("test-aws-user",
 				systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS).getUsername());
 	}
@@ -186,7 +194,8 @@ public class HpcSystemAccountLocatorTest {
 		systemAccountLocator.reload();
 
 		verify(secretsProxy, never()).getSystemAccountCredentials(HpcIntegratedSystem.AWS);
-		verify(trinoConnectionDAO).connect("test-trino-user", "test-trino-pass");
+		verify(trinoConnectionDAO).testConnection("test-trino-user", "test-trino-pass");
+		verify(trinoConnectionDAO).applyCredentials("test-trino-user", "test-trino-pass");
 	}
 
 	/**
@@ -208,29 +217,31 @@ public class HpcSystemAccountLocatorTest {
 		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
 		assertEquals("test-aws-pass", systemAccountLocator.getSystemAccount(HpcDataTransferType.S_3, "any")
 				.getPassword());
-		verify(dataMgmtConfigLocator, times(1)).reload();
+		verify(dataMgmtConfigLocator, times(1)).publish(any());
 	}
 
 	/**
-	 * A Trino connection failure on reload propagates, keeps the previously published accounts and
-	 * does not reload the data management configuration.
+	 * A Trino test query failure on reload propagates, keeps the previously published accounts and
+	 * data management configuration, and does not apply the Trino credentials.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
 	@Test
-	public void testTrinoConnectFailureKeepsPreviousAccounts() throws HpcException {
+	public void testTrinoTestQueryFailureKeepsPreviousAccounts() throws HpcException {
 		systemAccountLocator.reload();
 		HpcIntegratedSystemAccount published = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
 
 		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
+		stubSecret(HpcIntegratedSystem.TRINO, "test-trino-user-2", "test-trino-pass-2");
 		doThrow(new HpcException("Failed to connect to Trino DB", HpcErrorType.DATABASE_ERROR))
-				.when(trinoConnectionDAO).connect(anyString(), anyString());
+				.when(trinoConnectionDAO).testConnection(anyString(), anyString());
 
 		assertEquals(HpcErrorType.DATABASE_ERROR,
 				assertThrows(HpcException.class, () -> systemAccountLocator.reload()).getErrorType());
 		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
 		assertEquals("test-aws-user", systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS).getUsername());
-		verify(dataMgmtConfigLocator, times(1)).reload();
+		verify(trinoConnectionDAO, never()).applyCredentials("test-trino-user-2", "test-trino-pass-2");
+		verify(dataMgmtConfigLocator, times(1)).publish(any());
 	}
 
 	/**
@@ -252,24 +263,36 @@ public class HpcSystemAccountLocatorTest {
 		assertEquals("test-aws-pass-2", aws.getPassword());
 		assertEquals("test-aws-pass-2",
 				systemAccountLocator.getSystemAccount(HpcDataTransferType.S_3, "any").getPassword());
-		verify(trinoConnectionDAO).connect("test-trino-user", "test-trino-pass");
-		verify(trinoConnectionDAO).connect("test-trino-user-2", "test-trino-pass-2");
-		verify(dataMgmtConfigLocator, times(2)).reload();
+		verify(trinoConnectionDAO).applyCredentials("test-trino-user", "test-trino-pass");
+		verify(trinoConnectionDAO).applyCredentials("test-trino-user-2", "test-trino-pass-2");
+		verify(dataMgmtConfigLocator, times(2)).publish(any());
 		verifyNoDBWrites();
 	}
 
 	/**
-	 * A write and the reload that follows it run in one transaction: the reload sees the write, the
-	 * new accounts are published after the transaction ends and the data management configuration
-	 * is reloaded.
+	 * A write and the reload that follows it run in one transaction: the reload (including the Trino
+	 * test query and loading the data management configurations) is prepared inside it and sees the
+	 * write; the Trino credentials, the new accounts and the configurations are applied only after
+	 * the commit.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
 	@Test
 	public void testWriteAndReload() throws HpcException {
 		systemAccountLocator.reload();
-		stubTransaction();
 		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
+		stubSecret(HpcIntegratedSystem.TRINO, "test-trino-user-2", "test-trino-pass-2");
+		when(oracleTransactionTemplate.execute(any())).thenAnswer(invocation -> {
+			Object prepared = ((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null);
+			// Before the commit: verified and loaded, but nothing applied.
+			verify(trinoConnectionDAO).testConnection("test-trino-user-2", "test-trino-pass-2");
+			verify(dataMgmtConfigLocator, times(2)).prepare();
+			verify(trinoConnectionDAO, never()).applyCredentials("test-trino-user-2", "test-trino-pass-2");
+			verify(dataMgmtConfigLocator, times(1)).publish(any());
+			assertEquals("test-aws-user", systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS)
+					.getUsername());
+			return prepared;
+		});
 
 		systemAccountLocator.writeAndReload(() -> {
 			systemAccountDAO.update(awsRow(), HpcDataTransferType.S_3, AWS_CLASSIFIER);
@@ -280,14 +303,14 @@ public class HpcSystemAccountLocatorTest {
 		assertEquals("test-aws-user-2", systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS).getUsername());
 		verify(oracleTransactionTemplate).execute(any());
 		verify(systemAccountDAO).update(any(), any(), any());
-		verify(dataMgmtConfigLocator, times(2)).reload();
-		assertFalse(rolledBack);
+		verify(trinoConnectionDAO).applyCredentials("test-trino-user-2", "test-trino-pass-2");
+		verify(dataMgmtConfigLocator, times(2)).publish(any());
 	}
 
 	/**
-	 * When the write, reading the AWS secret or the Trino connection fails, the exception propagates
-	 * unchanged, the transaction rolls back, the previous accounts stay published and the data
-	 * management configuration is not reloaded.
+	 * When the write, reading the AWS secret, the Trino test query or loading the data management
+	 * configurations fails, the exception propagates unchanged, the transaction rolls back, the
+	 * previous accounts and configurations stay published and the Trino credentials are not applied.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
@@ -314,42 +337,46 @@ public class HpcSystemAccountLocatorTest {
 		rolledBack = false;
 		doReturn(account(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2", null)).when(secretsProxy)
 				.getSystemAccountCredentials(HpcIntegratedSystem.AWS);
+		HpcException configFailure = new HpcException("Duplicate base-path", HpcErrorType.UNEXPECTED_ERROR);
+		when(dataMgmtConfigLocator.prepare()).thenThrow(configFailure);
+		assertSame(configFailure, assertThrows(HpcException.class,
+				() -> systemAccountLocator.writeAndReload(() -> systemAccountDAO.upsert(awsRow(), null, null))));
+		assertTrue(rolledBack);
+
+		rolledBack = false;
 		HpcException trinoFailure = new HpcException("Failed to connect to Trino DB", HpcErrorType.DATABASE_ERROR);
-		doThrow(trinoFailure).when(trinoConnectionDAO).connect(anyString(), anyString());
+		doThrow(trinoFailure).when(trinoConnectionDAO).testConnection(anyString(), anyString());
 		assertSame(trinoFailure, assertThrows(HpcException.class,
 				() -> systemAccountLocator.writeAndReload(() -> systemAccountDAO.upsert(awsRow(), null, null))));
 		assertTrue(rolledBack);
 
 		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
-		verify(dataMgmtConfigLocator, times(1)).reload();
+		verify(trinoConnectionDAO, times(1)).applyCredentials(anyString(), anyString());
+		verify(dataMgmtConfigLocator, times(1)).publish(any());
 	}
 
 	/**
-	 * When the transaction itself fails (e.g. the commit), the previous accounts stay published, the
-	 * data management configuration is not reloaded and the error carries no driver exception or
-	 * message.
+	 * When the commit fails, the previous accounts and configurations stay published, the Trino
+	 * credentials are not applied and the error carries no driver exception or message.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
 	@Test
 	public void testWriteAndReloadCommitFailure() throws HpcException {
-		systemAccountLocator.reload();
-		HpcIntegratedSystemAccount published = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
-		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
-		when(oracleTransactionTemplate.execute(any())).thenAnswer(invocation -> {
-			((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null);
-			throw new TransactionSystemException("Could not commit JDBC transaction",
-					new SQLException("ORA-01017: invalid password secret-text", "28000", 1017));
-		});
+		assertCommitFailureHandled(new TransactionSystemException("Could not commit JDBC transaction",
+				new SQLException("ORA-01017: invalid password secret-text", "28000", 1017)));
+	}
 
-		HpcException e = assertThrows(HpcException.class,
-				() -> systemAccountLocator.writeAndReload(() -> systemAccountDAO.upsert(awsRow(), null, null)));
-
-		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
-		assertNull(e.getCause());
-		assertFalse(e.getMessage().contains("secret-text"));
-		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
-		verify(dataMgmtConfigLocator, times(1)).reload();
+	/**
+	 * A commit failure translated by the JdbcTransactionManager into a DataAccessException (whose
+	 * message includes the driver message) is handled like any other transaction failure.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testWriteAndReloadTranslatedCommitFailure() throws HpcException {
+		assertCommitFailureHandled(new UncategorizedSQLException("Commit", null,
+				new SQLException("ORA-01017: invalid password secret-text", "28000", 1017)));
 	}
 
 	// ---------------------------------------------------------------------//
@@ -367,6 +394,34 @@ public class HpcSystemAccountLocatorTest {
 	private void stubSecret(HpcIntegratedSystem system, String username, String password) throws HpcException {
 		lenient().when(secretsProxy.getSystemAccountCredentials(system))
 				.thenReturn(account(system, username, password, null));
+	}
+
+	/**
+	 * Stub the transaction template to run the callback and then fail the commit, and check that the
+	 * failure is reported without the driver exception or message and that nothing is applied.
+	 *
+	 * @param commitFailure The exception the commit throws.
+	 * @throws HpcException on unexpected failure.
+	 */
+	private void assertCommitFailureHandled(RuntimeException commitFailure) throws HpcException {
+		systemAccountLocator.reload();
+		HpcIntegratedSystemAccount published = systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS);
+		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
+		stubSecret(HpcIntegratedSystem.TRINO, "test-trino-user-2", "test-trino-pass-2");
+		when(oracleTransactionTemplate.execute(any())).thenAnswer(invocation -> {
+			((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null);
+			throw commitFailure;
+		});
+
+		HpcException e = assertThrows(HpcException.class,
+				() -> systemAccountLocator.writeAndReload(() -> systemAccountDAO.upsert(awsRow(), null, null)));
+
+		assertEquals(HpcErrorType.DATABASE_ERROR, e.getErrorType());
+		assertNull(e.getCause());
+		assertFalse(e.getMessage().contains("secret-text"));
+		assertSame(published, systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS));
+		verify(trinoConnectionDAO, never()).applyCredentials("test-trino-user-2", "test-trino-pass-2");
+		verify(dataMgmtConfigLocator, times(1)).publish(any());
 	}
 
 	/**

@@ -33,12 +33,13 @@ Example messages (shape, not literal):
 ## `gov.nih.nci.hpc.dao.HpcTrinoConnectionDAO` (hpc-dao-api)
 
 ```java
-void connect(String username, String password) throws HpcException;
+void testConnection(String username, String password) throws HpcException;
+void applyCredentials(String username, String password);
 ```
 
 | Aspect | Contract |
 |--------|----------|
-| Behaviour | Synchronized on the Trino data source: run a `SELECT 1` test query with a 30 s timeout on a separate connection (the Trino driver connects lazily); only then set username/password and restart the pool. An open pool that already uses the same credentials is not restarted. A failed test leaves the pool unchanged; a failed restart restores the previous credentials |
-| Errors | `HpcException(DATABASE_ERROR, HpcIntegratedSystem.VAST)`; message without credential values |
+| Behaviour | `testConnection`: run a `SELECT 1` test query with a 30 s timeout on a separate connection (the Trino driver connects lazily); the pool is not changed. `applyCredentials` (synchronized, can't fail; called only with tested credentials, after the registration commit): if the pool already uses the credentials, nothing changes; otherwise a new pool with them (connecting on first use) replaces the old one, which is closed (borrowed connections close when returned) |
+| Errors | `testConnection`: `HpcException(DATABASE_ERROR, HpcIntegratedSystem.VAST)`; message without credential values, no driver exception as cause |
 | Caller | `HpcSystemAccountLocator` only, when `hpc.dao.trino.available=true` |
 | Implementation | `gov.nih.nci.hpc.dao.trino.impl.HpcTrinoConnectionDAOImpl`, bean `hpcTrinoConnectionDAO` |

@@ -20,6 +20,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedRuntimeException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -97,6 +99,37 @@ public class HpcSystemAccountLocator {
 			this.singularSystemAccounts = singularSystemAccounts;
 			this.singularDataTransferAccounts = singularDataTransferAccounts;
 			this.multiDataTransferAccounts = multiDataTransferAccounts;
+		}
+	}
+
+	/**
+	 * A prepared reload: everything that can fail (reading the DB and the secrets, the Trino test
+	 * query and validating the data management configurations) is done, and nothing is published.
+	 * Applying it can't fail.
+	 */
+	private static final class PreparedReload {
+
+		// The new system accounts snapshot.
+		private final SystemAccounts systemAccounts;
+
+		// The verified Trino credentials, or null if Trino is not available. Never logged.
+		private final HpcIntegratedSystemAccount trinoCredentials;
+
+		// The loaded and validated data management configurations.
+		private final HpcDataManagementConfigurationLocator.Configurations configurations;
+
+		/**
+		 * Constructor.
+		 *
+		 * @param systemAccounts   The new system accounts snapshot.
+		 * @param trinoCredentials The verified Trino credentials, or null if Trino is not available.
+		 * @param configurations   The loaded and validated data management configurations.
+		 */
+		private PreparedReload(SystemAccounts systemAccounts, HpcIntegratedSystemAccount trinoCredentials,
+				HpcDataManagementConfigurationLocator.Configurations configurations) {
+			this.systemAccounts = systemAccounts;
+			this.trinoCredentials = trinoCredentials;
+			this.configurations = configurations;
 		}
 	}
 
@@ -188,53 +221,53 @@ public class HpcSystemAccountLocator {
 	/**
 	 * Reload the system accounts. Called by Spring as init-method. New maps are built from the DB,
 	 * the AWS account(s) credentials are replaced with the AWS secret (if an AWS account is
-	 * configured), the Trino secret is applied to the Trino connection pool (if Trino is available),
-	 * and only then the new maps are published, as one unit. If loading the accounts, reading a
-	 * secret or connecting to Trino fails, the previously published maps remain in use (and the Trino
-	 * pool keeps its previous credentials). The data management configuration is reloaded after the
-	 * new maps are published; if that fails, the new maps remain published.
+	 * configured), the Trino secret is verified with a test query (if Trino is available), and the
+	 * data management configurations are loaded and validated. Only then are the Trino credentials
+	 * applied to the Trino data source, and the new maps and configurations published, none of which
+	 * can fail. If any step before fails, the previously published maps and configurations and the
+	 * Trino connection pool remain in use.
 	 *
-	 * @throws HpcException If the system accounts can't be loaded, a secret can't be read or is
-	 *                      invalid, the Trino connection fails, or the data management configuration
-	 *                      can't be reloaded.
+	 * @throws HpcException If the system accounts or the data management configurations can't be
+	 *                      loaded, a secret can't be read or is invalid, or the Trino test query
+	 *                      fails.
 	 */
 	public synchronized void reload() throws HpcException {
-		publish(loadSystemAccounts());
+		apply(prepareReload());
 	}
 
 	/**
 	 * Write system account changes to the DB and reload the system accounts, in one Oracle
-	 * transaction. The new maps are built (as in reload) on the transaction's connection, so they
-	 * include the write; they are published only after the commit. If the write, loading the
-	 * accounts, reading a secret, connecting to Trino or the commit fails, the write is rolled back
-	 * and the previously published maps remain in use, so a retry starts from the same state. The
-	 * data management configuration is reloaded after the new maps are published; if that fails,
-	 * the write and the new maps remain.
+	 * transaction. The reload is prepared (as in reload) on the transaction's connection, so it
+	 * includes the write; it is applied only after the commit, and applying it can't fail. If the
+	 * write, preparing the reload (loading the accounts or configurations, reading a secret, the Trino
+	 * test query) or the commit fails, the write is rolled back and the previously published maps,
+	 * configurations and Trino connection pool remain in use, so a retry starts from the same state.
 	 *
 	 * @param write The DB write.
-	 * @throws HpcException If the write, the reload or the transaction fails, or the data management
-	 *                      configuration can't be reloaded.
+	 * @throws HpcException If the write, preparing the reload or the transaction fails.
 	 */
 	public synchronized void writeAndReload(SystemAccountsWrite write) throws HpcException {
-		final SystemAccounts loaded;
+		final PreparedReload prepared;
 		try {
-			loaded = oracleTransactionTemplate.execute(status -> {
+			prepared = oracleTransactionTemplate.execute(status -> {
 				try {
 					write.write();
-					return loadSystemAccounts();
+					return prepareReload();
 				} catch (HpcException e) {
 					throw new RollbackException(e);
 				}
 			});
 		} catch (RollbackException e) {
 			throw e.hpcException;
-		} catch (TransactionException e) {
-			// The driver exception is not included: its message may contain connection details.
+		} catch (TransactionException | DataAccessException e) {
+			// A commit or rollback failure is a TransactionException or, translated by the
+			// JdbcTransactionManager, a DataAccessException. The driver exception is not included: its
+			// message may contain connection details.
 			logger.error("System accounts transaction failed ({})", describe(e));
 			throw new HpcException("Failed to save the system account: the DB transaction failed",
 					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE);
 		}
-		publish(loaded);
+		apply(prepared);
 	}
 
 	/**
@@ -299,15 +332,17 @@ public class HpcSystemAccountLocator {
 
 
 	/**
-	 * Build the system accounts maps from the DB, replace the AWS account(s) credentials with the AWS
-	 * secret (if an AWS account is configured) and apply the Trino secret to the Trino connection
-	 * pool (if Trino is available). Nothing is published.
+	 * Prepare a reload: build the system accounts maps from the DB, replace the AWS account(s)
+	 * credentials with the AWS secret (if an AWS account is configured), verify the Trino secret with
+	 * a test query (if Trino is available), and load and validate the data management configurations.
+	 * Nothing is published and the Trino connection pool is not changed.
 	 *
-	 * @return The new system accounts snapshot.
-	 * @throws HpcException If the system accounts can't be loaded, a secret can't be read or is
-	 *                      invalid, or the Trino connection fails.
+	 * @return The prepared reload.
+	 * @throws HpcException If the system accounts or the data management configurations can't be
+	 *                      loaded, a secret can't be read or is invalid, or the Trino test query
+	 *                      fails.
 	 */
-	private SystemAccounts loadSystemAccounts() throws HpcException {
+	private PreparedReload prepareReload() throws HpcException {
 		final Map<HpcIntegratedSystem, HpcIntegratedSystemAccount> newSingularSystemAccounts = initSystemAccountsData();
 		final Map<HpcDataTransferType, HpcIntegratedSystemAccount> newSingularDataTransferAccounts = new ConcurrentHashMap<>();
 		final Map<HpcDataTransferType, Map<String, List<PooledSystemAccountWrapper>>> newMultiDataTransferAccounts = new ConcurrentHashMap<>();
@@ -328,39 +363,46 @@ public class HpcSystemAccountLocator {
 			});
 		}
 
-		// Apply the Trino secret to the Trino connection pool.
+		// Verify the Trino secret (it is applied to the Trino data source with the reload).
+		HpcIntegratedSystemAccount trinoCredentials = null;
 		if (Boolean.FALSE.equals(trinoAvailable)) {
 			logger.info("Trino is not available. Skipping Trino credentials and connection test");
 		} else {
-			final HpcIntegratedSystemAccount trinoCredentials = secretsProxy
-					.getSystemAccountCredentials(HpcIntegratedSystem.TRINO);
-			trinoConnectionDAO.connect(trinoCredentials.getUsername(), trinoCredentials.getPassword());
+			trinoCredentials = secretsProxy.getSystemAccountCredentials(HpcIntegratedSystem.TRINO);
+			trinoConnectionDAO.testConnection(trinoCredentials.getUsername(), trinoCredentials.getPassword());
 		}
 
-		return new SystemAccounts(newSingularSystemAccounts, newSingularDataTransferAccounts,
-				newMultiDataTransferAccounts);
+		return new PreparedReload(
+				new SystemAccounts(newSingularSystemAccounts, newSingularDataTransferAccounts,
+						newMultiDataTransferAccounts),
+				trinoCredentials, dataMgmtConfigLocator.prepare());
 	}
 
 	/**
-	 * Publish a system accounts snapshot as one unit, then reload the data management configuration.
+	 * Apply a prepared reload: apply the verified Trino credentials to the Trino data source (a new
+	 * connection pool is swapped in only if they changed), then publish the system accounts snapshot
+	 * and the data management configurations. Can't fail.
 	 *
-	 * @param loaded The system accounts snapshot.
-	 * @throws HpcException If the data management configuration can't be reloaded (the snapshot
-	 *                      remains published).
+	 * @param prepared The prepared reload.
 	 */
-	private void publish(SystemAccounts loaded) throws HpcException {
-		systemAccounts = loaded;
-		this.dataMgmtConfigLocator.reload();
+	private void apply(PreparedReload prepared) {
+		if (prepared.trinoCredentials != null) {
+			trinoConnectionDAO.applyCredentials(prepared.trinoCredentials.getUsername(),
+					prepared.trinoCredentials.getPassword());
+		}
+		systemAccounts = prepared.systemAccounts;
+		dataMgmtConfigLocator.publish(prepared.configurations);
 	}
+
 
 	/**
 	 * Describe a failed transaction for a log line, without any exception message: the SQL state and
 	 * error code of the driver exception when there is one, otherwise the exception class chain.
 	 *
-	 * @param e The transaction exception.
+	 * @param e The transaction or data access exception.
 	 * @return The description.
 	 */
-	private static String describe(TransactionException e) {
+	private static String describe(NestedRuntimeException e) {
 		final Throwable cause = e.getMostSpecificCause();
 		return cause instanceof SQLException ? HpcSqlExceptionDiagnostics.describe((SQLException) cause)
 				: HpcSqlExceptionDiagnostics.causeChain(e);
