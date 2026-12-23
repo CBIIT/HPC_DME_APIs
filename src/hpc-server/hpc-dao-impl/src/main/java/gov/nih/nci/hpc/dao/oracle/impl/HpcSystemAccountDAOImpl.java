@@ -41,6 +41,8 @@ public class HpcSystemAccountDAOImpl implements HpcSystemAccountDAO {
 
 	private static final String UPDATE_SQL = "update HPC_SYSTEM_ACCOUNT set USERNAME = ?, PASSWORD = ?, DATA_TRANSFER_TYPE = ?, CLASSIFIER = ? where SYSTEM = ?";
 
+	private static final String UPDATE_AWS_METADATA_SQL = "update HPC_SYSTEM_ACCOUNT set DATA_TRANSFER_TYPE = ?, CLASSIFIER = ? where SYSTEM = ?";
+
 	private static final String GET_BY_SYSTEM_SQL = "select * from HPC_SYSTEM_ACCOUNT where SYSTEM = ?";
 	private static final String GET_BY_DATA_TRANSFER_TYPE_SQL = "select * from HPC_SYSTEM_ACCOUNT where DATA_TRANSFER_TYPE = ?";
 
@@ -60,9 +62,18 @@ public class HpcSystemAccountDAOImpl implements HpcSystemAccountDAO {
 	// Row mapper.
 	private RowMapper<HpcIntegratedSystemAccount> rowMapper = (rs, rowNum) -> {
 		HpcIntegratedSystemAccount account = new HpcIntegratedSystemAccount();
-		account.setUsername(rs.getString("USERNAME"));
-		account.setPassword(encryptor.decrypt(rs.getBytes(("PASSWORD"))));
-		account.setIntegratedSystem(HpcIntegratedSystem.fromValue(rs.getString("SYSTEM")));
+		HpcIntegratedSystem integratedSystem = HpcIntegratedSystem.fromValue(rs.getString("SYSTEM"));
+		account.setIntegratedSystem(integratedSystem);
+		if (HpcIntegratedSystem.AWS.equals(integratedSystem)) {
+			// The new release gets AWS credentials from Secrets Manager; don't read/decrypt the
+			// legacy row credentials, which remain in the database for rollback.
+			account.setUsername(null);
+			account.setPassword(null);
+		} else {
+			account.setUsername(rs.getString("USERNAME"));
+			byte[] password = rs.getBytes("PASSWORD");
+			account.setPassword(password != null && password.length > 0 ? encryptor.decrypt(password) : null);
+		}
 
 		final String classifierValue = rs.getString("CLASSIFIER");
 		HpcIntegratedSystemAccountProperty theProperty = new HpcIntegratedSystemAccountProperty();
@@ -93,9 +104,15 @@ public class HpcSystemAccountDAOImpl implements HpcSystemAccountDAO {
 	public void update(HpcIntegratedSystemAccount account, HpcDataTransferType dataTransferType, String classifier)
 			throws HpcException {
 		try {
-			jdbcTemplate.update(UPDATE_SQL, account.getUsername(), encryptor.encrypt(account.getPassword()),
-					dataTransferType != null ? dataTransferType.value() : null, classifier != null ? classifier : null,
-					account.getIntegratedSystem().value());
+			if (HpcIntegratedSystem.AWS.equals(account.getIntegratedSystem())) {
+				jdbcTemplate.update(UPDATE_AWS_METADATA_SQL,
+						dataTransferType != null ? dataTransferType.value() : null,
+						classifier != null ? classifier : null, account.getIntegratedSystem().value());
+			} else {
+				jdbcTemplate.update(UPDATE_SQL, account.getUsername(), encryptor.encrypt(account.getPassword()),
+						dataTransferType != null ? dataTransferType.value() : null,
+						classifier != null ? classifier : null, account.getIntegratedSystem().value());
+			}
 
 		} catch (DataAccessException e) {
 			throw new HpcException("Failed to update a system account: " + e.getMessage(), HpcErrorType.DATABASE_ERROR,
