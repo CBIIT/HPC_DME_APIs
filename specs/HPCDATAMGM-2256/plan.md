@@ -227,6 +227,8 @@ Trino pool replaced (if credentials changed) → volatile maps swapped in → co
   `PUBLICATION_LOCK`, system accounts and configurations are swapped together; transfer readers
   capture that pair under the lock, then select pools and query Globus usage outside it. Readers
   therefore continue using the last published snapshots during reload preparation.
+- `getSystemAccountCount` returns 1 for a singular Globus account, 0 when no Globus account is
+  configured, or the selected classifier pool size when accounts are pooled.
 - `writeAndReload(write)` (serialized by `RELOAD_LOCK`, used by `HpcSecurityServiceImpl.addSystemAccount`) runs the
   write and steps 1–4 in one `hpcOracleTransactionTemplate` transaction (the DAOs' `JdbcTemplate`
   joins it, so step 1 reads the uncommitted write), then step 5 after the commit. Any failure in the

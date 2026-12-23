@@ -160,6 +160,33 @@ public class HpcSystemAccountLocatorTest {
 	}
 
 	/**
+	 * A reload that shrinks the Globus accounts from a pool to one account, or removes them all,
+	 * returns the correct count without looking up a nonexistent pooled map.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testGlobusAccountCountAfterPoolShrinks() throws HpcException {
+		when(dataMgmtConfigLocator.snapshot()).thenReturn(new HpcDataManagementConfigurationLocator.Configurations(
+				java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Map.of(),
+				java.util.Map.of()));
+		lenient().when(systemAccountDAO.getSystemAccount(HpcDataTransferType.GLOBUS)).thenReturn(
+				List.of(account(HpcIntegratedSystem.GLOBUS, "globus-1", "password-1", "DEFAULT"),
+						account(HpcIntegratedSystem.GLOBUS, "globus-2", "password-2", "DEFAULT")),
+				List.of(account(HpcIntegratedSystem.GLOBUS, "globus-1", "password-1", "DEFAULT")),
+				List.of());
+
+		systemAccountLocator.reload();
+		assertEquals(2, systemAccountLocator.getSystemAccountCount("config"));
+
+		systemAccountLocator.reload();
+		assertEquals(1, systemAccountLocator.getSystemAccountCount("config"));
+
+		systemAccountLocator.reload();
+		assertEquals(0, systemAccountLocator.getSystemAccountCount("config"));
+	}
+
+	/**
 	 * Stub the DB rows (AWS by system and by S3 data transfer type, with ignored DB credentials, and
 	 * an iRODS account) and the secrets.
 	 *

@@ -330,7 +330,8 @@ public class HpcSystemAccountLocator {
 	}
 
 	/**
-	 * Get the number of configured pooled system accounts for the given data management configuration.
+	 * Get the number of configured Globus accounts for the given data management configuration. A
+	 * single configured Globus account is returned directly rather than stored in a pool.
 	 *
 	 * @param hpcDataMgmtConfigId The ID of specific data management configuration.
 	 * @return The number of pooled system accounts.
@@ -342,6 +343,12 @@ public class HpcSystemAccountLocator {
 		synchronized (HpcDataManagementConfigurationLocator.PUBLICATION_LOCK) {
 			accounts = systemAccounts;
 			configurations = dataMgmtConfigLocator.snapshot();
+		}
+		if (accounts.singularDataTransferAccounts.containsKey(HpcDataTransferType.GLOBUS)) {
+			return 1;
+		}
+		if (!accounts.multiDataTransferAccounts.containsKey(HpcDataTransferType.GLOBUS)) {
+			return 0;
 		}
 		List<PooledSystemAccountWrapper> pool = accessProperPool(accounts, configurations, hpcDataMgmtConfigId);
 		return pool != null ? pool.size() : 0;
