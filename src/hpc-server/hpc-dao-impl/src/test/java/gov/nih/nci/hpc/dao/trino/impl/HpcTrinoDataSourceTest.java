@@ -174,6 +174,37 @@ public class HpcTrinoDataSourceTest {
 	}
 
 	/**
+	 * A connection request whose retry pool is also replaced and closed (two reloads in a row) is
+	 * retried again on the newest pool.
+	 *
+	 * @throws Exception on unexpected failure.
+	 */
+	@Test
+	public void testGetConnectionRetriesAfterSuccessiveReplacements() throws Exception {
+		BasicDataSource first = mock(BasicDataSource.class);
+		BasicDataSource second = mock(BasicDataSource.class);
+		BasicDataSource third = mock(BasicDataSource.class);
+		Connection connection = mock(Connection.class);
+		poolsToCreate.add(first);
+		poolsToCreate.add(second);
+		poolsToCreate.add(third);
+		dataSource.replacePool(USERNAME, PASSWORD);
+		when(first.getConnection()).thenAnswer(invocation -> {
+			dataSource.replacePool("second-user", "second-pass");
+			throw new SQLException("Data source is closed");
+		});
+		when(first.isClosed()).thenReturn(true);
+		when(second.getConnection()).thenAnswer(invocation -> {
+			dataSource.replacePool("third-user", "third-pass");
+			throw new SQLException("Data source is closed");
+		});
+		when(second.isClosed()).thenReturn(true);
+		when(third.getConnection()).thenReturn(connection);
+
+		assertSame(connection, dataSource.getConnection());
+	}
+
+	/**
 	 * A failure to close the replaced pool doesn't fail the replacement.
 	 *
 	 * @throws Exception on unexpected failure.

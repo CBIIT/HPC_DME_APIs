@@ -343,6 +343,12 @@
 		        <version>5.13.1</version>
 		        <scope>test</scope>
 	        </dependency>
+			<dependency>
+				<groupId>org.junit.vintage</groupId>
+				<artifactId>junit-vintage-engine</artifactId>
+				<version>5.13.1</version>
+				<scope>test</scope>
+			</dependency>
 			<!-- TODO remove AWS V1 dependency: aws-java-sdk-s3 -->
 			<dependency>
 				<groupId>com.amazonaws</groupId>

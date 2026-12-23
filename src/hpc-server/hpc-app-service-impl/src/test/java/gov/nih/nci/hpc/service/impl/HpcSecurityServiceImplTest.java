@@ -27,6 +27,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -168,6 +170,27 @@ public class HpcSecurityServiceImplTest {
 
 		verify(systemAccountDAO).upsert(aws, HpcDataTransferType.S_3, "test-classifier");
 		verify(systemAccountLocator, never()).reload();
+	}
+
+	/**
+	 * Systems whose credentials are read only from the secrets store can't be registered: the account
+	 * is rejected before anything is written or reloaded.
+	 *
+	 * @param system The secrets-store-only system.
+	 */
+	@ParameterizedTest
+	@EnumSource(value = HpcIntegratedSystem.class, names = { "TRINO", "JWT" })
+	public void testAddSecretsStoreOnlySystemAccountRejected(HpcIntegratedSystem system) {
+		HpcIntegratedSystemAccount account = new HpcIntegratedSystemAccount();
+		account.setIntegratedSystem(system);
+		account.setUsername("test-user");
+		account.setPassword("test-pass");
+
+		HpcException e = assertThrows(HpcException.class,
+				() -> securityService.addSystemAccount(account, HpcDataTransferType.S_3, "test-classifier"));
+
+		assertEquals(HpcErrorType.INVALID_REQUEST_INPUT, e.getErrorType());
+		verifyNoInteractions(systemAccountLocator, systemAccountDAO);
 	}
 
 	// ---------------------------------------------------------------------//

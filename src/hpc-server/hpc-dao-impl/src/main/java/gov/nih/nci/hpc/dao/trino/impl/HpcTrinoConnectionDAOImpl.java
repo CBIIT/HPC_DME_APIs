@@ -94,6 +94,11 @@ public class HpcTrinoConnectionDAOImpl implements HpcTrinoConnectionDAO {
 	}
 
 	@Override
+	public boolean usesCredentials(String username, String password) {
+		return dataSource.usesCredentials(username, password);
+	}
+
+	@Override
 	public synchronized void applyCredentials(String username, String password) {
 		if (dataSource.usesCredentials(username, password)) {
 			// Replacing the pool would discard its connections and interrupt concurrent Trino queries.

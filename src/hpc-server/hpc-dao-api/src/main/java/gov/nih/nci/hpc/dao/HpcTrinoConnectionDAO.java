@@ -31,6 +31,17 @@ public interface HpcTrinoConnectionDAO {
 	public void testConnection(String username, String password) throws HpcException;
 
 	/**
+	 * Tell whether the connection pool already uses the given credentials. Such credentials were
+	 * verified with testConnection when they were applied, so a reload that reads them again doesn't
+	 * need to query Trino.
+	 *
+	 * @param username The Trino username.
+	 * @param password The Trino password.
+	 * @return True if credentials were applied and they are the given ones.
+	 */
+	public boolean usesCredentials(String username, String password);
+
+	/**
 	 * Apply verified credentials to the Trino connection pool: replace the pool with a new pool that
 	 * uses them (it connects on first use) and close the previous pool; connections borrowed from it
 	 * are closed when returned. Nothing changes if the pool already uses the same credentials, so

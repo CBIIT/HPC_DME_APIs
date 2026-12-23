@@ -69,25 +69,28 @@ public class HpcTrinoDataSource extends AbstractDataSource {
 
 	/**
 	 * Get a connection from the current pool. If the pool is replaced (and closed) between reading it
-	 * and borrowing from it, the connection is borrowed from the new pool.
+	 * and borrowing from it, the connection is borrowed from the new pool, again as often as reloads
+	 * replace the pool in the meantime.
 	 *
 	 * @return A connection.
 	 * @throws SQLException If the credentials have not been applied, or the pool fails.
 	 */
 	@Override
 	public Connection getConnection() throws SQLException {
-		final BasicDataSource current = pool;
+		BasicDataSource current = pool;
 		if (current == null) {
 			throw new SQLException(CREDENTIALS_NOT_APPLIED_MESSAGE);
 		}
-		try {
-			return current.getConnection();
-		} catch (SQLException e) {
-			final BasicDataSource replacement = pool;
-			if (replacement != current && current.isClosed()) {
-				return replacement.getConnection();
+		while (true) {
+			try {
+				return current.getConnection();
+			} catch (SQLException e) {
+				final BasicDataSource replacement = pool;
+				if (replacement == current || !current.isClosed()) {
+					throw e;
+				}
+				current = replacement;
 			}
-			throw e;
 		}
 	}
 
