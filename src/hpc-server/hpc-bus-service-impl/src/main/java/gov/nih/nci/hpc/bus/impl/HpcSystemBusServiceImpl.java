@@ -116,6 +116,15 @@ import gov.nih.nci.hpc.service.HpcSecurityService;
  */
 public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 	// ---------------------------------------------------------------------//
+	// Constants
+	// ---------------------------------------------------------------------//
+
+	// Download task result payload attribute and its value for canceled downloads
+	// (as set by HpcEventServiceImpl).
+	private static final String DOWNLOAD_TASK_RESULT_PAYLOAD_ATTRIBUTE = "DOWNLOAD_TASK_RESULT";
+	private static final String DOWNLOAD_TASK_RESULT_CANCELED = "canceled";
+
+	// ---------------------------------------------------------------------//
 	// Instance members
 	// ---------------------------------------------------------------------//
 
@@ -1210,10 +1219,9 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 						HpcEventType eventType = event.getType();
 						HpcNotificationSubscription subscription = notificationService
 								.getNotificationSubscription(userId, eventType);
-						// If event type is restoration, send out notification regardless of
-						// subscription.
-						if (eventType.equals(HpcEventType.RESTORE_REQUEST_COMPLETED)
-								|| eventType.equals(HpcEventType.RESTORE_REQUEST_FAILED)) {
+						// If event type is restoration or a failed download, send out notification
+						// regardless of subscription.
+						if (isNotificationMandatory(event)) {
 							subscription = new HpcNotificationSubscription();
 							subscription.getNotificationDeliveryMethods().add(HpcNotificationDeliveryMethod.EMAIL);
 						}
@@ -1240,6 +1248,28 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				eventService.archiveEvent(event);
 			}
 		}
+	}
+
+	/**
+	 * Determine if an event notification is sent regardless of the user's
+	 * subscription. This is the case for restoration events, and for download
+	 * failures (but not cancellations).
+	 *
+	 * @param event The event.
+	 * @return true if a notification must be sent for this event.
+	 */
+	private boolean isNotificationMandatory(HpcEvent event) {
+		HpcEventType eventType = event.getType();
+		if (eventType.equals(HpcEventType.RESTORE_REQUEST_COMPLETED)
+				|| eventType.equals(HpcEventType.RESTORE_REQUEST_FAILED)) {
+			return true;
+		}
+		if (eventType.equals(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED)) {
+			return event.getPayloadEntries().stream()
+					.noneMatch(entry -> DOWNLOAD_TASK_RESULT_PAYLOAD_ATTRIBUTE.equals(entry.getAttribute())
+							&& DOWNLOAD_TASK_RESULT_CANCELED.equals(entry.getValue()));
+		}
+		return false;
 	}
 
 	@Override
@@ -2575,7 +2605,9 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			result = HpcDownloadResult.COMPLETED;
 		} else {
 			result = HpcDownloadResult.FAILED;
-			message = completedItemsCount + " items downloaded successfully out of " + itemsCount;
+			int failedItemsCount = itemsCount - completedItemsCount;
+			message = completedItemsCount + " items downloaded successfully out of " + itemsCount + ". "
+					+ failedItemsCount + (failedItemsCount == 1 ? " file failed" : " files failed");
 		}
 
 		completeCollectionDownloadTask(downloadTask, result, message);
