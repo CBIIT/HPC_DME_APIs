@@ -47,9 +47,10 @@ agrees.
    whole exception chain for redaction), and update every artifact that describes the changed
    behavior: spec, plan, research, data-model, contracts, quickstart, tasks, Javadoc, Copilot
    instructions (then `.github/scripts/sync-copilot-instructions.sh`).
-3. Run the checks: affected modules with `mvn -B -q -pl <modules> -am package` (JDK 21), any
-   commands you changed in Markdown, and shell snippets with a stub harness when they can't run
-   here.
+3. Run the affected project's documented checks from its project directory. For hpc-server, run
+   `(cd src/hpc-server && mvn -B -q -pl <modules> -am package)` from the repository root (JDK 21).
+   Run any commands you changed in Markdown, using a stub harness for shell snippets that cannot
+   run here.
 4. Run `/hpc-pre-review` on the branch and fix new findings.
 5. Commit as `HPCDATAMGM-<id>: <summary>` with the Copilot co-author trailer. Stage paths
    explicitly (some files under `target/` are tracked; never `git add -A` or delete `target/`
