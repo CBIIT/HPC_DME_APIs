@@ -31,6 +31,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.ObjectError;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -86,6 +87,18 @@ public class HpcBulkPermissionsController extends AbstractHpcController {
 	private String serverDataObjectURL;
 	@Value("${hpc.serviceaccount}")
 	private String serviceAccount;
+
+	/**
+	 * GET fallback for the bulk permissions POST actions. Reached when the POST was
+	 * replayed as a GET (e.g. after an SSO re-login) and lost its form data.
+	 * 
+	 * @return redirect to the reloaded search results
+	 */
+	@GetMapping(value = { "/bulkpermissions", "/assignbulkpermissions" })
+	public String lostBulkPermissionsRequest() {
+		return HpcSearchUtil.REDIRECT_TO_SEARCH_RESULTS;
+	}
+
 	/**
 	 * POST action to render bulk permissions page
 	 * 

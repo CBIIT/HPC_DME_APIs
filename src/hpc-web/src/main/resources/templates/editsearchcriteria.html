@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+	<!-- Keeps a copy of the current search criteria in the browser tab so "Edit Search Criteria"
+	     can restore them if the user session is lost (e.g. after an SSO re-login).
+	     The encryption key (userKey) is intentionally not kept. -->
+	<script th:fragment="save" th:if="${session != null and session.hpcSearch != null}" th:inline="javascript">
+	/*<![CDATA[*/
+	(function() {
+		var criteria = {
+			rowId: /*[[${session.hpcSearch.rowId}]]*/ null,
+			level: /*[[${session.hpcSearch.level}]]*/ null,
+			levelOperator: /*[[${session.hpcSearch.levelOperator}]]*/ null,
+			selfAttributeOnly: /*[[${session.hpcSearch.selfAttributeOnly}]]*/ null,
+			encrypted: /*[[${session.hpcSearch.encrypted}]]*/ null,
+			decryptRequested: /*[[${!#strings.isEmpty(session.hpcSearch.userKey)}]]*/ false,
+			attrName: /*[[${session.hpcSearch.attrName}]]*/ null,
+			operator: /*[[${session.hpcSearch.operator}]]*/ null,
+			attrValue: /*[[${session.hpcSearch.snapshotAttrValues()}]]*/ null,
+			detailed: /*[[${session.hpcSearch.detailed}]]*/ true,
+			searchType: /*[[${session.hpcSearch.searchType}]]*/ null,
+			advancedCriteria: /*[[${session.hpcSearch.advancedCriteria}]]*/ null,
+			queryName: /*[[${session.hpcSearch.queryName}]]*/ null,
+			pageSize: /*[[${session.hpcSearch.pageSize}]]*/ 500,
+			globalMetadataSearchText: /*[[${session.hpcSearch.globalMetadataSearchText}]]*/ null,
+			searchPathOrMetadata: /*[[${session.hpcSearch.searchPathOrMetadata}]]*/ null,
+			deselectedColumns: /*[[${session.hpcSearch.deselectedColumns}]]*/ null
+		};
+		var snapshot = {
+			userId: /*[[${session.hpcUserId}]]*/ null,
+			searchId: /*[[${session.hpcSearchId}]]*/ null,
+			criteriaName: /*[[${session.hpcSaveSearch != null ? session.hpcSaveSearch.criteriaName : null}]]*/ null,
+			search: criteria
+		};
+		var form = document.getElementById("editsearchform");
+		if (form && snapshot.searchId) {
+			var input = document.createElement("input");
+			input.type = "hidden";
+			input.name = "searchId";
+			input.value = snapshot.searchId;
+			form.appendChild(input);
+		}
+		try {
+			sessionStorage.setItem("dme.editSearchCriteria", JSON.stringify(snapshot));
+		} catch (e) {
+			// Storage unavailable (e.g. disabled by the browser); editing still works while the session is active.
+		}
+	})();
+	/*]]>*/
+	</script>
+
+	<!-- Shows the "repeat the action" notice after the results were reloaded, and reloads the results
+	     when a search-results AJAX action (Save Search Criteria, Email Export) lost the user session:
+	     AJAX can't follow the SSO login redirect, and the server answers code 440
+	     (HpcSearchUtil.SEARCH_NOT_IN_SESSION_CODE) when the search is no longer in the session. -->
+	<script th:fragment="session" th:inline="javascript">
+	/*<![CDATA[*/
+	(function() {
+		var notice = /*[[${sessionNotice}]]*/ null;
+		var resultsUrl = /*[[@{/criteria/results(notice=true)}]]*/ "/criteria/results?notice=true";
+		var searchId = /*[[${session.hpcSearchId}]]*/ null;
+		if (searchId)
+			resultsUrl += "&searchId=" + encodeURIComponent(searchId);
+		window.addEventListener("storage", function(event) {
+			if (event.key === "dme.logout") {
+				try {
+					sessionStorage.removeItem("dme.editSearchCriteria");
+				} catch (e) {
+				}
+			}
+		});
+		if (notice) {
+			window.addEventListener("load", function() {
+				setTimeout(function() { alert(notice); }, 0);
+			});
+		}
+		if (!window.jQuery)
+			return;
+
+		function parseJson(xhr) {
+			if (xhr.responseJSON)
+				return xhr.responseJSON;
+			try {
+				return JSON.parse(xhr.responseText);
+			} catch (e) {
+				return null;
+			}
+		}
+
+		function isSessionLost(xhr, settings) {
+			if (xhr.statusText === "abort")
+				return false;
+			if (xhr.status === 0 || xhr.status === 401 || xhr.status === 403)
+				return true;
+			var isModal = (settings.type || "GET").toUpperCase() === "GET";
+			if (isModal)
+				return xhr.status !== 200 || (xhr.responseText || "").indexOf("saveCriteriaForm") < 0;
+			var json = parseJson(xhr);
+			// An HTML page instead of JSON is the login page.
+			return json === null ? /^\s*</.test(xhr.responseText || "") : json.code === "440";
+		}
+
+		jQuery(document).ajaxComplete(function(event, xhr, settings) {
+			var url = settings.url || "";
+			if (url.indexOf("/savesearch") !== 0)
+				return;
+			if (isSessionLost(xhr, settings))
+				window.location.href = resultsUrl;
+		});
+	})();
+	/*]]>*/
+	</script>
+</body>
+</html>
