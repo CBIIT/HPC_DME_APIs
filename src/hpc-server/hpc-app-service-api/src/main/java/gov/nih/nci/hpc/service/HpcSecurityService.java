@@ -243,12 +243,21 @@ public interface HpcSecurityService {
 	 * (e.g. the AWS secret can't be read), the account is not saved and the previous accounts stay in
 	 * use.
 	 *
+	 * <p>The AWS credentials used at runtime are read only from the secrets store
+	 * ({@code <prefix>/AWS}), never from this account. When no AWS account exists, the submitted
+	 * credentials are stored (password encrypted) for compatibility with the previous release. When
+	 * one exists, only its data transfer type and classifier are updated; the submitted credentials
+	 * are ignored, so registering an AWS account doesn't rotate its key (rotate it in the secrets
+	 * store). Systems whose credentials are read only from the secrets store (TRINO) can't be
+	 * registered.
+	 *
 	 * @param account          The system account to be added/updated.
 	 * @param dataTransferType The data transfer type to associate with the system
 	 *                         account.
 	 * @param classifier       The classifier to provide finer grained detail than
 	 *                         system
-	 * @throws HpcException on service failure.
+	 * @throws HpcException If the input is invalid, the system's credentials are read only from the
+	 *                      secrets store, or on service failure.
 	 */
 	public void addSystemAccount(HpcIntegratedSystemAccount account, HpcDataTransferType dataTransferType,
 			String classifier) throws HpcException;

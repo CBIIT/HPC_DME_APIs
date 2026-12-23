@@ -390,6 +390,32 @@ public class HpcSystemAccountLocatorTest {
 	}
 
 	/**
+	 * A system account write whose reload reads Trino credentials the pool already uses doesn't run
+	 * the Trino test query, so it doesn't depend on Trino being reachable; it is still committed and
+	 * published.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testWriteAndReloadWithUnchangedTrinoCredentialsSkipsTestQuery() throws HpcException {
+		systemAccountLocator.reload();
+		verify(trinoConnectionDAO).testConnection("test-trino-user", "test-trino-pass");
+		when(trinoConnectionDAO.usesCredentials("test-trino-user", "test-trino-pass")).thenReturn(true);
+		lenient().doThrow(new HpcException("Failed to connect to Trino DB", HpcErrorType.DATABASE_ERROR))
+				.when(trinoConnectionDAO).testConnection(anyString(), anyString());
+		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
+		when(oracleTransactionTemplate.execute(any()))
+				.thenAnswer(invocation -> ((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null));
+
+		systemAccountLocator.writeAndReload(() -> systemAccountDAO.update(awsRow(), HpcDataTransferType.S_3,
+				AWS_CLASSIFIER));
+
+		verify(trinoConnectionDAO, times(1)).testConnection(anyString(), anyString());
+		assertEquals("test-aws-user-2", systemAccountLocator.getSystemAccount(HpcIntegratedSystem.AWS).getUsername());
+		verify(dataMgmtConfigLocator, times(2)).publish(any());
+	}
+
+	/**
 	 * When the write, reading the AWS secret, the Trino test query or loading the data management
 	 * configurations fails, the exception propagates unchanged, the transaction rolls back, the
 	 * previous accounts and configurations stay published and the Trino credentials are not applied.

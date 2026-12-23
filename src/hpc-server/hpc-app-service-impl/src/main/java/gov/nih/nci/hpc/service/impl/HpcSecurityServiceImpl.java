@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Date;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -95,6 +96,11 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 	private static final String USER_NAME_JSON_ATTRIBUTE = "username";
 	private static final String PASSWORD_JSON_ATTRIBUTE = "password";
 	private static final String PROPERTIES_JSON_ATTRIBUTE = "properties";
+
+	// Systems whose credentials are read only from the secrets store. They can't be registered as
+	// system accounts: credentials stored in the DB would never be used.
+	private static final EnumSet<HpcIntegratedSystem> SECRETS_STORE_ONLY_SYSTEMS = EnumSet
+			.of(HpcIntegratedSystem.TRINO);
 
 	// ---------------------------------------------------------------------//
 	// Instance members
@@ -551,6 +557,11 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 		// Input validation.
 		if (!isValidIntegratedSystemAccount(account)) {
 			throw new HpcException("Invalid system account input", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		if (SECRETS_STORE_ONLY_SYSTEMS.contains(account.getIntegratedSystem())) {
+			throw new HpcException(String.format(
+					"%s credentials are read only from the secrets store and can't be registered as a system account",
+					account.getIntegratedSystem().value()), HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 
 		// Save the account and refresh the system accounts cache in one transaction: if the reload

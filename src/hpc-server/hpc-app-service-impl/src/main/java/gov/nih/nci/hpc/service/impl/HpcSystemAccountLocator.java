@@ -221,8 +221,9 @@ public class HpcSystemAccountLocator {
 	/**
 	 * Reload the system accounts. Called by Spring as init-method. New maps are built from the DB,
 	 * the AWS account(s) credentials are replaced with the AWS secret (if an AWS account is
-	 * configured), the Trino secret is verified with a test query (if Trino is available), and the
-	 * data management configurations are loaded and validated. Only then are the Trino credentials
+	 * configured), the Trino secret is verified with a test query (if Trino is available and the
+	 * pool doesn't already use these credentials: at startup and when they changed), and the data
+	 * management configurations are loaded and validated. Only then are the Trino credentials
 	 * applied to the Trino data source, and the new maps and configurations published. The shared
 	 * reload lock serializes writers, while the publication lock is held only for the paired snapshot
 	 * swap so readers can continue using the last published state during preparation. If preparation
@@ -358,7 +359,8 @@ public class HpcSystemAccountLocator {
 	/**
 	 * Prepare a reload: build the system accounts maps from the DB, replace the AWS account(s)
 	 * credentials with the AWS secret (if an AWS account is configured), verify the Trino secret with
-	 * a test query (if Trino is available), and load and validate the data management configurations.
+	 * a test query (if Trino is available and the pool doesn't already use these credentials), and
+	 * load and validate the data management configurations.
 	 * Nothing is published and the Trino connection pool is not changed.
 	 *
 	 * @return The prepared reload.
@@ -387,13 +389,17 @@ public class HpcSystemAccountLocator {
 			});
 		}
 
-		// Verify the Trino secret (it is applied to the Trino data source with the reload).
+		// Verify the Trino secret (it is applied to the Trino data source with the reload). Credentials
+		// the pool already uses were verified when they were applied, so a reload that doesn't change
+		// them (e.g. an unrelated system account write) doesn't depend on Trino being reachable.
 		HpcIntegratedSystemAccount trinoCredentials = null;
 		if (Boolean.FALSE.equals(trinoAvailable)) {
 			logger.info("Trino is not available. Skipping Trino credentials and connection test");
 		} else {
 			trinoCredentials = secretsProxy.getSystemAccountCredentials(HpcIntegratedSystem.TRINO);
-			trinoConnectionDAO.testConnection(trinoCredentials.getUsername(), trinoCredentials.getPassword());
+			if (!trinoConnectionDAO.usesCredentials(trinoCredentials.getUsername(), trinoCredentials.getPassword())) {
+				trinoConnectionDAO.testConnection(trinoCredentials.getUsername(), trinoCredentials.getPassword());
+			}
 		}
 
 		return new PreparedReload(
