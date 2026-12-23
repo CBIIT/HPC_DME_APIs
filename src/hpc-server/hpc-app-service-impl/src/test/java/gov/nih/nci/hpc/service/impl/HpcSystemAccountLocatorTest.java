@@ -128,6 +128,31 @@ public class HpcSystemAccountLocatorTest {
 	}
 
 	/**
+	 * Transfer-account reads hold the configuration locator's monitor while capturing accounts and
+	 * selecting the pool for the current DOC.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testTransferAccountReadersShareConfigurationLocatorMonitor() throws HpcException {
+		lenient().when(systemAccountDAO.getSystemAccount(HpcIntegratedSystem.GLOBUS)).thenReturn(List.of());
+		lenient().when(systemAccountDAO.getSystemAccount(HpcDataTransferType.GLOBUS)).thenReturn(List.of(
+				account(HpcIntegratedSystem.GLOBUS, "globus-1", "password-1", "DEFAULT"),
+				account(HpcIntegratedSystem.GLOBUS, "globus-2", "password-2", "DEFAULT")));
+		when(dataMgmtConfigLocator.get("config")).thenAnswer(invocation -> {
+			assertTrue(Thread.holdsLock(dataMgmtConfigLocator));
+			return null;
+		});
+		when(globusTransferDAO.getGlobusAccountsUsed()).thenReturn(List.of());
+		systemAccountLocator.reload();
+
+		assertEquals("globus-1", systemAccountLocator
+				.getSystemAccount(HpcDataTransferType.GLOBUS, "config").getUsername());
+		assertEquals(2, systemAccountLocator.getSystemAccountCount("config"));
+		verify(dataMgmtConfigLocator, times(2)).get("config");
+	}
+
+	/**
 	 * Stub the DB rows (AWS by system and by S3 data transfer type, with ignored DB credentials, and
 	 * an iRODS account) and the secrets.
 	 *

@@ -2,6 +2,7 @@
 
 import getpass
 import os
+import signal
 import unittest
 import warnings
 from unittest import mock
@@ -144,6 +145,30 @@ class ProvisionTest(FakeAwsTestCase):
         self.assertEqual(1, status)
         self.assertIn("STOPPED: cancelled", err)
         self.assertEqual([], self.creates())
+
+    def test_sigterm_runs_temporary_secret_file_cleanup(self):
+        class TerminatingAws(object):
+            def __init__(self, signum):
+                self.signum = signum
+                self.calls = 0
+
+            def run(self, _arguments):
+                self.calls += 1
+                if self.calls == 1:
+                    return 254, "", ("\nAn error occurred (ResourceNotFoundException) when calling "
+                                      "the GetSecretValue operation: fake\n")
+                os.kill(os.getpid(), self.signum)
+
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signum=signum):
+                status, out, err = self.run_main(
+                    hpc_secret_provision.main, ARGS, prompt=prompter(USER, USER, PASSWORD, PASSWORD),
+                    aws=TerminatingAws(signum))
+
+                self.assertEqual(1, status)
+                self.assertIn("STOPPED: cancelled (signal {})".format(signum), err)
+                self.assertEqual([], os.listdir(self.tool_tmp))
+                self.assert_not_in_output([USER, PASSWORD], out, err)
 
     def test_invalid_arguments(self):
         for args, message in [(["--region", "r", "--name", "DEV/A/B", "--fields", "username"],

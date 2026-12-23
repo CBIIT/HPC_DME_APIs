@@ -21,7 +21,8 @@ import getpass
 import sys
 
 from hpc_secrets_common import (AwsCli, ToolError, create_secret, parse_fields, prompt_hidden,
-                                read_secret, system_fields, validate_secret_name, value_problem)
+                                read_secret, system_fields, termination_handlers, validate_secret_name,
+                                value_problem)
 
 
 def read_values(fields, prompt):
@@ -89,16 +90,17 @@ def main(argv=None, prompt=getpass.getpass, aws=None):
         fields = system_fields(system, parse_fields(args.fields))
     except ToolError as e:
         parser.error(str(e))
-    try:
-        description = args.description or "DME {} secret ({})".format(system, ", ".join(fields))
-        print(provision(aws or AwsCli(), args.region, args.name, fields, description, prompt))
-        return 0
-    except ToolError as e:
-        print("STOPPED: {}".format(e), file=sys.stderr)
-        return 1
-    except (KeyboardInterrupt, EOFError):
-        print("\nSTOPPED: cancelled", file=sys.stderr)
-        return 1
+    with termination_handlers():
+        try:
+            description = args.description or "DME {} secret ({})".format(system, ", ".join(fields))
+            print(provision(aws or AwsCli(), args.region, args.name, fields, description, prompt))
+            return 0
+        except ToolError as e:
+            print("STOPPED: {}".format(e), file=sys.stderr)
+            return 1
+        except (KeyboardInterrupt, EOFError):
+            print("\nSTOPPED: cancelled", file=sys.stderr)
+            return 1
 
 
 if __name__ == "__main__":

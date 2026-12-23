@@ -44,6 +44,7 @@
 	     No annotation-driven transactions are enabled, so @Transactional annotations stay inert -->
 	<bean id="hpcOracleTransactionManager" class="org.springframework.jdbc.support.JdbcTransactionManager">
 		<constructor-arg ref="hpcOracleDataSource" />
+		<property name="rollbackOnCommitFailure" value="true" />
 	</bean>
 	<bean id="hpcOracleTransactionTemplate" class="org.springframework.transaction.support.TransactionTemplate">
 		<constructor-arg ref="hpcOracleTransactionManager" />

@@ -14,10 +14,12 @@ import getpass
 import json
 import os
 import re
+import signal
 import shutil
 import subprocess
 import tempfile
 import warnings
+from contextlib import contextmanager
 
 # The placeholder of unset values in the bundled hpc-server properties files.
 CONFIGURE_ME_PLACEHOLDER = "< Configure Me >"
@@ -56,6 +58,25 @@ UNRECOGNIZED_AWS_ERROR = "AWS CLI error that is not a recognized AWS service err
 
 class ToolError(Exception):
     """A failure reported to the operator. The message never contains a secret value."""
+
+
+@contextmanager
+def termination_handlers():
+    """Turn termination signals into exceptions so callers' cleanup blocks can run."""
+    previous = {}
+
+    def cancel(signum, _frame):
+        raise ToolError("cancelled (signal {})".format(signum))
+
+    try:
+        for name in ("SIGHUP", "SIGTERM"):
+            if hasattr(signal, name):
+                signum = getattr(signal, name)
+                previous[signum] = signal.signal(signum, cancel)
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
 
 class SecretRead(object):

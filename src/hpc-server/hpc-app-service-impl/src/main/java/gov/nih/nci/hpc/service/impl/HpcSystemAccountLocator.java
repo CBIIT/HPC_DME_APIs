@@ -311,18 +311,20 @@ public class HpcSystemAccountLocator {
 	 */
 	public HpcIntegratedSystemAccount getSystemAccount(HpcDataTransferType dataTransferType, String hpcDataMgmtConfigId)
 			throws HpcException {
-		HpcIntegratedSystemAccount retSysAcct = null;
-		final SystemAccounts accounts = systemAccounts;
+		synchronized (dataMgmtConfigLocator) {
+			HpcIntegratedSystemAccount retSysAcct = null;
+			final SystemAccounts accounts = systemAccounts;
 
-		if (null != accounts.singularDataTransferAccounts.get(dataTransferType)) {
-			retSysAcct = accounts.singularDataTransferAccounts.get(dataTransferType);
-		} else if (null != accounts.multiDataTransferAccounts.get(dataTransferType)) {
-			// Assumption: GLOBUS is 1 and only data transfer type having multiple system
-			// accounts supporting it
-			retSysAcct = obtainPooledGlobusAppAcctInfo(accounts, hpcDataMgmtConfigId);
+			if (null != accounts.singularDataTransferAccounts.get(dataTransferType)) {
+				retSysAcct = accounts.singularDataTransferAccounts.get(dataTransferType);
+			} else if (null != accounts.multiDataTransferAccounts.get(dataTransferType)) {
+				// Assumption: GLOBUS is 1 and only data transfer type having multiple system
+				// accounts supporting it
+				retSysAcct = obtainPooledGlobusAppAcctInfo(accounts, hpcDataMgmtConfigId);
+			}
+
+			return retSysAcct;
 		}
-
-		return retSysAcct;
 	}
 
 	/**
@@ -333,9 +335,10 @@ public class HpcSystemAccountLocator {
 	 * @throws HpcException on service failure.
 	 */
 	public int getSystemAccountCount(String hpcDataMgmtConfigId) throws HpcException {
-
-		List<PooledSystemAccountWrapper> pool = accessProperPool(systemAccounts, hpcDataMgmtConfigId);
-		return pool != null ? pool.size() : 0;
+		synchronized (dataMgmtConfigLocator) {
+			List<PooledSystemAccountWrapper> pool = accessProperPool(systemAccounts, hpcDataMgmtConfigId);
+			return pool != null ? pool.size() : 0;
+		}
 	}
 
 
