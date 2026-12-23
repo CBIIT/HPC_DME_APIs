@@ -490,10 +490,11 @@ class HpcSystemBusServiceImplTest {
 
     /*
      * Test Case: A collection download task completes with one of three items failed.
-     * Expected: The task is completed as failed with a message stating the successful and failed counts.
+     * Expected: The stored task message is unchanged, and the download failed event message includes the failed
+     * count.
      */
     @Test
-    void testCompleteCollectionDownloadTasks_FailedMessageIncludesFailedCount() throws HpcException {
+    void testCompleteCollectionDownloadTasks_FailedEventMessageIncludesFailedCount() throws HpcException {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("collection-download-task-id",
                 "/collection/path");
         downloadTask.getItems().add(downloadItem(HpcDownloadResult.COMPLETED));
@@ -505,7 +506,10 @@ class HpcSystemBusServiceImplTest {
         service.completeCollectionDownloadTasks();
 
         verify(dataTransferService).completeCollectionDownloadTask(eq(downloadTask), eq(HpcDownloadResult.FAILED),
-                eq("2 items downloaded successfully out of 3. 1 file failed"), any());
+                eq("2 items downloaded successfully out of 3"), any());
+        verify(eventService).addDataTransferDownloadFailedEvent(eq("user-id"), any(),
+                eq(HpcDownloadTaskType.COLLECTION_LIST), eq(HpcDownloadResult.FAILED), eq(downloadTask.getId()),
+                any(), any(), eq("2 items downloaded successfully out of 3. 1 file failed"), any());
     }
 
     /*

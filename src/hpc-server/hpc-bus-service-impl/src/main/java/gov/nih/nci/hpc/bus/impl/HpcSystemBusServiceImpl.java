@@ -2595,6 +2595,7 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 		int itemsCount = downloadTask.getItems().size();
 		HpcDownloadResult result = null;
 		String message = null;
+		String eventMessage = null;
 
 		if (canceledItemsCount > 0
 				|| dataTransferService.getCollectionDownloadTaskCancellationRequested(downloadTask.getId())) {
@@ -2605,12 +2606,15 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			result = HpcDownloadResult.COMPLETED;
 		} else {
 			result = HpcDownloadResult.FAILED;
+			message = completedItemsCount + " items downloaded successfully out of " + itemsCount;
+			// The failed items count is added to the notification only, so the stored task
+			// message (returned by the API and displayed in the UI) is unchanged.
 			int failedItemsCount = itemsCount - completedItemsCount;
-			message = completedItemsCount + " items downloaded successfully out of " + itemsCount + ". "
-					+ failedItemsCount + (failedItemsCount == 1 ? " file failed" : " files failed");
+			eventMessage = message + ". " + failedItemsCount
+					+ (failedItemsCount == 1 ? " file failed" : " files failed");
 		}
 
-		completeCollectionDownloadTask(downloadTask, result, message);
+		completeCollectionDownloadTask(downloadTask, result, message, eventMessage);
 	}
 
 	/**
@@ -2625,6 +2629,23 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 	 */
 	private void completeCollectionDownloadTask(HpcCollectionDownloadTask downloadTask, HpcDownloadResult result,
 			String message) throws HpcException {
+		completeCollectionDownloadTask(downloadTask, result, message, null);
+	}
+
+	/**
+	 * Complete a collection download task. 1. Update task info in DB with results
+	 * info. 2. Send an event.
+	 *
+	 * @param downloadTask The download task to complete.
+	 * @param result       The result of the task (completed, failed or canceled).
+	 * @param message      (Optional) If the task failed, a message describing the
+	 *                     failure. Stored with the task result.
+	 * @param eventMessage (Optional) The failure message to include in the
+	 *                     notification event. If null, the message is used.
+	 * @throws HpcException on service failure.
+	 */
+	private void completeCollectionDownloadTask(HpcCollectionDownloadTask downloadTask, HpcDownloadResult result,
+			String message, String eventMessage) throws HpcException {
 		Calendar completed = Calendar.getInstance();
 		dataTransferService.completeCollectionDownloadTask(downloadTask, result, message, completed);
 
@@ -2660,8 +2681,8 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 		}
 
 		addDataTransferDownloadEvent(downloadTask.getUserId(), path, downloadTask.getType(), downloadTask.getId(),
-				dataTransferType, downloadTask.getConfigurationId(), result, message, destinationLocation, completed,
-				dataTransferType);
+				dataTransferType, downloadTask.getConfigurationId(), result,
+				eventMessage != null ? eventMessage : message, destinationLocation, completed, dataTransferType);
 
 		logger.info("collection download task: [taskId={}] - completed as {} [{}]", downloadTask.getId(),
 				result.value(), downloadTask.getType().value());
