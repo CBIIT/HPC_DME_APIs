@@ -119,6 +119,17 @@ public class HpcDataManagementConfigurationLocatorTest {
 	assertTrue(docs.contains("CMM"));
 
   }
+
+  /**
+   * Published configuration views cannot be mutated outside the locator.
+   */
+  @Test
+  public void testPublishedSnapshotViewsAreImmutable() {
+      assertThrows(UnsupportedOperationException.class, () -> dataManagementConfigurationLocator.getDocs().add("NEW"));
+      assertThrows(UnsupportedOperationException.class, () -> dataManagementConfigurationLocator.getBasePaths().clear());
+      assertThrows(UnsupportedOperationException.class, () -> dataManagementConfigurationLocator.values().clear());
+      assertThrows(UnsupportedOperationException.class, () -> dataManagementConfigurationLocator.entrySet().clear());
+  }
   
   
   /**

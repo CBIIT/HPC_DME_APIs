@@ -97,9 +97,15 @@ they are based on.
      that secret's `username`/`password` on **copies** of those accounts (all maps where the AWS row
      appears); otherwise do not read the AWS secret.
   3. If `hpc.dao.trino.available=true`, read the `TRINO` secret and pass it to the Trino DAO (D6).
-  4. Only when all steps succeed, publish the new maps as one immutable snapshot (a single
-     `volatile` field; `reload()` is `synchronized`); then `dataMgmtConfigLocator.reload()` as today.
-     If that last call fails, the new snapshot stays published.
+  4. Only when all steps succeed, apply the Trino credentials and publish the new maps and
+     configurations as snapshots; for `writeAndReload`, this happens only after the transaction
+     commits. The data management configuration locator holds all its related maps in one immutable
+     `Configurations` snapshot, and its map views read from that snapshot.
+  - Serialize `HpcSystemAccountLocator.reload()` and `writeAndReload()` with independent
+    configuration-only reloads by holding the configuration locator's monitor across prepare,
+    commit (when applicable) and publication. Otherwise a slower reload could overwrite the result
+    of a newer one with stale prepared maps. The lock order is system-account locator, then
+    configuration locator; direct configuration reloads take only the latter.
   Remove `refreshAwsSecret()`, all v1 imports, json-simple use, `secretName`, `useSecretsManager`, the
   `TRINO_*` constants, the `BasicDataSource` field and every `systemAccountDAO.update` call.
 - **Rationale**: FR-002, FR-008, FR-010, FR-013, FR-015, TN-001, TN-003, and the spec edge case that a

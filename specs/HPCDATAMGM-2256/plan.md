@@ -187,8 +187,8 @@ Trino pool replaced (if credentials changed) → volatile maps swapped in → co
 | hpc-server/hpc-app-service-impl | `pom.xml` | modified | Remove `aws-java-sdk-secretsmanager` and `commons-dbcp2` (only the locator used them) |
 | hpc-server/hpc-app-service-impl | `HpcSecurityServiceImpl` | modified | `addSystemAccount` passes its update/upsert to `HpcSystemAccountLocator.writeAndReload`, so a failed reload rolls the write back (a retry doesn't add a second Globus row) |
 | hpc-server/hpc-app-service-impl | `HpcSystemAccountLocatorTest` | rewritten | Mocks `HpcSystemAccountDAO`, `HpcSecretsProxy`, `HpcTrinoConnectionDAO`, `HpcDataManagementConfigurationLocator`, `TransactionTemplate`; covers rollback on a write, secret, Trino test, configuration or commit failure (including a commit failure translated to a `DataAccessException`): previous snapshot kept, nothing applied before the commit, no driver exception or message in the error |
-| hpc-server/hpc-app-service-impl | `HpcDataManagementConfigurationLocator` | modified | `reload()` = `prepare()` (load and validate into a new `Configurations` snapshot; throws) + `publish(snapshot)` (synchronized, can't fail; replaces the published maps' contents), so a failed load keeps the published configurations and the locator can publish only after the commit |
-| hpc-server/hpc-app-service-impl | `HpcDataManagementConfigurationLocatorTest` | modified | JUnit 4 → JUnit 5 (the module runs only the JUnit Platform, so it didn't run); a failed reload keeps the published configurations; a reload replaces them |
+| hpc-server/hpc-app-service-impl | `HpcDataManagementConfigurationLocator` | modified | `reload()` = `prepare()` (load and validate into a new `Configurations` snapshot; throws) + `publish(snapshot)` (one volatile reference swap); implements `Map` read views from that same immutable snapshot, so readers never combine maps from separate reloads |
+| hpc-server/hpc-app-service-impl | `HpcDataManagementConfigurationLocatorTest` | modified | JUnit 4 → JUnit 5 (the module runs only the JUnit Platform, so it didn't run); a failed reload keeps the published configurations; a reload replaces them; published map views are immutable and remain coherent |
 | hpc-server | `pom.xml` | modified | Remove v1 `aws-java-sdk-secretsmanager` from dependencyManagement; update the v1 TODO comment |
 | hpc-server | 3 properties files | modified | See Configuration & Deployment |
 | hpc-server/hpc-ws-rs-test | `hpc-ws-rs-test-configuration.xml` | modified if needed | Provide mock `hpcSecretsProxy`/`hpcTrinoConnectionDAO`/`hpcOracleTransactionTemplate` beans (in `hpc-ws-rs-test-mock.xml`) since the context wires the locator's dependencies |
@@ -204,7 +204,7 @@ Trino pool replaced (if credentials changed) → volatile maps swapped in → co
   `TRINO_*` constants, `BasicDataSource trinoDataSource`, all `systemAccountDAO.update` calls.
 - Add: `@Autowired HpcSecretsProxy secretsProxy`, `@Autowired HpcTrinoConnectionDAO trinoConnectionDAO`,
   keep `@Value("${hpc.dao.trino.available:true}") Boolean trinoAvailable`.
-- The 3 maps are held in one immutable `SystemAccounts` snapshot in a `volatile` field; `reload()` is
+- The 3 maps are held in one `SystemAccounts` snapshot in a `volatile` field; `reload()` is
   `synchronized`:
   1. Build local maps via `initSystemAccountsData(map)` / `initDataTransferAccountsData(maps)` (same
      queries; multi map built fresh, which also fixes accumulation across reloads).
@@ -213,12 +213,19 @@ Trino pool replaced (if credentials changed) → volatile maps swapped in → co
      objects are fresh from the DAO, never shared with the published maps).
   3. If `trinoAvailable`, `trinoConnectionDAO.testConnection(trino.getUsername(), trino.getPassword())`
      with the `TRINO` secret.
-  4. `dataMgmtConfigLocator.prepare()` (load and validate the configurations into a new snapshot).
+  4. `dataMgmtConfigLocator.prepare()` (load and validate all related configurations into one new
+     immutable `Configurations` snapshot; the locator's `get`, `values`, `keySet`, `size` and
+     `entrySet` views all read from the same published snapshot).
   5. Apply (can't fail): `trinoConnectionDAO.applyCredentials(...)` (if Trino is available), publish
-     the new snapshot of the 3 maps as one unit, then `dataMgmtConfigLocator.publish(...)`.
+     the new `SystemAccounts` snapshot, then publish the new configuration snapshot.
   Steps 1–4 (`prepareReload`) change nothing that is in use; any `HpcException` from them propagates
   before step 5, so the current accounts, configurations and Trino pool are kept. At startup it fails
   the context (init-method).
+- Both `reload()` and `writeAndReload(write)` hold `dataMgmtConfigLocator`'s monitor from preparation
+  through publication. A direct `dataMgmtConfigLocator.reload()` uses the same monitor. This
+  serializes independent configuration reloads so a slow, stale preparation cannot overwrite a
+  newer snapshot. Lock order is the system-account locator monitor, then the configuration locator
+  monitor; no path acquires them in reverse.
 - `writeAndReload(write)` (synchronized, used by `HpcSecurityServiceImpl.addSystemAccount`) runs the
   write and steps 1–4 in one `hpcOracleTransactionTemplate` transaction (the DAOs' `JdbcTemplate`
   joins it, so step 1 reads the uncommitted write), then step 5 after the commit. Any failure in the

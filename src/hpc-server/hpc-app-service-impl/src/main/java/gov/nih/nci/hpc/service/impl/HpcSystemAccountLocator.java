@@ -224,15 +224,19 @@ public class HpcSystemAccountLocator {
 	 * configured), the Trino secret is verified with a test query (if Trino is available), and the
 	 * data management configurations are loaded and validated. Only then are the Trino credentials
 	 * applied to the Trino data source, and the new maps and configurations published, none of which
-	 * can fail. If any step before fails, the previously published maps and configurations and the
-	 * Trino connection pool remain in use.
+	 * can fail. Preparation and publication share the configuration locator's monitor with
+	 * independent configuration reloads, so they cannot overwrite one another with stale snapshots.
+	 * If any step before fails, the previously published maps and configurations and the Trino
+	 * connection pool remain in use.
 	 *
 	 * @throws HpcException If the system accounts or the data management configurations can't be
 	 *                      loaded, a secret can't be read or is invalid, or the Trino test query
 	 *                      fails.
 	 */
 	public synchronized void reload() throws HpcException {
-		apply(prepareReload());
+		synchronized (dataMgmtConfigLocator) {
+			apply(prepareReload());
+		}
 	}
 
 	/**
@@ -242,32 +246,36 @@ public class HpcSystemAccountLocator {
 	 * write, preparing the reload (loading the accounts or configurations, reading a secret, the Trino
 	 * test query) or the commit fails, the write is rolled back and the previously published maps,
 	 * configurations and Trino connection pool remain in use, so a retry starts from the same state.
+	 * The configuration locator's monitor serializes the whole operation with independent
+	 * configuration reloads.
 	 *
 	 * @param write The DB write.
 	 * @throws HpcException If the write, preparing the reload or the transaction fails.
 	 */
 	public synchronized void writeAndReload(SystemAccountsWrite write) throws HpcException {
-		final PreparedReload prepared;
-		try {
-			prepared = oracleTransactionTemplate.execute(status -> {
-				try {
-					write.write();
-					return prepareReload();
-				} catch (HpcException e) {
-					throw new RollbackException(e);
-				}
-			});
-		} catch (RollbackException e) {
-			throw e.hpcException;
-		} catch (TransactionException | DataAccessException e) {
-			// A commit or rollback failure is a TransactionException or, translated by the
-			// JdbcTransactionManager, a DataAccessException. The driver exception is not included: its
-			// message may contain connection details.
-			logger.error("System accounts transaction failed ({})", describe(e));
-			throw new HpcException("Failed to save the system account: the DB transaction failed",
-					HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE);
+		synchronized (dataMgmtConfigLocator) {
+			final PreparedReload prepared;
+			try {
+				prepared = oracleTransactionTemplate.execute(status -> {
+					try {
+						write.write();
+						return prepareReload();
+					} catch (HpcException e) {
+						throw new RollbackException(e);
+					}
+				});
+			} catch (RollbackException e) {
+				throw e.hpcException;
+			} catch (TransactionException | DataAccessException e) {
+				// A commit or rollback failure is a TransactionException or, translated by the
+				// JdbcTransactionManager, a DataAccessException. The driver exception is not included: its
+				// message may contain connection details.
+				logger.error("System accounts transaction failed ({})", describe(e));
+				throw new HpcException("Failed to save the system account: the DB transaction failed",
+						HpcErrorType.DATABASE_ERROR, HpcIntegratedSystem.ORACLE);
+			}
+			apply(prepared);
 		}
-		apply(prepared);
 	}
 
 	/**

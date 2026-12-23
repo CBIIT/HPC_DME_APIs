@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -105,6 +106,26 @@ public class HpcSystemAccountLocatorTest {
 	// ---------------------------------------------------------------------//
 	// Unit Tests
 	// ---------------------------------------------------------------------//
+
+	/**
+	 * A system-account reload holds the configuration locator's monitor across preparation and
+	 * publication, the same monitor used by its independent reload method.
+	 *
+	 * @throws HpcException on unexpected failure.
+	 */
+	@Test
+	public void testReloadSharesConfigurationLocatorMonitor() throws HpcException {
+		when(dataMgmtConfigLocator.prepare()).thenAnswer(invocation -> {
+			assertTrue(Thread.holdsLock(dataMgmtConfigLocator));
+			return null;
+		});
+		doAnswer(invocation -> {
+			assertTrue(Thread.holdsLock(dataMgmtConfigLocator));
+			return null;
+		}).when(dataMgmtConfigLocator).publish(any());
+
+		systemAccountLocator.reload();
+	}
 
 	/**
 	 * Stub the DB rows (AWS by system and by S3 data transfer type, with ignored DB credentials, and
@@ -283,6 +304,7 @@ public class HpcSystemAccountLocatorTest {
 		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
 		stubSecret(HpcIntegratedSystem.TRINO, "test-trino-user-2", "test-trino-pass-2");
 		when(oracleTransactionTemplate.execute(any())).thenAnswer(invocation -> {
+			assertTrue(Thread.holdsLock(dataMgmtConfigLocator));
 			Object prepared = ((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null);
 			// Before the commit: verified and loaded, but nothing applied.
 			verify(trinoConnectionDAO).testConnection("test-trino-user-2", "test-trino-pass-2");

@@ -64,8 +64,8 @@ The DB is never written.
    --trino available--> Reading TRINO secret --ok--> Trino test query --ok-->
    --trino disabled------------------------------------------------------>
    Preparing configurations (dataMgmtConfigLocator.prepare) --ok-->
-   Swap (can't fail): replace Trino pool if credentials changed -> publish new maps (volatile)
-        -> dataMgmtConfigLocator.publish -> [Published maps M1]
+   Swap (can't fail): replace Trino pool if credentials changed -> publish new SystemAccounts snapshot
+        -> publish one immutable Configurations snapshot -> [Published M1]
 Any failure before Swap --> HpcException; M0, the configurations and the Trino pool stay in use
 (startup: context fails)
 ```
@@ -73,3 +73,10 @@ Any failure before Swap --> HpcException; M0, the configurations and the Trino p
 On registration (`writeAndReload`), the account write and the steps before Swap run in one Oracle
 transaction; Swap happens only after the commit. Any failure before Swap (including the commit)
 rolls the write back and keeps M0, the configurations and the Trino pool.
+
+`SystemAccounts` and the configuration locator's `Configurations` each group related maps into one
+volatile snapshot. Configuration map views (`get`, `values`, `keySet`, `size`, `entrySet`) all read
+the same immutable published snapshot. `HpcSystemAccountLocator.reload()` and `writeAndReload()` hold
+the configuration locator's monitor from preparation through publication; an independent
+configuration-only reload uses that same monitor. This prevents a slower reload from publishing
+stale prepared configurations over a newer reload.
