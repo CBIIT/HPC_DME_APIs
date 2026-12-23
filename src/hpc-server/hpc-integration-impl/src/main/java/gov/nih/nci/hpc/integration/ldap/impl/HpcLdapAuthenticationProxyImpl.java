@@ -79,26 +79,24 @@ public class HpcLdapAuthenticationProxyImpl implements HpcLdapAuthenticationProx
 	// ---------------------------------------------------------------------//
 
 	/**
-	 * Constructor for spring injection.
+	 * Constructor for spring injection. The service account credentials are read from the secrets
+	 * store and set by {@link #setServiceAccountCredentials(String, String)}.
 	 * 
 	 * @param url             The LDAP provider URL.
-	 * @param username        The account to access the LDAP server.
-	 * @param password        The password to access the LDAP server.
 	 * @param base            The LDAP search base.
 	 * @param userIdFilter    The user ID filter.
 	 * @param userDomainName  The user domain name.
 	 * @param lastNameFilter  The last name filter.
 	 * @param firstNameFilter The first name filter.
+	 * @param nedIdFilter     The NED ID filter.
+	 * @param nihSacFilter    The NIH SAC filter.
 	 */
-	private HpcLdapAuthenticationProxyImpl(String url, String username, String password, String base,
-			String userIdFilter, String userDomainName, String lastNameFilter, String firstNameFilter, 
-			String nedIdFilter, String nihSacFilter) {
+	HpcLdapAuthenticationProxyImpl(String url, String base, String userIdFilter, String userDomainName,
+			String lastNameFilter, String firstNameFilter, String nedIdFilter, String nihSacFilter) {
 		environment.put(Context.INITIAL_CONTEXT_FACTORY, INITIAL_CONTEXT);
 		environment.put(Context.PROVIDER_URL, url);
 		environment.put(Context.SECURITY_AUTHENTICATION, SECURITY_AUTHENTICATION);
 		environment.put(Context.SECURITY_PROTOCOL, SECURITY_PROTOCOL);
-		environment.put(Context.SECURITY_PRINCIPAL, username);
-		environment.put(Context.SECURITY_CREDENTIALS, password);
 
 		this.base = base;
 		this.userIdFilter = userIdFilter;
@@ -125,6 +123,18 @@ public class HpcLdapAuthenticationProxyImpl implements HpcLdapAuthenticationProx
 	// ---------------------------------------------------------------------//
 	// HpcLdapAuthenticationProxy Interface Implementation
 	// ---------------------------------------------------------------------//
+
+	@Override
+	public void setServiceAccountCredentials(String username, String password) throws HpcException {
+		if (StringUtils.isEmpty(username)) {
+			throw new HpcException("Empty LDAP service account username", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		if (StringUtils.isEmpty(password)) {
+			throw new HpcException("Empty LDAP service account password", HpcErrorType.INVALID_REQUEST_INPUT);
+		}
+		environment.put(Context.SECURITY_PRINCIPAL, username);
+		environment.put(Context.SECURITY_CREDENTIALS, password);
+	}
 
 	@Override
 	public boolean authenticate(String userName, String password) throws HpcException {
@@ -168,6 +178,7 @@ public class HpcLdapAuthenticationProxyImpl implements HpcLdapAuthenticationProx
 		String[] attributeIDs = { lastNameFilter, firstNameFilter };
 		String searchFilter = "(" + userIdFilter + "=" + userName + ")";
 
+		assertServiceAccountCredentialsApplied();
 		DirContext dirContext = null;
 		try {
 			dirContext = new InitialDirContext(environment);
@@ -215,6 +226,7 @@ public class HpcLdapAuthenticationProxyImpl implements HpcLdapAuthenticationProx
 		String[] attributeIDs = { lastNameFilter, firstNameFilter, nihSacFilter };
 		String searchFilter = "(" + nedIdFilter + "=" + nedId + ")";
 
+		assertServiceAccountCredentialsApplied();
 		DirContext dirContext = null;
 		try {
 			dirContext = new InitialDirContext(environment);
@@ -262,6 +274,7 @@ public class HpcLdapAuthenticationProxyImpl implements HpcLdapAuthenticationProx
 	public HpcDistinguishedNameSearchResult getDistinguishedName(String id, String keywordPrefix, String searchBase)
 			throws HpcException {
 		// Connect to LDAP server.
+		assertServiceAccountCredentialsApplied();
 		DirContext dirContext = null;
 		try {
 			dirContext = new InitialDirContext(environment);
@@ -338,6 +351,19 @@ public class HpcLdapAuthenticationProxyImpl implements HpcLdapAuthenticationProx
 	// ---------------------------------------------------------------------//
 
 	/**
+	 * Check that the service account credentials have been set, so the directory is never searched
+	 * with an anonymous bind.
+	 *
+	 * @throws HpcException (UNEXPECTED_ERROR) If the service account credentials have not been set.
+	 */
+	private void assertServiceAccountCredentialsApplied() throws HpcException {
+		if (!environment.containsKey(Context.SECURITY_PRINCIPAL)) {
+			throw new HpcException("LDAP service account credentials have not been applied",
+					HpcErrorType.UNEXPECTED_ERROR);
+		}
+	}
+
+	/**
 	 * Get obtains the fully Distinguished User Name for the user id provided from
 	 * the LDAP server.
 	 * 
@@ -350,6 +376,7 @@ public class HpcLdapAuthenticationProxyImpl implements HpcLdapAuthenticationProx
 		String[] attributeIDs = { userIdFilter };
 		String searchFilter = "(" + userIdFilter + "=" + userName + ")";
 
+		assertServiceAccountCredentialsApplied();
 		DirContext dirContext = null;
 		try {
 			dirContext = new InitialDirContext(environment);

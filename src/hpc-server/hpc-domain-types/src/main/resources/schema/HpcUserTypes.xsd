@@ -31,6 +31,8 @@
 			<xsd:enumeration value="VAST" />
 			<xsd:enumeration value="VAST_NCIVS" />
 			<xsd:enumeration value="BOX" />
+			<xsd:enumeration value="TRINO" />
+			<xsd:enumeration value="JWT" />
 		</xsd:restriction>
 	</xsd:simpleType>
 	

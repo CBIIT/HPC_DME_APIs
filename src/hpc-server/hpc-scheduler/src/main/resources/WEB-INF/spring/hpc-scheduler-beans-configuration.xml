@@ -28,7 +28,8 @@
 	<task:executor id="hpcScheduledTaskExecutor" pool-size="20"/>
 	<task:scheduler id="hpcScheduledTaskScheduler" pool-size="20"/>
 	
-	<!--  Scheduled tasks -->
-	<bean id="hpcScheduledTasks" class="gov.nih.nci.hpc.scheduler.impl.HpcScheduledTasksImpl" init-method="init" />
+	<!--  Scheduled tasks (they read the Oracle DB at startup, so they depend on the secrets loader) -->
+	<bean id="hpcScheduledTasks" class="gov.nih.nci.hpc.scheduler.impl.HpcScheduledTasksImpl" init-method="init"
+	      depends-on="hpcSecretsLoader" />
 </beans>
 

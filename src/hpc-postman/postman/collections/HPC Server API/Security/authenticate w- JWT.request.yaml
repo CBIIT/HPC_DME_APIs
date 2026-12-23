@@ -1,0 +1,50 @@
+$kind: http-request
+name: authenticate w/ JWT
+method: GET
+url: "{{baseUrl}}{{basePath}}/authenticate"
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      // Fetch a fresh JWT with the vault credentials (enable vault access in scripts).
+      const username = await pm.vault.get('username');
+      const password = await pm.vault.get('password');
+      if (!username || !password) {
+          throw new Error('Set username/password in the Postman Vault and allow script access.');
+      }
+      const response = await new Promise((resolve, reject) => {
+          pm.sendRequest({
+              url: pm.variables.replaceIn('{{baseUrl}}{{basePath}}/authenticate'),
+              method: 'GET',
+              header: { Accept: 'application/json' },
+              auth: {
+                  type: 'basic',
+                  basic: [
+                      { key: 'username', value: username },
+                      { key: 'password', value: password }
+                  ]
+              }
+          }, (err, res) => err ? reject(err) : resolve(res));
+      });
+      if (response.code !== 200) {
+          throw new Error('Basic authenticate failed with HTTP ' + response.code);
+      }
+      const { token } = response.json();
+      if (typeof token !== 'string' || !token.trim()) {
+          throw new Error('Basic authenticate did not return a JWT');
+      }
+      pm.variables.set('authenticateJwt', token);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      // Fails if the token was not accepted, or if another method (e.g. an SSO session header) was used.
+      pm.test('Authenticated with the JWT', () => {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().authenticationType).to.eql('TOKEN');
+      });
+    language: text/javascript
+order: 1500
+headers:
+  Accept: application/json
+  Authorization: "Bearer {{authenticateJwt}}"

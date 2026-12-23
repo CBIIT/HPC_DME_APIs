@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Date;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,6 +97,11 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 	private static final String PASSWORD_JSON_ATTRIBUTE = "password";
 	private static final String PROPERTIES_JSON_ATTRIBUTE = "properties";
 
+	// Systems whose credentials are read only from the secrets store. They can't be registered as
+	// system accounts: credentials stored in the DB would never be used.
+	private static final EnumSet<HpcIntegratedSystem> SECRETS_STORE_ONLY_SYSTEMS = EnumSet
+			.of(HpcIntegratedSystem.TRINO, HpcIntegratedSystem.JWT);
+
 	// ---------------------------------------------------------------------//
 	// Instance members
 	// ---------------------------------------------------------------------//
@@ -159,9 +165,10 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 	@Autowired
 	private HpcQueryConfigurationLocator queryConfigurationLocator = null;
 
-	// The authentication token signature key.
-	@Value("${hpc.service.security.authenticationTokenSignatureKey}")
-	private String authenticationTokenSignatureKey = null;
+	// The startup secrets loader (holds the authentication token signature key, read from the
+	// secrets store).
+	@Autowired
+	private HpcSecretsLoader secretsLoader = null;
 
 	// The authentication token expiration period in minutes.
 	@Value("${hpc.service.security.authenticationTokenExpirationPeriod}")
@@ -552,17 +559,23 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 		if (!isValidIntegratedSystemAccount(account)) {
 			throw new HpcException("Invalid system account input", HpcErrorType.INVALID_REQUEST_INPUT);
 		}
-
-		if (!account.getIntegratedSystem().equals(HpcIntegratedSystem.GLOBUS)
-				&& systemAccountDAO.getSystemAccount(account.getIntegratedSystem()) != null
-				&& !systemAccountDAO.getSystemAccount(account.getIntegratedSystem()).isEmpty()) {
-			systemAccountDAO.update(account, dataTransferType, classifier);
-		} else {
-			systemAccountDAO.upsert(account, dataTransferType, classifier);
+		if (SECRETS_STORE_ONLY_SYSTEMS.contains(account.getIntegratedSystem())) {
+			throw new HpcException(String.format(
+					"%s credentials are read only from the secrets store and can't be registered as a system account",
+					account.getIntegratedSystem().value()), HpcErrorType.INVALID_REQUEST_INPUT);
 		}
 
-		// Refresh the system accounts cache.
-		systemAccountLocator.reload();
+		// Save the account and refresh the system accounts cache in one transaction: if the reload
+		// fails (e.g. the AWS secret can't be read), the write is rolled back and the cache is kept.
+		systemAccountLocator.writeAndReload(() -> {
+			if (!account.getIntegratedSystem().equals(HpcIntegratedSystem.GLOBUS)
+					&& systemAccountDAO.getSystemAccount(account.getIntegratedSystem()) != null
+					&& !systemAccountDAO.getSystemAccount(account.getIntegratedSystem()).isEmpty()) {
+				systemAccountDAO.update(account, dataTransferType, classifier);
+			} else {
+				systemAccountDAO.upsert(account, dataTransferType, classifier);
+			}
+		});
 	}
 
 	@Override
@@ -593,7 +606,7 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 		}
 
 		return Jwts.builder().setSubject(TOKEN_SUBJECT).setClaims(claims).setExpiration(tokenExpiration.getTime())
-				.signWith(SignatureAlgorithm.HS256, authenticationTokenSignatureKey).compact();
+				.signWith(SignatureAlgorithm.HS256, secretsLoader.getJwtSigningKey()).compact();
 	}
 
 	@Override
@@ -605,7 +618,7 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 			String jwtHeader = new String(decoder.decode(chunks[0]));
 			if(jwtHeader.contains("HS256")) {
 				// This is DME token.
-				JwtParser jwtParser = Jwts.parser().setSigningKey(authenticationTokenSignatureKey).build();
+				JwtParser jwtParser = Jwts.parser().setSigningKey(secretsLoader.getJwtSigningKey()).build();
 				Claims jwsClaims = (Claims) jwtParser.parse(authenticationToken).getPayload();
 		
 
