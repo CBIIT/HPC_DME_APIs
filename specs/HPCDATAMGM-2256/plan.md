@@ -288,9 +288,10 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
   accounts in one Oracle transaction (`HpcSystemAccountLocator.writeAndReload`); if the reload fails
   (e.g. an unreadable or invalid AWS secret, a Trino failure) or the commit fails, the write is
   rolled back and the previous accounts stay in use, so the next reload or restart doesn't fail on
-  it and a retry doesn't add a duplicate row. The keys
-  sent are stored in the row but not used by this release; until the rollback window closes, send
-  the current valid AWS key, never placeholders (see Rollback).
+  it and a retry doesn't add a duplicate row. An initial AWS insert stores the submitted credentials
+  for compatibility; while rollback is possible, supply an active key allowed to read the old-format
+  AWS secret. An existing AWS row is updated only for metadata: the request does not replace or
+  validate its stored credentials. In both cases this release uses credentials from Secrets Manager.
 - Runtime reload (after `registerSystemAccount`): the exception propagates to the caller. If loading
   the accounts, reading a secret, the Trino test, loading the data management configurations or the
   commit fails, the write is rolled back and the previous snapshot, configurations and Trino pool stay
@@ -302,17 +303,17 @@ N/A – no schema change (TN-012); columns are dropped in HPCDATAMGM-2266.
   `AWS IAM Key Rotation.docx` rotation procedure).
 - Mixed-version rollout (e.g. DEV1 migrated, DEV2 still on the previous release, sharing one key): a
   rotation that updates only `<prefix>/AWS` leaves the old-format secret stale. Until every consumer has
-  migrated, either update both secret formats and reload every app (new and previous release) before
-  the old key is deactivated, or defer the rotation.
+  migrated, either update both secret formats and reload every app (new and previous release) while
+  keeping the key stored in the AWS row usable, or defer the rotation.
 - Rollback: redeploy the previous release with its old properties, old-format secrets and `AWS` row
   credentials (it reads the old secret with them), which are kept until every environment has migrated
   and the rollback window has closed (spec Operational Impact). The new release no longer refreshes the
   row, so a rotation can leave it holding the old key. Until the rollback window closes, do not
-  deactivate the key stored in the `AWS` row (keep the old-format AWS secret updated with the current
-  key, so a rolled-back app reads it and refreshes the row), and keep the old Trino credential valid or
-  update the `trino` secret with each Trino rotation; otherwise defer the rotation. Registering the `AWS`
-  account overwrites the row's credentials, so during the window register it only with the current
-  valid key.
+  deactivate the key actually stored in the `AWS` row or remove its access to the old-format secret.
+  Updating either secret or submitting a rotated key with a metadata update is not a substitute.
+  Keep the old-format AWS secret current so a rolled-back app can read it, and keep the old Trino
+  credential valid or update the `trino` secret with each Trino rotation. If the rollback credentials
+  cannot be kept usable, defer the rotation.
 
 ### Security
 

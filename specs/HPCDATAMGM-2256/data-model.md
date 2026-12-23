@@ -47,7 +47,7 @@ Returned by `HpcSecretsProxy` with `username`, `password`, `integratedSystem` se
 |--------|----------------------|
 | `SYSTEM` = `AWS` | Presence = AWS archive account configured (TN-003) |
 | `DATA_TRANSFER_TYPE`, `CLASSIFIER` | Still taken from the row |
-| `USERNAME`, `PASSWORD` | Not read from an AWS row; legacy values remain in the database for rollback, and AWS metadata updates do not overwrite them. For non-AWS rows, `PASSWORD` is decrypted only if non-null/non-empty |
+| `USERNAME`, `PASSWORD` | Initial inserts store the submitted values (`PASSWORD` encrypted) for compatibility. This release does not read them from an AWS row or overwrite them on a metadata update. The stored AWS key must stay usable by the previous release while rollback is possible. For non-AWS rows, `PASSWORD` is decrypted only if non-null/non-empty |
 
 ## In-memory AWS overlay (`HpcSystemAccountLocator`)
 
