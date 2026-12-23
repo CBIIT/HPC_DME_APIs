@@ -14,7 +14,7 @@ See [plan.md](./plan.md), [contracts/](./contracts/) and [data-model.md](./data-
 ```bash
 cd src/hpc-server
 mvn -B -pl hpc-common,hpc-integration-impl,hpc-dao-impl,hpc-app-service-impl -am package \
-  -Dtest='HpcSqlExceptionDiagnosticsTest,HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcSystemAccountLocatorTest' \
+  -Dtest='HpcSqlExceptionDiagnosticsTest,HpcSecretsProxyImplTest,HpcTrinoConnectionDAOImplTest,HpcSystemAccountDAOImplTest,HpcDataManagementConfigurationLocatorTest,HpcSystemAccountLocatorTest' \
   -Dsurefire.failIfNoSpecifiedTests=false
 mvn -B clean install    # full build
 # No v1 Secrets Manager SDK on the classpath (fails if the tree can't be built or the SDK is found)
