@@ -223,18 +223,17 @@ public class HpcSystemAccountLocator {
 	 * the AWS account(s) credentials are replaced with the AWS secret (if an AWS account is
 	 * configured), the Trino secret is verified with a test query (if Trino is available), and the
 	 * data management configurations are loaded and validated. Only then are the Trino credentials
-	 * applied to the Trino data source, and the new maps and configurations published, none of which
-	 * can fail. Preparation and publication share the configuration locator's monitor with
-	 * independent configuration reloads, so they cannot overwrite one another with stale snapshots.
-	 * If any step before fails, the previously published maps and configurations and the Trino
-	 * connection pool remain in use.
+	 * applied to the Trino data source, and the new maps and configurations published. The shared
+	 * reload lock serializes writers, while the publication lock is held only for the paired snapshot
+	 * swap so readers can continue using the last published state during preparation. If preparation
+	 * fails, the previous maps, configurations and Trino connection pool remain in use.
 	 *
 	 * @throws HpcException If the system accounts or the data management configurations can't be
 	 *                      loaded, a secret can't be read or is invalid, or the Trino test query
 	 *                      fails.
 	 */
-	public synchronized void reload() throws HpcException {
-		synchronized (dataMgmtConfigLocator) {
+	public void reload() throws HpcException {
+		synchronized (HpcDataManagementConfigurationLocator.RELOAD_LOCK) {
 			apply(prepareReload());
 		}
 	}
@@ -246,14 +245,15 @@ public class HpcSystemAccountLocator {
 	 * write, preparing the reload (loading the accounts or configurations, reading a secret, the Trino
 	 * test query) or the commit fails, the write is rolled back and the previously published maps,
 	 * configurations and Trino connection pool remain in use, so a retry starts from the same state.
-	 * The configuration locator's monitor serializes the whole operation with independent
-	 * configuration reloads.
+	 * The shared reload lock serializes preparation and commit with independent configuration
+	 * reloads. Readers continue using the previous published snapshots until the committed reload
+	 * is published.
 	 *
 	 * @param write The DB write.
 	 * @throws HpcException If the write, preparing the reload or the transaction fails.
 	 */
-	public synchronized void writeAndReload(SystemAccountsWrite write) throws HpcException {
-		synchronized (dataMgmtConfigLocator) {
+	public void writeAndReload(SystemAccountsWrite write) throws HpcException {
+		synchronized (HpcDataManagementConfigurationLocator.RELOAD_LOCK) {
 			final PreparedReload prepared;
 			try {
 				prepared = oracleTransactionTemplate.execute(status -> {
@@ -311,20 +311,22 @@ public class HpcSystemAccountLocator {
 	 */
 	public HpcIntegratedSystemAccount getSystemAccount(HpcDataTransferType dataTransferType, String hpcDataMgmtConfigId)
 			throws HpcException {
-		synchronized (dataMgmtConfigLocator) {
-			HpcIntegratedSystemAccount retSysAcct = null;
-			final SystemAccounts accounts = systemAccounts;
-
-			if (null != accounts.singularDataTransferAccounts.get(dataTransferType)) {
-				retSysAcct = accounts.singularDataTransferAccounts.get(dataTransferType);
-			} else if (null != accounts.multiDataTransferAccounts.get(dataTransferType)) {
-				// Assumption: GLOBUS is 1 and only data transfer type having multiple system
-				// accounts supporting it
-				retSysAcct = obtainPooledGlobusAppAcctInfo(accounts, hpcDataMgmtConfigId);
-			}
-
-			return retSysAcct;
+		final SystemAccounts accounts;
+		final HpcDataManagementConfigurationLocator.Configurations configurations;
+		synchronized (HpcDataManagementConfigurationLocator.PUBLICATION_LOCK) {
+			accounts = systemAccounts;
+			configurations = dataMgmtConfigLocator.snapshot();
 		}
+
+		HpcIntegratedSystemAccount retSysAcct = null;
+		if (null != accounts.singularDataTransferAccounts.get(dataTransferType)) {
+			retSysAcct = accounts.singularDataTransferAccounts.get(dataTransferType);
+		} else if (null != accounts.multiDataTransferAccounts.get(dataTransferType)) {
+			// Assumption: GLOBUS is 1 and only data transfer type having multiple system
+			// accounts supporting it
+			retSysAcct = obtainPooledGlobusAppAcctInfo(accounts, configurations, hpcDataMgmtConfigId);
+		}
+		return retSysAcct;
 	}
 
 	/**
@@ -335,10 +337,14 @@ public class HpcSystemAccountLocator {
 	 * @throws HpcException on service failure.
 	 */
 	public int getSystemAccountCount(String hpcDataMgmtConfigId) throws HpcException {
-		synchronized (dataMgmtConfigLocator) {
-			List<PooledSystemAccountWrapper> pool = accessProperPool(systemAccounts, hpcDataMgmtConfigId);
-			return pool != null ? pool.size() : 0;
+		final SystemAccounts accounts;
+		final HpcDataManagementConfigurationLocator.Configurations configurations;
+		synchronized (HpcDataManagementConfigurationLocator.PUBLICATION_LOCK) {
+			accounts = systemAccounts;
+			configurations = dataMgmtConfigLocator.snapshot();
 		}
+		List<PooledSystemAccountWrapper> pool = accessProperPool(accounts, configurations, hpcDataMgmtConfigId);
+		return pool != null ? pool.size() : 0;
 	}
 
 
@@ -401,8 +407,11 @@ public class HpcSystemAccountLocator {
 			trinoConnectionDAO.applyCredentials(prepared.trinoCredentials.getUsername(),
 					prepared.trinoCredentials.getPassword());
 		}
-		systemAccounts = prepared.systemAccounts;
-		dataMgmtConfigLocator.publish(prepared.configurations);
+		synchronized (HpcDataManagementConfigurationLocator.PUBLICATION_LOCK) {
+			systemAccounts = prepared.systemAccounts;
+			dataMgmtConfigLocator.publish(prepared.configurations);
+		}
+		dataMgmtConfigLocator.logPublished(prepared.configurations);
 	}
 
 
@@ -509,14 +518,15 @@ public class HpcSystemAccountLocator {
 	 * @return The pool of Globus app accounts, or null if there is none for the classifier.
 	 * @throws HpcException If the data management configuration can't be looked up.
 	 */
-	private List<PooledSystemAccountWrapper> accessProperPool(SystemAccounts accounts, String hpcDataMgmtConfigId)
+	private List<PooledSystemAccountWrapper> accessProperPool(SystemAccounts accounts,
+			HpcDataManagementConfigurationLocator.Configurations configurations, String hpcDataMgmtConfigId)
 			throws HpcException {
 		logger.info(
 				String.format("accessProperPool: entered with received hpcDataMgmtConfigId = %s", hpcDataMgmtConfigId));
 		String docClassifier = null;
 		final Map<String, List<PooledSystemAccountWrapper>> classifier2PoolMap = accounts.multiDataTransferAccounts
 				.get(HpcDataTransferType.GLOBUS);
-		final HpcDataManagementConfiguration dmConfig = this.dataMgmtConfigLocator.get(hpcDataMgmtConfigId);
+		final HpcDataManagementConfiguration dmConfig = configurations.get(hpcDataMgmtConfigId);
 
 		if (null == dmConfig) {
 			logger.info(String.format(
@@ -550,10 +560,12 @@ public class HpcSystemAccountLocator {
 	 * @throws HpcException If no account can be obtained from the pool.
 	 */
 	private HpcIntegratedSystemAccount obtainPooledGlobusAppAcctInfo(SystemAccounts accounts,
+			HpcDataManagementConfigurationLocator.Configurations configurations,
 			String hpcDataMgmtConfigId) throws HpcException {
 		logger.info(String.format("obtainPooledGlobusAppAcctInfo: received hpcDataMgmtConfigId = %s.",
 				hpcDataMgmtConfigId));
-		final List<PooledSystemAccountWrapper> theGlobusAcctsPool = accessProperPool(accounts, hpcDataMgmtConfigId);
+		final List<PooledSystemAccountWrapper> theGlobusAcctsPool = accessProperPool(accounts, configurations,
+				hpcDataMgmtConfigId);
 
 		// Choose PooledSystemAccountWrapper instance from pool that has least active tasks from DB
 		final PooledSystemAccountWrapper wrapperObj = selectLeastUsedGlobusAccount(theGlobusAcctsPool);

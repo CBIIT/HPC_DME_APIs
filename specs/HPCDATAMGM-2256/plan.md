@@ -204,8 +204,8 @@ Trino pool replaced (if credentials changed) → volatile maps swapped in → co
   `TRINO_*` constants, `BasicDataSource trinoDataSource`, all `systemAccountDAO.update` calls.
 - Add: `@Autowired HpcSecretsProxy secretsProxy`, `@Autowired HpcTrinoConnectionDAO trinoConnectionDAO`,
   keep `@Value("${hpc.dao.trino.available:true}") Boolean trinoAvailable`.
-- The 3 maps are held in one `SystemAccounts` snapshot in a `volatile` field; `reload()` is
-  `synchronized`:
+- The 3 maps are held in one `SystemAccounts` snapshot in a `volatile` field; `reload()` prepares
+  under the shared `RELOAD_LOCK`:
   1. Build local maps via `initSystemAccountsData(map)` / `initDataTransferAccountsData(maps)` (same
      queries; multi map built fresh, which also fixes accumulation across reloads).
   2. Collect accounts with `integratedSystem == AWS` from the new maps; if any, call
@@ -221,12 +221,13 @@ Trino pool replaced (if credentials changed) → volatile maps swapped in → co
   Steps 1–4 (`prepareReload`) change nothing that is in use; any `HpcException` from them propagates
   before step 5, so the current accounts, configurations and Trino pool are kept. At startup it fails
   the context (init-method).
-- Both `reload()` and `writeAndReload(write)` hold `dataMgmtConfigLocator`'s monitor from preparation
-  through publication. A direct `dataMgmtConfigLocator.reload()` uses the same monitor. This
-  serializes independent configuration reloads so a slow, stale preparation cannot overwrite a
-  newer snapshot. Lock order is the system-account locator monitor, then the configuration locator
-  monitor; no path acquires them in reverse.
-- `writeAndReload(write)` (synchronized, used by `HpcSecurityServiceImpl.addSystemAccount`) runs the
+- Both `reload()` and `writeAndReload(write)` hold the shared `RELOAD_LOCK` from preparation through
+  publication. A direct `dataMgmtConfigLocator.reload()` uses the same lock. This serializes writers
+  so a slow, stale preparation cannot overwrite a newer snapshot. Under the separate, short-held
+  `PUBLICATION_LOCK`, system accounts and configurations are swapped together; transfer readers
+  capture that pair under the lock, then select pools and query Globus usage outside it. Readers
+  therefore continue using the last published snapshots during reload preparation.
+- `writeAndReload(write)` (serialized by `RELOAD_LOCK`, used by `HpcSecurityServiceImpl.addSystemAccount`) runs the
   write and steps 1–4 in one `hpcOracleTransactionTemplate` transaction (the DAOs' `JdbcTemplate`
   joins it, so step 1 reads the uncommitted write), then step 5 after the commit. Any failure in the
   write, steps 1–4 or the commit rolls the write back and keeps the current accounts, configurations

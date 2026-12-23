@@ -76,7 +76,9 @@ rolls the write back and keeps M0, the configurations and the Trino pool.
 
 `SystemAccounts` and the configuration locator's `Configurations` each group related maps into one
 volatile snapshot. Configuration map views (`get`, `values`, `keySet`, `size`, `entrySet`) all read
-the same immutable published snapshot. `HpcSystemAccountLocator.reload()` and `writeAndReload()` hold
-the configuration locator's monitor from preparation through publication; an independent
-configuration-only reload uses that same monitor. This prevents a slower reload from publishing
-stale prepared configurations over a newer reload.
+the same immutable published snapshot. `HpcSystemAccountLocator.reload()` and `writeAndReload()` and
+an independent configuration-only reload serialize preparation/commit/publication with the shared
+`RELOAD_LOCK`. Accounts and configurations are published together under the separate, short-held
+`PUBLICATION_LOCK`; transfer readers capture both snapshots under it, then do pool selection and
+Globus usage queries after releasing it. This prevents stale publication and mixed-generation
+account/configuration reads without blocking readers during reload preparation or Oracle queries.

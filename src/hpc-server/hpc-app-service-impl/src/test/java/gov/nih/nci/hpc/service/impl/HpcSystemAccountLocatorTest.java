@@ -108,19 +108,21 @@ public class HpcSystemAccountLocatorTest {
 	// ---------------------------------------------------------------------//
 
 	/**
-	 * A system-account reload holds the configuration locator's monitor across preparation and
-	 * publication, the same monitor used by its independent reload method.
+	 * Reload preparation uses the shared writer lock but not the publication lock; publication uses
+	 * the short-held lock shared with transfer readers.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
 	@Test
-	public void testReloadSharesConfigurationLocatorMonitor() throws HpcException {
+	public void testReloadSeparatesWriterAndPublicationLocks() throws HpcException {
 		when(dataMgmtConfigLocator.prepare()).thenAnswer(invocation -> {
-			assertTrue(Thread.holdsLock(dataMgmtConfigLocator));
+			assertTrue(Thread.holdsLock(HpcDataManagementConfigurationLocator.RELOAD_LOCK));
+			assertFalse(Thread.holdsLock(HpcDataManagementConfigurationLocator.PUBLICATION_LOCK));
 			return null;
 		});
 		doAnswer(invocation -> {
-			assertTrue(Thread.holdsLock(dataMgmtConfigLocator));
+			assertTrue(Thread.holdsLock(HpcDataManagementConfigurationLocator.RELOAD_LOCK));
+			assertTrue(Thread.holdsLock(HpcDataManagementConfigurationLocator.PUBLICATION_LOCK));
 			return null;
 		}).when(dataMgmtConfigLocator).publish(any());
 
@@ -128,28 +130,33 @@ public class HpcSystemAccountLocatorTest {
 	}
 
 	/**
-	 * Transfer-account reads hold the configuration locator's monitor while capturing accounts and
-	 * selecting the pool for the current DOC.
+	 * Transfer readers capture both published snapshots under the publication lock, then perform
+	 * Globus usage queries without holding it.
 	 *
 	 * @throws HpcException on unexpected failure.
 	 */
 	@Test
-	public void testTransferAccountReadersShareConfigurationLocatorMonitor() throws HpcException {
+	public void testTransferReadersReleasePublicationLockBeforeGlobusQuery() throws HpcException {
 		lenient().when(systemAccountDAO.getSystemAccount(HpcIntegratedSystem.GLOBUS)).thenReturn(List.of());
 		lenient().when(systemAccountDAO.getSystemAccount(HpcDataTransferType.GLOBUS)).thenReturn(List.of(
 				account(HpcIntegratedSystem.GLOBUS, "globus-1", "password-1", "DEFAULT"),
 				account(HpcIntegratedSystem.GLOBUS, "globus-2", "password-2", "DEFAULT")));
-		when(dataMgmtConfigLocator.get("config")).thenAnswer(invocation -> {
-			assertTrue(Thread.holdsLock(dataMgmtConfigLocator));
-			return null;
+		when(dataMgmtConfigLocator.snapshot()).thenAnswer(invocation -> {
+			assertTrue(Thread.holdsLock(HpcDataManagementConfigurationLocator.PUBLICATION_LOCK));
+			return new HpcDataManagementConfigurationLocator.Configurations(
+					java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Map.of(),
+					java.util.Map.of());
 		});
-		when(globusTransferDAO.getGlobusAccountsUsed()).thenReturn(List.of());
+		when(globusTransferDAO.getGlobusAccountsUsed()).thenAnswer(invocation -> {
+			assertFalse(Thread.holdsLock(HpcDataManagementConfigurationLocator.PUBLICATION_LOCK));
+			return List.of();
+		});
 		systemAccountLocator.reload();
 
 		assertEquals("globus-1", systemAccountLocator
 				.getSystemAccount(HpcDataTransferType.GLOBUS, "config").getUsername());
 		assertEquals(2, systemAccountLocator.getSystemAccountCount("config"));
-		verify(dataMgmtConfigLocator, times(2)).get("config");
+		verify(dataMgmtConfigLocator, times(2)).snapshot();
 	}
 
 	/**
@@ -329,7 +336,8 @@ public class HpcSystemAccountLocatorTest {
 		stubSecret(HpcIntegratedSystem.AWS, "test-aws-user-2", "test-aws-pass-2");
 		stubSecret(HpcIntegratedSystem.TRINO, "test-trino-user-2", "test-trino-pass-2");
 		when(oracleTransactionTemplate.execute(any())).thenAnswer(invocation -> {
-			assertTrue(Thread.holdsLock(dataMgmtConfigLocator));
+			assertTrue(Thread.holdsLock(HpcDataManagementConfigurationLocator.RELOAD_LOCK));
+			assertFalse(Thread.holdsLock(HpcDataManagementConfigurationLocator.PUBLICATION_LOCK));
 			Object prepared = ((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null);
 			// Before the commit: verified and loaded, but nothing applied.
 			verify(trinoConnectionDAO).testConnection("test-trino-user-2", "test-trino-pass-2");

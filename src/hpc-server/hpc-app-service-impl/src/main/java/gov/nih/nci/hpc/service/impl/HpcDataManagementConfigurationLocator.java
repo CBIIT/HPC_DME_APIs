@@ -46,6 +46,10 @@ import gov.nih.nci.hpc.integration.HpcDataManagementProxy;
  */
 public class HpcDataManagementConfigurationLocator extends AbstractMap<String, HpcDataManagementConfiguration> {
 
+	// Writers prepare on one lock; readers and publishers use a separate, short-held lock.
+	static final Object RELOAD_LOCK = new Object();
+	static final Object PUBLICATION_LOCK = new Object();
+
 	/**
 	 * One immutable, loaded and validated snapshot of every related data management configuration
 	 * map.
@@ -76,7 +80,7 @@ public class HpcDataManagementConfigurationLocator extends AbstractMap<String, H
 		 * @param s3ArchiveConfigurations The S3 archive configurations by ID.
 		 * @param distinguishedNameSearches The distinguished name searches by base path.
 		 */
-		private Configurations(Map<String, HpcDataManagementConfiguration> configurations,
+		Configurations(Map<String, HpcDataManagementConfiguration> configurations,
 				Map<String, HpcDataManagementConfiguration> basePathConfigurations, Set<String> docs,
 				Map<String, HpcDataTransferConfiguration> s3ArchiveConfigurations,
 				Map<String, HpcDistinguishedNameSearch> distinguishedNameSearches) {
@@ -85,6 +89,10 @@ public class HpcDataManagementConfigurationLocator extends AbstractMap<String, H
 			this.docs = Collections.unmodifiableSet(new HashSet<>(docs));
 			this.s3ArchiveConfigurations = Collections.unmodifiableMap(new HashMap<>(s3ArchiveConfigurations));
 			this.distinguishedNameSearches = Collections.unmodifiableMap(new HashMap<>(distinguishedNameSearches));
+		}
+
+		HpcDataManagementConfiguration get(Object configurationId) {
+			return configurations.get(configurationId);
 		}
 	}
 
@@ -229,10 +237,15 @@ public class HpcDataManagementConfigurationLocator extends AbstractMap<String, H
 	 * @return A collection with all the data management configurations.
 	 * @throws HpcException On configuration error.
 	 */
-	public synchronized Collection<HpcDataManagementConfiguration> reload() throws HpcException {
-		final Configurations configurations = prepare();
-		publish(configurations);
-		return configurations.configurations.values();
+	public Collection<HpcDataManagementConfiguration> reload() throws HpcException {
+		synchronized (RELOAD_LOCK) {
+			final Configurations configurations = prepare();
+			synchronized (PUBLICATION_LOCK) {
+				publish(configurations);
+			}
+			logPublished(configurations);
+			return configurations.configurations.values();
+		}
 	}
 
 	/**
@@ -319,13 +332,27 @@ public class HpcDataManagementConfigurationLocator extends AbstractMap<String, H
 	}
 
 	/**
-	 * Publish a snapshot loaded by {@link #prepare()}. Can't fail: one volatile write replaces all
-	 * related maps together.
+	 * Capture the currently published configuration snapshot. Callers that need a consistent
+	 * snapshot with system accounts must call this while holding {@link #PUBLICATION_LOCK}.
+	 *
+	 * @return The currently published configurations.
+	 */
+	Configurations snapshot() {
+		return configurations;
+	}
+
+	/**
+	 * Publish a snapshot loaded by {@link #prepare()}. The caller must hold {@link #PUBLICATION_LOCK};
+	 * one volatile write replaces all related maps together.
 	 *
 	 * @param configurations The loaded and validated configurations.
 	 */
-	synchronized void publish(Configurations configurations) {
+	void publish(Configurations configurations) {
 		this.configurations = configurations;
+	}
+
+	/** Log a published snapshot after releasing the publication lock. */
+	void logPublished(Configurations configurations) {
 		logger.trace("Data Management Configurations: {}", configurations.configurations);
 	}
 

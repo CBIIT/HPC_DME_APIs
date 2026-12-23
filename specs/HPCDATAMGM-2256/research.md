@@ -101,11 +101,12 @@ they are based on.
      configurations as snapshots; for `writeAndReload`, this happens only after the transaction
      commits. The data management configuration locator holds all its related maps in one immutable
      `Configurations` snapshot, and its map views read from that snapshot.
-  - Serialize `HpcSystemAccountLocator.reload()` and `writeAndReload()` with independent
-    configuration-only reloads by holding the configuration locator's monitor across prepare,
-    commit (when applicable) and publication. Otherwise a slower reload could overwrite the result
-    of a newer one with stale prepared maps. The lock order is system-account locator, then
-    configuration locator; direct configuration reloads take only the latter.
+  - Serialize reload writers with a shared `RELOAD_LOCK` across preparation, commit (when
+    applicable) and publication, so a slower reload cannot overwrite a newer result with stale
+    prepared maps. Publish accounts and configurations together under a separate, short-held
+    `PUBLICATION_LOCK`. Transfer readers capture that consistent pair under the publication lock,
+    then select a pool and query Globus usage without holding it, so reload preparation and Oracle
+    round trips do not block readers.
   Remove `refreshAwsSecret()`, all v1 imports, json-simple use, `secretName`, `useSecretsManager`, the
   `TRINO_*` constants, the `BasicDataSource` field and every `systemAccountDAO.update` call.
 - **Rationale**: FR-002, FR-008, FR-010, FR-013, FR-015, TN-001, TN-003, and the spec edge case that a
