@@ -14,8 +14,12 @@ import gov.nih.nci.hpc.dto.datamanagement.HpcUserPermsForCollectionsDTO;
 import gov.nih.nci.hpc.web.HpcWebException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
 
@@ -58,6 +62,43 @@ class HpcBasePathPermissionsTest {
             assertNull(session.getAttribute("userBasePaths"));
             assertNull(session.getAttribute("basePaths"));
             assertNull(session.getAttribute("userExternalArchives"));
+        } finally {
+            api.stop(0);
+        }
+    }
+
+    @Test
+    void batchesOneHundredPathsByEncodedUrlLengthAndMergesTheirPermissions() throws Exception {
+        String[] paths = IntStream.range(0, 100)
+                .mapToObj(i -> "/doc/" + "caf\u00e9 archive ".repeat(7) + i)
+                .toArray(String[]::new);
+        var requests = new AtomicInteger();
+        HttpServer api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        api.createContext("/collection/acl/user/example", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                if ((endpoint(api) + "/example?" + exchange.getRequestURI().getRawQuery()).length() > 4096) {
+                    exchange.sendResponseHeaders(414, -1);
+                    return;
+                }
+                String entries = Arrays.stream(exchange.getRequestURI().getQuery().split("&"))
+                        .map(param -> "{\"collectionPath\":\"" + param.substring("collectionPath=".length())
+                                + "\",\"permission\":\"READ\"}")
+                        .collect(Collectors.joining(","));
+                byte[] body = ("{\"userId\":\"example\",\"permissionsForCollections\":[" + entries + "]}")
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        api.start();
+        try {
+            var permissions = HpcClientUtil.getPermissionsForBasePaths(
+                    modelWithPaths(paths), "test-token", "example", endpoint(api), null, null);
+            assertTrue(requests.get() > 1);
+            assertEquals(Arrays.asList(paths),
+                    permissions.getPermissionsForCollections().stream().map(p -> p.getCollectionPath()).toList());
         } finally {
             api.stop(0);
         }

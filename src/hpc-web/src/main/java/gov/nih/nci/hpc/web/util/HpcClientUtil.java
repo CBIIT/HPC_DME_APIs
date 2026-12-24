@@ -72,6 +72,7 @@ import gov.nih.nci.hpc.web.model.AjaxResponseBody;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
@@ -145,6 +146,7 @@ public class HpcClientUtil {
 
   private static final String JSON_RESPONSE_ATTRIB__ELEMENT_TYPE =
       "elementType";
+  private static final int MAX_BASE_PATH_PERMISSIONS_URL_LENGTH = 4096;
   
   //The logger instance.
   private final static Logger logger = LoggerFactory.getLogger(HpcClientUtil.class);
@@ -1716,13 +1718,8 @@ public class HpcClientUtil {
       String token, String hpcServiceURL, String userId, Object[] basePaths,
       String hpcCertPath, String hpcCertPassword) {
     try {
-      UriComponentsBuilder ucBuilder = UriComponentsBuilder.fromHttpUrl(
-        hpcServiceURL).pathSegment(userId);
-      if (null != basePaths && 0 < basePaths.length) {
-        ucBuilder.queryParam("collectionPath", basePaths);
-      }
-      WebClient client = HpcClientUtil.getWebClient(ucBuilder.build().encode()
-        .toUri().toURL().toExternalForm(), hpcCertPath, hpcCertPassword);
+      WebClient client = HpcClientUtil.getWebClient(collectionPermissionsUri(hpcServiceURL, userId, basePaths)
+        .toURL().toExternalForm(), hpcCertPath, hpcCertPassword);
       client.header("Authorization", "Bearer " + token);
       Response restResponse = client.get();
       HpcUserPermsForCollectionsDTO retVal = null;
@@ -1738,6 +1735,22 @@ public class HpcClientUtil {
       throw new HpcWebException("Failed to get collection permission: " +
         e.getMessage());
     }
+  }
+
+  /**
+   * Builds the encoded URI used for collection permission requests.
+   *
+   * @param serviceURL the collection permissions endpoint
+   * @param userId the user whose permissions to look up
+   * @param paths the collection paths to check
+   * @return the encoded request URI
+   */
+  private static URI collectionPermissionsUri(String serviceURL, String userId, Object[] paths) {
+    UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(serviceURL).pathSegment(userId);
+    if (paths != null && paths.length > 0) {
+      builder.queryParam("collectionPath", paths);
+    }
+    return builder.build().encode().toUri();
   }
 
   public static HpcPermsForCollectionsDTO getAllPermissionsForCollections(
@@ -2605,7 +2618,7 @@ public class HpcClientUtil {
    * @param sslCertPath the SSL certificate path
    * @param sslCertPassword the SSL certificate password
    * @return the user's permissions on the configured paths
-   * @throws HpcWebException if the DOC model or permission response is missing
+   * @throws HpcWebException if the DOC model is missing or a permission batch fails
    */
   public static HpcUserPermsForCollectionsDTO getPermissionsForBasePaths(
       HpcDataManagementModelDTO modelDTO, String authToken, String userId, String collectionAclUserURL,
@@ -2621,16 +2634,25 @@ public class HpcClientUtil {
       }
     }
 
-    if (basePaths.isEmpty()) {
-      HpcUserPermsForCollectionsDTO permissions = new HpcUserPermsForCollectionsDTO();
-      permissions.setUserId(userId);
-      return permissions;
-    }
-
-    HpcUserPermsForCollectionsDTO permissions = getPermissionForCollections(authToken,
-        collectionAclUserURL, userId, basePaths.toArray(), sslCertPath, sslCertPassword);
-    if (permissions == null) {
-      throw new HpcWebException("Failed to get permissions for configured base paths");
+    HpcUserPermsForCollectionsDTO permissions = new HpcUserPermsForCollectionsDTO();
+    permissions.setUserId(userId);
+    List<String> paths = new ArrayList<>(basePaths);
+    for (int start = 0; start < paths.size();) {
+      int end = start;
+      while (end < paths.size() && collectionPermissionsUri(collectionAclUserURL, userId,
+          paths.subList(start, end + 1).toArray()).toASCIIString().length() <= MAX_BASE_PATH_PERMISSIONS_URL_LENGTH) {
+        end++;
+      }
+      if (end == start) {
+        throw new HpcWebException("A configured base path exceeds the collection permissions URL limit");
+      }
+      HpcUserPermsForCollectionsDTO batch = getPermissionForCollections(authToken, collectionAclUserURL,
+          userId, paths.subList(start, end).toArray(), sslCertPath, sslCertPassword);
+      if (batch == null) {
+        throw new HpcWebException("Failed to get permissions for configured base paths");
+      }
+      permissions.getPermissionsForCollections().addAll(batch.getPermissionsForCollections());
+      start = end;
     }
     return permissions;
   }
