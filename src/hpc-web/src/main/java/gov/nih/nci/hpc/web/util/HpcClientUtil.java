@@ -83,6 +83,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -2594,34 +2595,68 @@ public class HpcClientUtil {
 	      docRulesBasePaths.toArray(), sslCertPath, sslCertPassword);
   }
 
+  /**
+   * Looks up effective permissions on the configured DOC base paths.
+   *
+   * @param modelDTO the DOC model containing the base paths
+   * @param authToken the API authentication token
+   * @param userId the user whose permissions to look up
+   * @param collectionAclUserURL the collection permissions endpoint
+   * @param sslCertPath the SSL certificate path
+   * @param sslCertPassword the SSL certificate password
+   * @return the user's permissions on the configured paths
+   * @throws HpcWebException if the DOC model or permission response is missing
+   */
   public static HpcUserPermsForCollectionsDTO getPermissionsForBasePaths(
-	      HpcDataManagementModelDTO modelDTO, String authToken, String userId, String collectionURL,
-	      String sslCertPath, String sslCertPassword) {
+      HpcDataManagementModelDTO modelDTO, String authToken, String userId, String collectionAclUserURL,
+      String sslCertPath, String sslCertPassword) throws HpcWebException {
+    if (modelDTO == null) {
+      throw new HpcWebException("Cannot look up base path permissions without a DOC model");
+    }
 
-	    final List<String> docRulesBasePaths = new ArrayList<>();
-	    for (HpcDocDataManagementRulesDTO docRule : modelDTO.getDocRules()) {
-	      for (HpcDataManagementRulesDTO rule : docRule.getRules()) {
-	        docRulesBasePaths.add(rule.getBasePath());
-	      }
-	    }
+    Set<String> basePaths = new LinkedHashSet<>();
+    for (HpcDocDataManagementRulesDTO docRule : modelDTO.getDocRules()) {
+      for (HpcDataManagementRulesDTO rule : docRule.getRules()) {
+        basePaths.add(rule.getBasePath());
+      }
+    }
 
-	    HpcUserPermsForCollectionsDTO userPermsForCollectionsDTO = HpcClientUtil.getPermissionsForChildCollections(
-	        authToken, collectionURL, userId, null, sslCertPath, sslCertPassword);
+    if (basePaths.isEmpty()) {
+      HpcUserPermsForCollectionsDTO permissions = new HpcUserPermsForCollectionsDTO();
+      permissions.setUserId(userId);
+      return permissions;
+    }
 
-	    List<HpcPermissionForCollection> collectionsPermissions = new ArrayList();
-	    for(HpcPermissionForCollection permission: userPermsForCollectionsDTO.getPermissionsForCollections()) {
-            if(docRulesBasePaths.contains(permission.getCollectionPath())) {
-                HpcPermissionForCollection collectionPermission = new HpcPermissionForCollection();
-                collectionPermission.setCollectionPath(permission.getCollectionPath());
-                collectionPermission.setPermission(permission.getPermission());
-                collectionsPermissions.add(collectionPermission);
-            }
-	    }
-	    userPermsForCollectionsDTO.getPermissionsForCollections().clear();
-	    userPermsForCollectionsDTO.getPermissionsForCollections().addAll(collectionsPermissions);
-	    return userPermsForCollectionsDTO ;
+    HpcUserPermsForCollectionsDTO permissions = getPermissionForCollections(authToken,
+        collectionAclUserURL, userId, basePaths.toArray(), sslCertPath, sslCertPassword);
+    if (permissions == null) {
+      throw new HpcWebException("Failed to get permissions for configured base paths");
+    }
+    return permissions;
   }
 
+  /**
+   * Refreshes the session permissions and invalidates the choices derived from them.
+   *
+   * @param session the authenticated user's session
+   * @param modelDTO the DOC model containing the base paths
+   * @param authToken the API authentication token
+   * @param userId the user whose permissions to look up
+   * @param collectionAclUserURL the collection permissions endpoint
+   * @param sslCertPath the SSL certificate path
+   * @param sslCertPassword the SSL certificate password
+   * @throws HpcWebException if the permissions cannot be refreshed
+   */
+  public static void refreshBasePathPermissions(HttpSession session, HpcDataManagementModelDTO modelDTO,
+      String authToken, String userId, String collectionAclUserURL, String sslCertPath, String sslCertPassword)
+      throws HpcWebException {
+    HpcUserPermsForCollectionsDTO permissions = getPermissionsForBasePaths(modelDTO,
+        authToken, userId, collectionAclUserURL, sslCertPath, sslCertPassword);
+    session.setAttribute("userDOCPermissions", permissions);
+    session.removeAttribute("userBasePaths");
+    session.removeAttribute("basePaths");
+    session.removeAttribute("userExternalArchives");
+  }
 
   public static HpcUserPermsForCollectionsDTO getPermissionsForChildCollections(
 	  String token, String hpcServiceURL, String userId, String parentPath,

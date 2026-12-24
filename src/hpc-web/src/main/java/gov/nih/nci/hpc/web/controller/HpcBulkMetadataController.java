@@ -102,8 +102,8 @@ public class HpcBulkMetadataController extends AbstractHpcController {
 	private String serviceAccount;
 	@Value("${gov.nih.nci.hpc.server.model}")
 	private String hpcModelURL;
-	@Value("${gov.nih.nci.hpc.server.childCollections.acl.user}")
-	private String childCollectionsAclURL;
+	@Value("${gov.nih.nci.hpc.server.collection.acl.user}")
+	private String collectionAclUserURL;
 
 	private final Logger logger = LoggerFactory.getLogger(this.getClass().getName());
 	private Gson gson = new Gson();
@@ -407,7 +407,7 @@ public class HpcBulkMetadataController extends AbstractHpcController {
 			HpcUserDTO user = HpcClientUtil.getUser(authToken, serviceURL, sslCertPath, sslCertPassword);
 
 			permissions = HpcClientUtil.getPermissionsForBasePaths(modelDTO, authToken,
-					session.getAttribute("hpcUserId").toString(), childCollectionsAclURL, sslCertPath, sslCertPassword);
+					session.getAttribute("hpcUserId").toString(), collectionAclUserURL, sslCertPath, sslCertPassword);
 		}
 
 		Set<String> userBasePaths = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);

@@ -14,4 +14,5 @@ Without an effective data management solution, the HPC effort will struggle with
 
 The NCI HPC DME Data Management initiative is aimed to overcome these challenges and pave the way for big data based personalized medicine and innovative cancer treatment/prevention exploration and discovery. Read more about DME in the [DME User Guide](https://wiki.nci.nih.gov/spaces/DMEdoc/pages/373006788/DME+User+Guide).
 
+The DME web Browse dropdown shows configured base paths the signed-in user can read, write, or own, including access granted through iRODS groups. If an administrator changes access during a session, sign out and back in to refresh the list.
 
