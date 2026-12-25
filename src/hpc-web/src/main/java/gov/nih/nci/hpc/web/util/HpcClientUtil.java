@@ -1718,7 +1718,7 @@ public class HpcClientUtil {
       String token, String hpcServiceURL, String userId, Object[] basePaths,
       String hpcCertPath, String hpcCertPassword) {
     try {
-      WebClient client = HpcClientUtil.getWebClient(collectionPermissionsUri(hpcServiceURL, userId, basePaths)
+      WebClient client = HpcClientUtil.getWebClient(buildCollectionPermissionsUri(hpcServiceURL, userId, basePaths)
         .toURL().toExternalForm(), hpcCertPath, hpcCertPassword);
       client.header("Authorization", "Bearer " + token);
       Response restResponse = client.get();
@@ -1745,7 +1745,7 @@ public class HpcClientUtil {
    * @param paths the collection paths to check
    * @return the encoded request URI
    */
-  private static URI collectionPermissionsUri(String serviceURL, String userId, Object[] paths) {
+  private static URI buildCollectionPermissionsUri(String serviceURL, String userId, Object[] paths) {
     UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(serviceURL).pathSegment(userId);
     if (paths != null && paths.length > 0) {
       builder.queryParam("collectionPath", paths);
@@ -2627,6 +2627,7 @@ public class HpcClientUtil {
       throw new HpcWebException("Cannot look up base path permissions without a DOC model");
     }
 
+    // Use configured paths directly: a root-child listing can omit nested paths or later pages.
     Set<String> basePaths = new LinkedHashSet<>();
     for (HpcDocDataManagementRulesDTO docRule : modelDTO.getDocRules()) {
       for (HpcDataManagementRulesDTO rule : docRule.getRules()) {
@@ -2639,7 +2640,8 @@ public class HpcClientUtil {
     List<String> paths = new ArrayList<>(basePaths);
     for (int start = 0; start < paths.size();) {
       int end = start;
-      while (end < paths.size() && collectionPermissionsUri(collectionAclUserURL, userId,
+      // Measure the actual request URI because encoding and query parameters add to its length.
+      while (end < paths.size() && buildCollectionPermissionsUri(collectionAclUserURL, userId,
           paths.subList(start, end + 1).toArray()).toASCIIString().length() <= MAX_BASE_PATH_PERMISSIONS_URL_LENGTH) {
         end++;
       }
@@ -2674,6 +2676,7 @@ public class HpcClientUtil {
       throws HpcWebException {
     HpcUserPermsForCollectionsDTO permissions = getPermissionsForBasePaths(modelDTO,
         authToken, userId, collectionAclUserURL, sslCertPath, sslCertPassword);
+    // Update the cache only after every batch succeeds, then discard choices derived from the old permissions.
     session.setAttribute("userDOCPermissions", permissions);
     session.removeAttribute("userBasePaths");
     session.removeAttribute("basePaths");

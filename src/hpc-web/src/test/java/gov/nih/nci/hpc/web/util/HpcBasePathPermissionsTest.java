@@ -51,8 +51,8 @@ class HpcBasePathPermissionsTest {
             session.setAttribute("basePaths", List.of("/old"));
             session.setAttribute("userExternalArchives", List.of("/old-archive"));
             HpcClientUtil.refreshBasePathPermissions(session,
-                    modelWithPaths("/direct", "/doc/group-only", "/restricted", "/direct"),
-                    "test-token", "example", endpoint(api), null, null);
+                    buildModelWithPaths("/direct", "/doc/group-only", "/restricted", "/direct"),
+                    "test-token", "example", buildPermissionsEndpoint(api), null, null);
 
             assertEquals("collectionPath=/direct&collectionPath=/doc/group-only&collectionPath=/restricted",
                     requestedQuery.get());
@@ -77,7 +77,8 @@ class HpcBasePathPermissionsTest {
         api.createContext("/collection/acl/user/example", exchange -> {
             try (exchange) {
                 requests.incrementAndGet();
-                if ((endpoint(api) + "/example?" + exchange.getRequestURI().getRawQuery()).length() > 4096) {
+                // Simulate a gateway rejecting an oversized URL before the permission lookup runs.
+                if ((buildPermissionsEndpoint(api) + "/example?" + exchange.getRequestURI().getRawQuery()).length() > 4096) {
                     exchange.sendResponseHeaders(414, -1);
                     return;
                 }
@@ -95,7 +96,7 @@ class HpcBasePathPermissionsTest {
         api.start();
         try {
             var permissions = HpcClientUtil.getPermissionsForBasePaths(
-                    modelWithPaths(paths), "test-token", "example", endpoint(api), null, null);
+                    buildModelWithPaths(paths), "test-token", "example", buildPermissionsEndpoint(api), null, null);
             assertTrue(requests.get() > 1);
             assertEquals(Arrays.asList(paths),
                     permissions.getPermissionsForCollections().stream().map(p -> p.getCollectionPath()).toList());
@@ -124,7 +125,7 @@ class HpcBasePathPermissionsTest {
         api.start();
         try {
             assertThrows(HpcWebException.class, () -> HpcClientUtil.getPermissionsForBasePaths(
-                    modelWithPaths("/direct"), "test-token", "example", endpoint(api), null, null));
+                    buildModelWithPaths("/direct"), "test-token", "example", buildPermissionsEndpoint(api), null, null));
         } finally {
             api.stop(0);
         }
@@ -135,7 +136,7 @@ class HpcBasePathPermissionsTest {
      * @param paths the configured paths
      * @return the DOC model
      */
-    private static HpcDataManagementModelDTO modelWithPaths(String... paths) {
+    private static HpcDataManagementModelDTO buildModelWithPaths(String... paths) {
         var model = new HpcDataManagementModelDTO();
         var doc = new HpcDocDataManagementRulesDTO();
         for (String path : paths) {
@@ -152,7 +153,7 @@ class HpcBasePathPermissionsTest {
      * @param api the local server
      * @return the collection permission endpoint
      */
-    private static String endpoint(HttpServer api) {
+    private static String buildPermissionsEndpoint(HttpServer api) {
         return "http://127.0.0.1:" + api.getAddress().getPort() + "/collection/acl/user";
     }
 }

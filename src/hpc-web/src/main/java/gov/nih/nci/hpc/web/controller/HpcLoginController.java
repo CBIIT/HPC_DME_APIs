@@ -126,6 +126,7 @@ public class HpcLoginController extends AbstractHpcController {
 				logger.info("getting DOCModel for user: " + user.getFirstName() + " " + user.getLastName());			
 				HpcDataManagementModelDTO modelDTO = hpcModelBuilder.getDOCModel(authToken, hpcModelURL, sslCertPath, sslCertPassword);
 
+				// Refresh permissions before publishing the new token and user to the session.
 				HpcClientUtil.refreshBasePathPermissions(session, modelDTO, authToken,
 						hpcLogin.getUserId(), collectionAclUserURL, sslCertPath, sslCertPassword);
 				session.setAttribute("userDOCModel", modelDTO);

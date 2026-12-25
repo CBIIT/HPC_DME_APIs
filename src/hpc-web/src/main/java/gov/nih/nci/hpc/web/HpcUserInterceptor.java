@@ -121,6 +121,7 @@ public class HpcUserInterceptor implements HandlerInterceptor {
                         log.info("getting DOCModel for user: " + user.getFirstName() + " " + user.getLastName());
     	                HpcDataManagementModelDTO modelDTO = hpcModelBuilder.getDOCModel(authToken, hpcModelURL, sslCertPath, sslCertPassword);
 
+                        // Refresh permissions before publishing the new token and user to the session.
                         HpcClientUtil.refreshBasePathPermissions(session, modelDTO, authToken,
                             userId, collectionAclUserURL, sslCertPath, sslCertPassword);
                         session.setAttribute("userDOCModel", modelDTO);
