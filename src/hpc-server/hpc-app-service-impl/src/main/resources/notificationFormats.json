@@ -225,6 +225,75 @@
 			]
 		},
 		{
+			"eventType": "DATA_TRANSFER_DOWNLOAD_FAILED_ITEMS",
+			"subjectFormat": "DME %1$s download request %2$s at %3$s",
+			"subjectArguments": [
+				{
+					"payloadEntryAttribute": "DOWNLOAD_TASK_TYPE",
+					"index": "0"
+				},
+				{
+					"payloadEntryAttribute": "DOWNLOAD_TASK_RESULT",
+					"index": "1"
+				},
+				{
+					"payloadEntryAttribute": "DATA_TRANSFER_COMPLETED",
+					"index": "2"
+				}
+			],
+			"textFormat": "Your download request %7$s.<br/>Destination type: %8$s<br/>Source path: %1$s<br/>Target path: %2$s <br/>Task ID: <a href=\"%5$s/downloadtask?taskId=%3$s&type=%6$s\">%3$s</a><br/><br/>%9$s items downloaded successfully out of %10$s. %11$s %12$s failed. You can retry the failed files using the &#8635; on the <a href=\"%5$s/downloadtask?taskId=%3$s&type=%6$s\">Task Details</a> page.",
+			"textArguments": [
+				{
+					"payloadEntryAttribute": "DATA_OBJECT_PATH",
+					"index": "0"
+				},
+				{
+					"payloadEntryAttribute": "DESTINATION_LOCATION",
+					"index": "1"
+				},
+				{
+					"payloadEntryAttribute": "DOWNLOAD_TASK_ID",
+					"index": "2"
+				},
+				{
+					"payloadEntryAttribute": "ERROR_MESSAGE",
+					"index": "3"
+				},
+				{
+					"payloadEntryAttribute": "BASE_UI_URL",
+					"index": "4"
+				},
+				{
+					"payloadEntryAttribute": "DOWNLOAD_TASK_TYPE_CODE",
+					"index": "5"
+				},
+				{
+					"payloadEntryAttribute": "DOWNLOAD_TASK_RESULT",
+					"index": "6"
+				},
+				{
+					"payloadEntryAttribute": "DESTINATION_TYPE",
+					"index": "7"
+				},
+				{
+					"payloadEntryAttribute": "DOWNLOAD_ITEMS_COMPLETED",
+					"index": "8"
+				},
+				{
+					"payloadEntryAttribute": "DOWNLOAD_ITEMS_TOTAL",
+					"index": "9"
+				},
+				{
+					"payloadEntryAttribute": "DOWNLOAD_ITEMS_FAILED",
+					"index": "10"
+				},
+				{
+					"payloadEntryAttribute": "DOWNLOAD_ITEMS_FAILED_UNIT",
+					"index": "11"
+				}
+			]
+		},
+		{
 			"eventType": "USAGE_SUMMARY_REPORT",
 			"subjectFormat": "DME Summary Report: [%1$s]",
 			"subjectArguments": [

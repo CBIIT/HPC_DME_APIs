@@ -76,6 +76,10 @@ public class HpcEventServiceImpl implements HpcEventService {
 	public static final String ERROR_MESSAGE_PAYLOAD_ATTRIBUTE = "ERROR_MESSAGE";
 	public static final String REGISTRATION_ITEMS_PAYLOAD_ATTRIBUTE = "REGISTRATION_ITEMS";
 	public static final String DESTINATION_TYPE_PAYLOAD_ATTRIBUTE = "DESTINATION_TYPE";
+	public static final String DOWNLOAD_ITEMS_COMPLETED_PAYLOAD_ATTRIBUTE = "DOWNLOAD_ITEMS_COMPLETED";
+	public static final String DOWNLOAD_ITEMS_TOTAL_PAYLOAD_ATTRIBUTE = "DOWNLOAD_ITEMS_TOTAL";
+	public static final String DOWNLOAD_ITEMS_FAILED_PAYLOAD_ATTRIBUTE = "DOWNLOAD_ITEMS_FAILED";
+	public static final String DOWNLOAD_ITEMS_FAILED_UNIT_PAYLOAD_ATTRIBUTE = "DOWNLOAD_ITEMS_FAILED_UNIT";
 
 	// Event payload entries values.
 	public static final String COLLECTION_METADATA_UPDATE_PAYLOAD_VALUE = "METADATA";
@@ -172,6 +176,28 @@ public class HpcEventServiceImpl implements HpcEventService {
 			Calendar dataTransferCompleted, String errorMessage, HpcDataTransferType destinationType) throws HpcException {
 		addDataTransferEvent(userId, HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED, downloadTaskType, downloadTaskId, path,
 				null, dataTransferCompleted, null, destinationLocation, errorMessage, null, downloadTaskResult, destinationType);
+	}
+
+	@Override
+	public void addDataTransferDownloadItemsFailedEvent(String userId, String path,
+			HpcDownloadTaskType downloadTaskType, String downloadTaskId, HpcFileLocation destinationLocation,
+			Calendar dataTransferCompleted, String errorMessage, HpcDataTransferType destinationType,
+			int completedItemsCount, int itemsCount) throws HpcException {
+		HpcEvent event = toDataTransferEvent(userId, HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED, downloadTaskType,
+				downloadTaskId, path, null, dataTransferCompleted, null, destinationLocation, errorMessage, null,
+				HpcDownloadResult.FAILED, destinationType);
+
+		int failedItemsCount = itemsCount - completedItemsCount;
+		event.getPayloadEntries().add(
+				toPayloadEntry(DOWNLOAD_ITEMS_COMPLETED_PAYLOAD_ATTRIBUTE, String.valueOf(completedItemsCount)));
+		event.getPayloadEntries()
+				.add(toPayloadEntry(DOWNLOAD_ITEMS_TOTAL_PAYLOAD_ATTRIBUTE, String.valueOf(itemsCount)));
+		event.getPayloadEntries()
+				.add(toPayloadEntry(DOWNLOAD_ITEMS_FAILED_PAYLOAD_ATTRIBUTE, String.valueOf(failedItemsCount)));
+		event.getPayloadEntries().add(toPayloadEntry(DOWNLOAD_ITEMS_FAILED_UNIT_PAYLOAD_ATTRIBUTE,
+				failedItemsCount == 1 ? "file" : "files"));
+
+		addEvent(event);
 	}
 
 	@Override
@@ -353,9 +379,40 @@ public class HpcEventServiceImpl implements HpcEventService {
 	 * @param errorMessage          (Optional) An error message.
 	 * @param registrationItems     Bulk registration items.
 	 * @param downloadTaskResult    (Optional) The download task result.
+	 * @param destinationType       (Optional) The destination type.
 	 * @throws HpcException on service failure.
 	 */
 	private void addDataTransferEvent(String userId, HpcEventType eventType, HpcDownloadTaskType downloadTaskType,
+			String downloadTaskId, String path, String registrationTaskId, Calendar dataTransferCompleted,
+			HpcFileLocation sourceLocation, HpcFileLocation destinationLocation, String errorMessage,
+			List<HpcBulkDataObjectRegistrationItem> registrationItems, HpcDownloadResult downloadTaskResult, HpcDataTransferType destinationType)
+			throws HpcException {
+		addEvent(toDataTransferEvent(userId, eventType, downloadTaskType, downloadTaskId, path, registrationTaskId,
+				dataTransferCompleted, sourceLocation, destinationLocation, errorMessage, registrationItems,
+				downloadTaskResult, destinationType));
+	}
+
+	/**
+	 * Construct a data transfer event.
+	 *
+	 * @param userId                The user ID.
+	 * @param eventType             The event type.
+	 * @param downloadTaskType      (Optional) The download task type.
+	 * @param downloadTaskId        (Optional) The download task ID.
+	 * @param path                  (Optional) The data object path.
+	 * @param registrationTaskId    (Optional) The data registration task ID.
+	 * @param dataTransferCompleted (Optional) The time the data upload completed.
+	 * @param sourceLocation        (Optional) The data transfer source location.
+	 * @param destinationLocation   (Optional) The data transfer destination
+	 *                              location.
+	 * @param errorMessage          (Optional) An error message.
+	 * @param registrationItems     Bulk registration items.
+	 * @param downloadTaskResult    (Optional) The download task result.
+	 * @param destinationType       (Optional) The destination type.
+	 * @return The data transfer event.
+	 * @throws HpcException on invalid input.
+	 */
+	private HpcEvent toDataTransferEvent(String userId, HpcEventType eventType, HpcDownloadTaskType downloadTaskType,
 			String downloadTaskId, String path, String registrationTaskId, Calendar dataTransferCompleted,
 			HpcFileLocation sourceLocation, HpcFileLocation destinationLocation, String errorMessage,
 			List<HpcBulkDataObjectRegistrationItem> registrationItems, HpcDownloadResult downloadTaskResult, HpcDataTransferType destinationType)
@@ -433,8 +490,7 @@ public class HpcEventServiceImpl implements HpcEventService {
 					.add(toPayloadEntry(DESTINATION_TYPE_PAYLOAD_ATTRIBUTE, destinationType.toString()));
 		}
 
-		// Persist to DB.
-		addEvent(event);
+		return event;
 	}
 
 	private HpcEventType getEventType(HpcReportType reportType) {
