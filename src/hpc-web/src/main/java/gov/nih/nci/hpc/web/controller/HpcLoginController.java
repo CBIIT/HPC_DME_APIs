@@ -68,8 +68,8 @@ public class HpcLoginController extends AbstractHpcController {
 	private String queryURL;
 	@Value("${gov.nih.nci.hpc.server.model}")
 	private String hpcModelURL;
-	@Value("${gov.nih.nci.hpc.server.basePaths.permissions}")
-	private String basePathsPermissionsURL;
+	@Value("${gov.nih.nci.hpc.server.childCollections.acl.user}")
+	private String childCollectionsAclURL;
 	@Value("${gov.nih.nci.hpc.login.module:}")
 	protected String hpcLoginModule;
 	@Value("${gov.nih.nci.hpc.server.collection.acl}")
@@ -138,7 +138,8 @@ public class HpcLoginController extends AbstractHpcController {
                 //Cache this user's permissions for all base paths
                 HpcUserPermsForCollectionsDTO permissions = (HpcUserPermsForCollectionsDTO) session.getAttribute("userDOCPermissions");
                 if(permissions == null) {
-                    permissions = HpcClientUtil.getPermissionsForBasePaths(authToken, basePathsPermissionsURL, sslCertPath, sslCertPassword);
+                    permissions = HpcClientUtil.getPermissionsForBasePaths(modelDTO, authToken,
+                        hpcLogin.getUserId(), childCollectionsAclURL, sslCertPath, sslCertPassword);
                     session.setAttribute("userDOCPermissions", permissions);
                 }
 

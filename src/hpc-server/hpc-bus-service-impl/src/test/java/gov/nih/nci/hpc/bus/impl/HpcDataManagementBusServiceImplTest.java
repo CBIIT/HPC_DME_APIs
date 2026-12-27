@@ -8,7 +8,6 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Field;
 import java.util.Calendar;
 import java.util.Collections;
-import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,13 +38,11 @@ import gov.nih.nci.hpc.domain.datatransfer.HpcUploadSource;
 import gov.nih.nci.hpc.domain.datatransfer.HpcFileLocation;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDataObjectDownloadResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDataObjectRegistrationResponseDTO;
-import gov.nih.nci.hpc.dto.datamanagement.HpcUserPermsForCollectionsDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcCollectionDownloadResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDataObjectRegistrationRequestDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDownloadRequestDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcCalculateTotalSizeRequestDTO;
 import gov.nih.nci.hpc.exception.HpcException;
-import gov.nih.nci.hpc.service.HpcDataManagementSecurityService;
 import gov.nih.nci.hpc.service.HpcDataManagementService;
 import gov.nih.nci.hpc.service.HpcDataTransferService;
 import gov.nih.nci.hpc.service.HpcMetadataService;
@@ -53,7 +50,6 @@ import gov.nih.nci.hpc.service.HpcNotificationService;
 import gov.nih.nci.hpc.service.HpcSecurityService;
 import gov.nih.nci.hpc.service.HpcSystemAccountFunctionNoReturn;
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
-import gov.nih.nci.hpc.domain.error.HpcRequestRejectReason;
 import gov.nih.nci.hpc.domain.user.HpcAuthenticationType;
 import gov.nih.nci.hpc.domain.user.HpcNciAccount;
 import gov.nih.nci.hpc.domain.user.HpcUserRole;
@@ -73,8 +69,6 @@ class HpcDataManagementBusServiceImplTest {
     private HpcDataManagementService dataManagementService;
     @Mock
     private HpcSecurityService securityService;
-    @Mock
-    private HpcDataManagementSecurityService dataManagementSecurityService;
 
     // The bus service under test.
     @Spy
@@ -1171,89 +1165,6 @@ class HpcDataManagementBusServiceImplTest {
         s3ArchiveConfiguration.setPosixPath(posixPath);
         s3ArchiveConfiguration.setBaseArchiveDestination(baseArchiveDestination);
         return s3ArchiveConfiguration;
-    }
-
-    /*
-     * Test Case: base path permissions for the request invoker.
-     * Expected: each configured base path is checked once; missing collections are skipped.
-     */
-    @Test
-    void testGetUserPermissionsOnBasePaths() throws HpcException {
-        when(dataManagementService.getDataManagementConfigurations()).thenReturn(List.of(
-                buildDataManagementConfiguration("/A"), buildDataManagementConfiguration("/A"),
-                buildDataManagementConfiguration("/B")));
-        when(dataManagementSecurityService.userExists("test-user")).thenReturn(true);
-        when(dataManagementService.collectionExists("/A")).thenReturn(true);
-        when(dataManagementService.collectionExists("/B")).thenReturn(false);
-        HpcSubjectPermission readPermission = new HpcSubjectPermission();
-        readPermission.setPermission(HpcPermission.READ);
-        when(dataManagementService.acquireCollectionPermission("/A", "test-user")).thenReturn(readPermission);
-
-        HpcUserPermsForCollectionsDTO permissions = service.getUserPermissionsOnBasePaths();
-
-        assertEquals("test-user", permissions.getUserId());
-        assertEquals(1, permissions.getPermissionsForCollections().size());
-        assertEquals("/A", permissions.getPermissionsForCollections().get(0).getCollectionPath());
-        assertEquals(HpcPermission.READ, permissions.getPermissionsForCollections().get(0).getPermission());
-        verify(dataManagementService, times(1)).collectionExists("/A");
-    }
-
-    /*
-     * Test Case: base path permissions when several base paths exist.
-     * Expected: one entry per base path, in configuration order, with each path's permission.
-     */
-    @Test
-    void testGetUserPermissionsOnBasePathsMultiplePaths() throws HpcException {
-        when(dataManagementService.getDataManagementConfigurations()).thenReturn(List.of(
-                buildDataManagementConfiguration("/A"), buildDataManagementConfiguration("/B")));
-        when(dataManagementSecurityService.userExists("test-user")).thenReturn(true);
-        when(dataManagementService.collectionExists("/A")).thenReturn(true);
-        when(dataManagementService.collectionExists("/B")).thenReturn(true);
-        HpcSubjectPermission ownPermission = new HpcSubjectPermission();
-        ownPermission.setPermission(HpcPermission.OWN);
-        HpcSubjectPermission writePermission = new HpcSubjectPermission();
-        writePermission.setPermission(HpcPermission.WRITE);
-        when(dataManagementService.acquireCollectionPermission("/A", "test-user")).thenReturn(ownPermission);
-        when(dataManagementService.acquireCollectionPermission("/B", "test-user")).thenReturn(writePermission);
-
-        HpcUserPermsForCollectionsDTO permissions = service.getUserPermissionsOnBasePaths();
-
-        assertEquals(2, permissions.getPermissionsForCollections().size());
-        assertEquals("/A", permissions.getPermissionsForCollections().get(0).getCollectionPath());
-        assertEquals(HpcPermission.OWN, permissions.getPermissionsForCollections().get(0).getPermission());
-        assertEquals("/B", permissions.getPermissionsForCollections().get(1).getCollectionPath());
-        assertEquals(HpcPermission.WRITE, permissions.getPermissionsForCollections().get(1).getPermission());
-    }
-
-    /*
-     * Test Case: base path permissions when no base paths are configured.
-     * Expected: an empty permission list for the request invoker.
-     */
-    @Test
-    void testGetUserPermissionsOnBasePathsNoBasePaths() throws HpcException {
-        when(dataManagementService.getDataManagementConfigurations()).thenReturn(Collections.emptyList());
-        when(dataManagementSecurityService.userExists("test-user")).thenReturn(true);
-
-        HpcUserPermsForCollectionsDTO permissions = service.getUserPermissionsOnBasePaths();
-
-        assertEquals("test-user", permissions.getUserId());
-        assertTrue(permissions.getPermissionsForCollections().isEmpty());
-    }
-
-    /*
-     * Test Case: base path permissions for a request invoker unknown to data management.
-     * Expected: the request is rejected as an invalid NCI account.
-     */
-    @Test
-    void testGetUserPermissionsOnBasePathsUnknownUser() throws HpcException {
-        when(dataManagementService.getDataManagementConfigurations()).thenReturn(List.of(
-                buildDataManagementConfiguration("/A")));
-        when(dataManagementSecurityService.userExists("test-user")).thenReturn(false);
-
-        HpcException exception = assertThrows(HpcException.class, () -> service.getUserPermissionsOnBasePaths());
-
-        assertEquals(HpcRequestRejectReason.INVALID_NCI_ACCOUNT, exception.getRequestRejectReason());
-        verify(dataManagementService, never()).acquireCollectionPermission(anyString(), anyString());
     }
 
     private HpcDataManagementConfiguration buildDataManagementConfiguration(String basePath) {

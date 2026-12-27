@@ -320,16 +320,6 @@ public interface HpcDataManagementRestService {
 			@PathParam("userId") String userId);
 
 	/**
-	 * Get the request invoker's permissions on all configured base paths.
-	 *
-	 * @return The REST service response with HpcUserPermsForCollectionsDTO entity.
-	 */
-	@GET
-	@Path("/basePaths/permissions")
-	@Produces("application/json; charset=UTF-8, application/xml; charset=UTF-8")
-	Response getPermissionsOnBasePaths();
-
-	/**
 	 * Get all permissions that are assigned for a given set of collections.
 	 *
 	 * @param collectionPaths The collections' paths.

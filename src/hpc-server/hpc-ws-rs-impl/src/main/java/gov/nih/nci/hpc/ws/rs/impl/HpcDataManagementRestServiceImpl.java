@@ -398,18 +398,6 @@ public class HpcDataManagementRestServiceImpl extends HpcRestServiceImpl impleme
         return okResponse(hpcUserPermsOnCollectionsDTO, true);
     }
 
-	@Override
-	public Response getPermissionsOnBasePaths() {
-		HpcUserPermsForCollectionsDTO permissions = null;
-		try {
-			permissions = dataManagementBusService.getUserPermissionsOnBasePaths();
-		} catch (HpcException e) {
-			return errorResponse(e);
-		}
-
-		return okResponse(permissions, true);
-	}
-
 
 	@Override
 	public Response getAllPermissionsOnCollections(String[] collectionPaths) {

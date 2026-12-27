@@ -2594,35 +2594,34 @@ public class HpcClientUtil {
 	      docRulesBasePaths.toArray(), sslCertPath, sslCertPassword);
   }
 
-  /**
-   * Gets the signed-in user's effective permissions on all configured base paths.
-   *
-   * @param authToken the API authentication token
-   * @param basePathsPermissionsURL the base path permissions endpoint
-   * @param sslCertPath the SSL certificate path
-   * @param sslCertPassword the SSL certificate password
-   * @return the user's permissions on the configured base paths
-   * @throws HpcWebException if the permissions cannot be retrieved
-   */
-  public static HpcUserPermsForCollectionsDTO getPermissionsForBasePaths(String authToken,
-      String basePathsPermissionsURL, String sslCertPath, String sslCertPassword) throws HpcWebException {
-    try {
-      WebClient client = HpcClientUtil.getWebClient(basePathsPermissionsURL, sslCertPath, sslCertPassword);
-      client.header("Authorization", "Bearer " + authToken);
-      Response restResponse = client.get();
-      if (restResponse == null || restResponse.getStatus() != 200) {
-        throw new HpcWebException("Failed to get base path permissions: HTTP "
-            + (restResponse == null ? "no response" : restResponse.getStatus()));
-      }
-      return new MappingJsonFactory().createParser((InputStream) restResponse.getEntity())
-          .readValueAs(HpcUserPermsForCollectionsDTO.class);
-    } catch (HpcWebException e) {
-      throw e;
-    } catch (Exception e) {
-      logger.error("Failed to get base path permissions", e);
-      throw new HpcWebException("Failed to get base path permissions: " + e.getMessage());
-    }
+  public static HpcUserPermsForCollectionsDTO getPermissionsForBasePaths(
+	      HpcDataManagementModelDTO modelDTO, String authToken, String userId, String collectionURL,
+	      String sslCertPath, String sslCertPassword) {
+
+	    final List<String> docRulesBasePaths = new ArrayList<>();
+	    for (HpcDocDataManagementRulesDTO docRule : modelDTO.getDocRules()) {
+	      for (HpcDataManagementRulesDTO rule : docRule.getRules()) {
+	        docRulesBasePaths.add(rule.getBasePath());
+	      }
+	    }
+
+	    HpcUserPermsForCollectionsDTO userPermsForCollectionsDTO = HpcClientUtil.getPermissionsForChildCollections(
+	        authToken, collectionURL, userId, null, sslCertPath, sslCertPassword);
+
+	    List<HpcPermissionForCollection> collectionsPermissions = new ArrayList();
+	    for(HpcPermissionForCollection permission: userPermsForCollectionsDTO.getPermissionsForCollections()) {
+            if(docRulesBasePaths.contains(permission.getCollectionPath())) {
+                HpcPermissionForCollection collectionPermission = new HpcPermissionForCollection();
+                collectionPermission.setCollectionPath(permission.getCollectionPath());
+                collectionPermission.setPermission(permission.getPermission());
+                collectionsPermissions.add(collectionPermission);
+            }
+	    }
+	    userPermsForCollectionsDTO.getPermissionsForCollections().clear();
+	    userPermsForCollectionsDTO.getPermissionsForCollections().addAll(collectionsPermissions);
+	    return userPermsForCollectionsDTO ;
   }
+
 
   public static HpcUserPermsForCollectionsDTO getPermissionsForChildCollections(
 	  String token, String hpcServiceURL, String userId, String parentPath,

@@ -60,8 +60,8 @@ public class HpcUserInterceptor implements HandlerInterceptor {
     protected String contactEmail;
     @Value("${dme.token.expiration.period:120}")
     private int tokenExpirationPeriod;
-    @Value("${gov.nih.nci.hpc.server.basePaths.permissions}")
-	private String basePathsPermissionsURL;
+    @Value("${gov.nih.nci.hpc.server.childCollections.acl.user}")
+	private String childCollectionsAclURL;
     @Value("${gov.nih.nci.hpc.oidc.header}")
     private String oidcHeader;
     
@@ -131,7 +131,8 @@ public class HpcUserInterceptor implements HandlerInterceptor {
                         //Cache this user's permissions for all base paths
                         HpcUserPermsForCollectionsDTO permissions = (HpcUserPermsForCollectionsDTO) session.getAttribute("userDOCPermissions");
                         if(permissions == null) {
-                            permissions = HpcClientUtil.getPermissionsForBasePaths(authToken, basePathsPermissionsURL, sslCertPath, sslCertPassword);
+                            permissions = HpcClientUtil.getPermissionsForBasePaths(modelDTO, authToken,
+                            userId, childCollectionsAclURL, sslCertPath, sslCertPassword);
                             session.setAttribute("userDOCPermissions", permissions);
                         }
 

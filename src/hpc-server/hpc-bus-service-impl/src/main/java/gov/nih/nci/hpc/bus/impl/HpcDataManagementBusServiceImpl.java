@@ -23,7 +23,6 @@ import java.util.Calendar;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -1243,20 +1242,6 @@ public class HpcDataManagementBusServiceImpl implements HpcDataManagementBusServ
 			throw new HpcException("User not found: " + userId, HpcRequestRejectReason.INVALID_NCI_ACCOUNT);
 		}
 		return userPermissionsOnCollections;
-	}
-
-	@Override
-	public HpcUserPermsForCollectionsDTO getUserPermissionsOnBasePaths() throws HpcException {
-		// Check each configured base path directly rather than listing the iRODS root's
-		// children, which reads a single page of ACL rows and can omit base paths.
-		Set<String> basePaths = new LinkedHashSet<>();
-		for (HpcDataManagementConfiguration dataManagementConfiguration : dataManagementService
-				.getDataManagementConfigurations()) {
-			basePaths.add(dataManagementConfiguration.getBasePath());
-		}
-
-		return getUserPermissionsOnCollections(basePaths.toArray(new String[0]),
-				securityService.getRequestInvoker().getNciAccount().getUserId());
 	}
 
 	@Override
