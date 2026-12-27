@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDataManagementModelDTO;
+import gov.nih.nci.hpc.dto.datamanagement.HpcUserPermsForCollectionsDTO;
 import gov.nih.nci.hpc.dto.security.HpcUserDTO;
 import gov.nih.nci.hpc.web.util.HpcClientUtil;
 import gov.nih.nci.hpc.web.util.HpcIdentityUtil;
@@ -59,8 +60,8 @@ public class HpcUserInterceptor implements HandlerInterceptor {
     protected String contactEmail;
     @Value("${dme.token.expiration.period:120}")
     private int tokenExpirationPeriod;
-    @Value("${gov.nih.nci.hpc.server.collection.acl.user}")
-	private String collectionAclUserURL;
+    @Value("${gov.nih.nci.hpc.server.basePaths.permissions}")
+	private String basePathsPermissionsURL;
     @Value("${gov.nih.nci.hpc.oidc.header}")
     private String oidcHeader;
     
@@ -111,6 +112,7 @@ public class HpcUserInterceptor implements HandlerInterceptor {
 			    	} else {
 			    		authToken = HpcClientUtil.getAuthenticationTokenOIDC(oidcAccessToken, authenticateURL);
 			    	}
+			    	session.setAttribute("hpcUserToken", authToken);
     	            try {
                         user = HpcClientUtil.getUser(authToken, serviceUserURL, sslCertPath, sslCertPassword);
                         if (user == null) {
@@ -119,12 +121,19 @@ public class HpcUserInterceptor implements HandlerInterceptor {
                         
                         userId = user.getUserId();
                         log.info("getting DOCModel for user: " + user.getFirstName() + " " + user.getLastName());
+    	                //Get DOC Models, go to server only if not available in cache
     	                HpcDataManagementModelDTO modelDTO = hpcModelBuilder.getDOCModel(authToken, hpcModelURL, sslCertPath, sslCertPassword);
 
-                        // Refresh permissions before publishing the new token and user to the session.
-                        HpcClientUtil.refreshBasePathPermissions(session, modelDTO, authToken,
-                            userId, collectionAclUserURL, sslCertPath, sslCertPassword);
-                        session.setAttribute("userDOCModel", modelDTO);
+                        if (modelDTO != null) {
+                            session.setAttribute("userDOCModel", modelDTO);
+                        }
+
+                        //Cache this user's permissions for all base paths
+                        HpcUserPermsForCollectionsDTO permissions = (HpcUserPermsForCollectionsDTO) session.getAttribute("userDOCPermissions");
+                        if(permissions == null) {
+                            permissions = HpcClientUtil.getPermissionsForBasePaths(authToken, basePathsPermissionsURL, sslCertPath, sslCertPassword);
+                            session.setAttribute("userDOCPermissions", permissions);
+                        }
 
     	            } catch (HpcWebException e) {
                         log.error("Authentication failed. ", e);
@@ -136,7 +145,6 @@ public class HpcUserInterceptor implements HandlerInterceptor {
     	    		tokenExpirationDate.add(Calendar.MINUTE, tokenExpirationPeriod);
     	    		session.setAttribute("tokenExpiration", tokenExpirationDate.getTime());
 
-                    session.setAttribute("hpcUserToken", authToken);
     	            session.setAttribute("hpcUserId", userId);
     	            session.setAttribute("hpcUser", user);
     	            session.setAttribute("env", env);

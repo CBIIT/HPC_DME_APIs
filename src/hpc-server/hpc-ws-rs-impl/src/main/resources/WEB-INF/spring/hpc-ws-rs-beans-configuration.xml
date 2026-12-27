@@ -219,6 +219,8 @@
 					value="${hpc.ws.rs.auth.data-management.set-collection-permissions}" />
 				<entry key="getCollectionPermissions"
 					value="${hpc.ws.rs.auth.data-management.get-collection-permissions}" />
+				<entry key="getPermissionsOnBasePaths"
+					value="${hpc.ws.rs.auth.data-management.get-permissions-on-base-paths}" />
 				<entry key="registerDataObject"
 					value="${hpc.ws.rs.auth.data-management.register-data-object}" />
 				<entry key="registerDataObjects"

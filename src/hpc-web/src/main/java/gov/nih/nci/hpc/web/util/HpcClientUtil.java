@@ -72,7 +72,6 @@ import gov.nih.nci.hpc.web.model.AjaxResponseBody;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.net.URLEncoder;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
@@ -84,7 +83,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -146,7 +144,6 @@ public class HpcClientUtil {
 
   private static final String JSON_RESPONSE_ATTRIB__ELEMENT_TYPE =
       "elementType";
-  private static final int MAX_BASE_PATH_PERMISSIONS_URL_LENGTH = 4096;
   
   //The logger instance.
   private final static Logger logger = LoggerFactory.getLogger(HpcClientUtil.class);
@@ -1718,8 +1715,13 @@ public class HpcClientUtil {
       String token, String hpcServiceURL, String userId, Object[] basePaths,
       String hpcCertPath, String hpcCertPassword) {
     try {
-      WebClient client = HpcClientUtil.getWebClient(buildCollectionPermissionsUri(hpcServiceURL, userId, basePaths)
-        .toURL().toExternalForm(), hpcCertPath, hpcCertPassword);
+      UriComponentsBuilder ucBuilder = UriComponentsBuilder.fromHttpUrl(
+        hpcServiceURL).pathSegment(userId);
+      if (null != basePaths && 0 < basePaths.length) {
+        ucBuilder.queryParam("collectionPath", basePaths);
+      }
+      WebClient client = HpcClientUtil.getWebClient(ucBuilder.build().encode()
+        .toUri().toURL().toExternalForm(), hpcCertPath, hpcCertPassword);
       client.header("Authorization", "Bearer " + token);
       Response restResponse = client.get();
       HpcUserPermsForCollectionsDTO retVal = null;
@@ -1735,22 +1737,6 @@ public class HpcClientUtil {
       throw new HpcWebException("Failed to get collection permission: " +
         e.getMessage());
     }
-  }
-
-  /**
-   * Builds the encoded URI used for collection permission requests.
-   *
-   * @param serviceURL the collection permissions endpoint
-   * @param userId the user whose permissions to look up
-   * @param paths the collection paths to check
-   * @return the encoded request URI
-   */
-  private static URI buildCollectionPermissionsUri(String serviceURL, String userId, Object[] paths) {
-    UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(serviceURL).pathSegment(userId);
-    if (paths != null && paths.length > 0) {
-      builder.queryParam("collectionPath", paths);
-    }
-    return builder.build().encode().toUri();
   }
 
   public static HpcPermsForCollectionsDTO getAllPermissionsForCollections(
@@ -2609,78 +2595,33 @@ public class HpcClientUtil {
   }
 
   /**
-   * Looks up effective permissions on the configured DOC base paths.
+   * Gets the signed-in user's effective permissions on all configured base paths.
    *
-   * @param modelDTO the DOC model containing the base paths
    * @param authToken the API authentication token
-   * @param userId the user whose permissions to look up
-   * @param collectionAclUserURL the collection permissions endpoint
+   * @param basePathsPermissionsURL the base path permissions endpoint
    * @param sslCertPath the SSL certificate path
    * @param sslCertPassword the SSL certificate password
-   * @return the user's permissions on the configured paths
-   * @throws HpcWebException if the DOC model is missing or a permission batch fails
+   * @return the user's permissions on the configured base paths
+   * @throws HpcWebException if the permissions cannot be retrieved
    */
-  public static HpcUserPermsForCollectionsDTO getPermissionsForBasePaths(
-      HpcDataManagementModelDTO modelDTO, String authToken, String userId, String collectionAclUserURL,
-      String sslCertPath, String sslCertPassword) throws HpcWebException {
-    if (modelDTO == null) {
-      throw new HpcWebException("Cannot look up base path permissions without a DOC model");
+  public static HpcUserPermsForCollectionsDTO getPermissionsForBasePaths(String authToken,
+      String basePathsPermissionsURL, String sslCertPath, String sslCertPassword) throws HpcWebException {
+    try {
+      WebClient client = HpcClientUtil.getWebClient(basePathsPermissionsURL, sslCertPath, sslCertPassword);
+      client.header("Authorization", "Bearer " + authToken);
+      Response restResponse = client.get();
+      if (restResponse == null || restResponse.getStatus() != 200) {
+        throw new HpcWebException("Failed to get base path permissions: HTTP "
+            + (restResponse == null ? "no response" : restResponse.getStatus()));
+      }
+      return new MappingJsonFactory().createParser((InputStream) restResponse.getEntity())
+          .readValueAs(HpcUserPermsForCollectionsDTO.class);
+    } catch (HpcWebException e) {
+      throw e;
+    } catch (Exception e) {
+      logger.error("Failed to get base path permissions", e);
+      throw new HpcWebException("Failed to get base path permissions: " + e.getMessage());
     }
-
-    // Use configured paths directly: a root-child listing can omit nested paths or later pages.
-    Set<String> basePaths = new LinkedHashSet<>();
-    for (HpcDocDataManagementRulesDTO docRule : modelDTO.getDocRules()) {
-      for (HpcDataManagementRulesDTO rule : docRule.getRules()) {
-        basePaths.add(rule.getBasePath());
-      }
-    }
-
-    HpcUserPermsForCollectionsDTO permissions = new HpcUserPermsForCollectionsDTO();
-    permissions.setUserId(userId);
-    List<String> paths = new ArrayList<>(basePaths);
-    for (int start = 0; start < paths.size();) {
-      int end = start;
-      // Measure the actual request URI because encoding and query parameters add to its length.
-      while (end < paths.size() && buildCollectionPermissionsUri(collectionAclUserURL, userId,
-          paths.subList(start, end + 1).toArray()).toASCIIString().length() <= MAX_BASE_PATH_PERMISSIONS_URL_LENGTH) {
-        end++;
-      }
-      if (end == start) {
-        throw new HpcWebException("A configured base path exceeds the collection permissions URL limit");
-      }
-      HpcUserPermsForCollectionsDTO batch = getPermissionForCollections(authToken, collectionAclUserURL,
-          userId, paths.subList(start, end).toArray(), sslCertPath, sslCertPassword);
-      if (batch == null) {
-        throw new HpcWebException("Failed to get permissions for configured base paths");
-      }
-      permissions.getPermissionsForCollections().addAll(batch.getPermissionsForCollections());
-      start = end;
-    }
-    return permissions;
-  }
-
-  /**
-   * Refreshes the session permissions and invalidates the choices derived from them.
-   *
-   * @param session the authenticated user's session
-   * @param modelDTO the DOC model containing the base paths
-   * @param authToken the API authentication token
-   * @param userId the user whose permissions to look up
-   * @param collectionAclUserURL the collection permissions endpoint
-   * @param sslCertPath the SSL certificate path
-   * @param sslCertPassword the SSL certificate password
-   * @throws HpcWebException if the permissions cannot be refreshed
-   */
-  public static void refreshBasePathPermissions(HttpSession session, HpcDataManagementModelDTO modelDTO,
-      String authToken, String userId, String collectionAclUserURL, String sslCertPath, String sslCertPassword)
-      throws HpcWebException {
-    HpcUserPermsForCollectionsDTO permissions = getPermissionsForBasePaths(modelDTO,
-        authToken, userId, collectionAclUserURL, sslCertPath, sslCertPassword);
-    // Update the cache only after every batch succeeds, then discard choices derived from the old permissions.
-    session.setAttribute("userDOCPermissions", permissions);
-    session.removeAttribute("userBasePaths");
-    session.removeAttribute("basePaths");
-    session.removeAttribute("userExternalArchives");
   }
 
   public static HpcUserPermsForCollectionsDTO getPermissionsForChildCollections(

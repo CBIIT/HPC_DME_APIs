@@ -67,8 +67,8 @@ public abstract class AbstractHpcController {
 	private String bookmarkServiceURL;
 	@Value("${dme.globus.public.endpoints:}")
 	private String globusPublicEndpoints;
-	@Value("${gov.nih.nci.hpc.server.collection.acl.user}")
-	private String collectionAclUserURL;
+	@Value("${gov.nih.nci.hpc.server.basePaths.permissions}")
+	private String basePathsPermissionsURL;
 	@Value("${gov.nih.nci.hpc.server.user.group}")
 	private String userGroupServiceURL;
 	@Value("${dme.max.allowed.download.size:3000000000000}")
@@ -157,16 +157,14 @@ public abstract class AbstractHpcController {
         //Get this user's permissions for the base paths
         HpcUserPermsForCollectionsDTO permissions = (HpcUserPermsForCollectionsDTO) session.getAttribute("userDOCPermissions");
         if(permissions == null) {
-            permissions = HpcClientUtil.getPermissionsForBasePaths(modelDTO, authToken,
-                    userId, collectionAclUserURL, sslCertPath, sslCertPassword);
+            permissions = HpcClientUtil.getPermissionsForBasePaths(authToken, basePathsPermissionsURL, sslCertPath, sslCertPassword);
             session.setAttribute("userDOCPermissions", permissions);
         }
 
         //Extract the base paths that this user has READ, WRITE or OWN permissions to
         if (permissions != null && !CollectionUtils.isEmpty(permissions.getPermissionsForCollections())) {
             for (HpcPermissionForCollection collectionPermission : permissions.getPermissionsForCollections()) {
-                if (collectionPermission != null && collectionPermission.getPermission() != null
-                        && collectionPermission.getPermission() != HpcPermission.NONE) {
+                if (collectionPermission != null && !HpcPermission.NONE.equals(collectionPermission.getPermission())) {
                     userBasePaths.add(collectionPermission.getCollectionPath());
                 }
             }

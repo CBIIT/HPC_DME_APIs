@@ -326,6 +326,15 @@ public interface HpcDataManagementBusService {
 			throws HpcException;
 
 	/**
+	 * Get the request invoker's effective permissions, including group
+	 * permissions, on all configured base paths.
+	 *
+	 * @return permissions of the request invoker on the base paths.
+	 * @throws HpcException on service failure.
+	 */
+	HpcUserPermsForCollectionsDTO getUserPermissionsOnBasePaths() throws HpcException;
+
+	/**
 	 * Given some collection paths, get all permissions on those collections across
 	 * all users.
 	 *

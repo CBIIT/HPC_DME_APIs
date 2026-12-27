@@ -35,6 +35,7 @@ import org.slf4j.LoggerFactory;
 
 import gov.nih.nci.hpc.dto.datamanagement.HpcDataManagementModelDTO;
 import gov.nih.nci.hpc.dto.datamanagement.HpcPermsForCollectionsDTO;
+import gov.nih.nci.hpc.dto.datamanagement.HpcUserPermsForCollectionsDTO;
 import gov.nih.nci.hpc.dto.security.HpcUserDTO;
 import gov.nih.nci.hpc.web.HpcWebException;
 import gov.nih.nci.hpc.web.model.HpcLogin;
@@ -67,8 +68,8 @@ public class HpcLoginController extends AbstractHpcController {
 	private String queryURL;
 	@Value("${gov.nih.nci.hpc.server.model}")
 	private String hpcModelURL;
-	@Value("${gov.nih.nci.hpc.server.collection.acl.user}")
-	private String collectionAclUserURL;
+	@Value("${gov.nih.nci.hpc.server.basePaths.permissions}")
+	private String basePathsPermissionsURL;
 	@Value("${gov.nih.nci.hpc.login.module:}")
 	protected String hpcLoginModule;
 	@Value("${gov.nih.nci.hpc.server.collection.acl}")
@@ -119,21 +120,27 @@ public class HpcLoginController extends AbstractHpcController {
 		try {
 			String authToken = HpcClientUtil.getAuthenticationToken(hpcLogin.getUserId(), hpcLogin.getPasswd(),
 					authenticateURL);
+			session.setAttribute("hpcUserToken", authToken);
 			try {
 				HpcUserDTO user = HpcClientUtil.getUser(authToken, serviceUserURL, sslCertPath, sslCertPassword);
 				if (user == null)
 					throw new HpcWebException("Invalid User");
-				logger.info("getting DOCModel for user: " + user.getFirstName() + " " + user.getLastName());			
-				HpcDataManagementModelDTO modelDTO = hpcModelBuilder.getDOCModel(authToken, hpcModelURL, sslCertPath, sslCertPassword);
-
-				// Refresh permissions before publishing the new token and user to the session.
-				HpcClientUtil.refreshBasePathPermissions(session, modelDTO, authToken,
-						hpcLogin.getUserId(), collectionAclUserURL, sslCertPath, sslCertPassword);
-				session.setAttribute("userDOCModel", modelDTO);
-				session.setAttribute("hpcUserToken", authToken);
 				session.setAttribute("hpcUser", user);
 				session.setAttribute("hpcUserId", hpcLogin.getUserId());
 				session.setAttribute("isCurator", HpcIdentityUtil.isUserCurator(session));
+				logger.info("getting DOCModel for user: " + user.getFirstName() + " " + user.getLastName());			
+				//Get DOC Models, go to server only if not available in cache
+				HpcDataManagementModelDTO modelDTO = hpcModelBuilder.getDOCModel(authToken, hpcModelURL, sslCertPath, sslCertPassword);
+
+				if (modelDTO != null)
+					session.setAttribute("userDOCModel", modelDTO);
+
+                //Cache this user's permissions for all base paths
+                HpcUserPermsForCollectionsDTO permissions = (HpcUserPermsForCollectionsDTO) session.getAttribute("userDOCPermissions");
+                if(permissions == null) {
+                    permissions = HpcClientUtil.getPermissionsForBasePaths(authToken, basePathsPermissionsURL, sslCertPath, sslCertPassword);
+                    session.setAttribute("userDOCPermissions", permissions);
+                }
 
 			} catch (HpcWebException e) {
 				model.addAttribute("loginStatus", false);
