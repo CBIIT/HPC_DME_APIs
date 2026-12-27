@@ -496,7 +496,7 @@ class HpcSystemBusServiceImplTest {
      */
     @Test
     void testCompleteCollectionDownloadTasks_RetryableItemsFailedEventIncludesCounts() throws HpcException {
-        HpcCollectionDownloadTask downloadTask = failedCollectionDownloadTask();
+        HpcCollectionDownloadTask downloadTask = createFailedCollectionDownloadTask();
 
         service.completeCollectionDownloadTasks();
 
@@ -515,7 +515,7 @@ class HpcSystemBusServiceImplTest {
      */
     @Test
     void testCompleteCollectionDownloadTasks_NonRetryableItemsFailedEventWithoutCounts() throws HpcException {
-        HpcCollectionDownloadTask downloadTask = failedCollectionDownloadTask();
+        HpcCollectionDownloadTask downloadTask = createFailedCollectionDownloadTask();
         downloadTask.setBoxDownloadDestination(new HpcBoxDownloadDestination());
 
         service.completeCollectionDownloadTasks();
@@ -533,7 +533,7 @@ class HpcSystemBusServiceImplTest {
      */
     @Test
     void testCompleteCollectionDownloadTasks_GoogleDriveWithoutAccessTokenNotRetryable() throws HpcException {
-        HpcCollectionDownloadTask downloadTask = failedCollectionDownloadTask();
+        HpcCollectionDownloadTask downloadTask = createFailedCollectionDownloadTask();
         downloadTask.setGoogleDriveDownloadDestination(new HpcGoogleDownloadDestination());
 
         service.completeCollectionDownloadTasks();
@@ -629,7 +629,7 @@ class HpcSystemBusServiceImplTest {
      * @return The collection download task.
      * @throws HpcException on service failure.
      */
-    private HpcCollectionDownloadTask failedCollectionDownloadTask() throws HpcException {
+    private HpcCollectionDownloadTask createFailedCollectionDownloadTask() throws HpcException {
         HpcCollectionDownloadTask downloadTask = collectionDownloadTask("collection-download-task-id",
                 "/collection/path");
         downloadTask.getItems().add(downloadItem(HpcDownloadResult.COMPLETED));

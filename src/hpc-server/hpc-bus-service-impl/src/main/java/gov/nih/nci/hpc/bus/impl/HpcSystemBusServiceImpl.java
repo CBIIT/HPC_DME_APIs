@@ -1266,6 +1266,9 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				|| eventType.equals(HpcEventType.RESTORE_REQUEST_FAILED)) {
 			return true;
 		}
+		// Download failures are mandatory only for bulk (collection / data objects
+		// list / collections list) downloads that were not canceled. The task type
+		// code is required to tell bulk downloads apart from single file downloads.
 		if (eventType.equals(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED)) {
 			String downloadTaskResult = getPayloadEntryValue(event, DOWNLOAD_TASK_RESULT_PAYLOAD_ATTRIBUTE);
 			String downloadTaskTypeCode = getPayloadEntryValue(event, DOWNLOAD_TASK_TYPE_CODE_PAYLOAD_ATTRIBUTE);
@@ -2638,6 +2641,9 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 	 * @return true if the failed items can be retried.
 	 */
 	private boolean isRetryable(HpcCollectionDownloadTask downloadTask) {
+		// Retry is not supported for external archive downloads or Box destinations.
+		// Google Drive and Google Cloud Storage downloads can be retried only if the
+		// destination access token is available.
 		if (Boolean.TRUE.equals(downloadTask.getExternalArchiveFlag())
 				|| downloadTask.getBoxDownloadDestination() != null) {
 			return false;
@@ -2717,6 +2723,9 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			dataTransferType = HpcDataTransferType.ASPERA;
 		}
 
+		// If items counts were provided (failed items that can be retried), send the
+		// items failed event so the notification includes the counts and retry
+		// instructions. Otherwise, send the standard download event.
 		if (completedItemsCount != null && itemsCount != null) {
 			addDataTransferDownloadItemsFailedEvent(downloadTask, path, dataTransferType, message,
 					destinationLocation, completed, completedItemsCount, itemsCount);

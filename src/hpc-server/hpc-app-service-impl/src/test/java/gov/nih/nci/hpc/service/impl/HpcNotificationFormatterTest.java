@@ -24,12 +24,12 @@ public class HpcNotificationFormatterTest {
 	@Test
 	public void testFormatText_DownloadFailedWithItems() throws HpcException {
 		List<HpcEventPayloadEntry> payloadEntries = downloadFailedPayloadEntries();
-		payloadEntries.add(payloadEntry("DOWNLOAD_ITEMS_COMPLETED", "459"));
-		payloadEntries.add(payloadEntry("DOWNLOAD_ITEMS_TOTAL", "460"));
-		payloadEntries.add(payloadEntry("DOWNLOAD_ITEMS_FAILED", "1"));
-		payloadEntries.add(payloadEntry("DOWNLOAD_ITEMS_FAILED_UNIT", "file"));
+		payloadEntries.add(createPayloadEntry("DOWNLOAD_ITEMS_COMPLETED", "459"));
+		payloadEntries.add(createPayloadEntry("DOWNLOAD_ITEMS_TOTAL", "460"));
+		payloadEntries.add(createPayloadEntry("DOWNLOAD_ITEMS_FAILED", "1"));
+		payloadEntries.add(createPayloadEntry("DOWNLOAD_ITEMS_FAILED_UNIT", "file"));
 
-		String text = formatter().formatText(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED, null, payloadEntries);
+		String text = createFormatter().formatText(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED, null, payloadEntries);
 
 		assertTrue(text.contains("459 items downloaded successfully out of 460. 1 file failed. "
 				+ "You can retry the failed files using the <b>&#8635;</b> (retry) icon on the <a href=\"" + BASE_UI_URL
@@ -43,7 +43,7 @@ public class HpcNotificationFormatterTest {
 	 */
 	@Test
 	public void testFormatText_DownloadFailedWithoutItems() throws HpcException {
-		String text = formatter().formatText(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED, null,
+		String text = createFormatter().formatText(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED, null,
 				downloadFailedPayloadEntries());
 
 		assertTrue(text.contains("Reason: Transfer failed"), text);
@@ -56,7 +56,7 @@ public class HpcNotificationFormatterTest {
 	 * @return The notification formatter.
 	 * @throws HpcException on failure to load the notification formats.
 	 */
-	private HpcNotificationFormatter formatter() throws HpcException {
+	private HpcNotificationFormatter createFormatter() throws HpcException {
 		return new HpcNotificationFormatter("classpath:notificationFormats.json", BASE_UI_URL);
 	}
 
@@ -67,12 +67,12 @@ public class HpcNotificationFormatterTest {
 	 */
 	private List<HpcEventPayloadEntry> downloadFailedPayloadEntries() {
 		List<HpcEventPayloadEntry> payloadEntries = new ArrayList<>();
-		payloadEntries.add(payloadEntry("DOWNLOAD_TASK_ID", "task-id"));
-		payloadEntries.add(payloadEntry("DOWNLOAD_TASK_TYPE", "Collection"));
-		payloadEntries.add(payloadEntry("DOWNLOAD_TASK_TYPE_CODE", "COLLECTION"));
-		payloadEntries.add(payloadEntry("DOWNLOAD_TASK_RESULT", "failed"));
-		payloadEntries.add(payloadEntry("DATA_OBJECT_PATH", "/collection/path"));
-		payloadEntries.add(payloadEntry("ERROR_MESSAGE", "Transfer failed"));
+		payloadEntries.add(createPayloadEntry("DOWNLOAD_TASK_ID", "task-id"));
+		payloadEntries.add(createPayloadEntry("DOWNLOAD_TASK_TYPE", "Collection"));
+		payloadEntries.add(createPayloadEntry("DOWNLOAD_TASK_TYPE_CODE", "COLLECTION"));
+		payloadEntries.add(createPayloadEntry("DOWNLOAD_TASK_RESULT", "failed"));
+		payloadEntries.add(createPayloadEntry("DATA_OBJECT_PATH", "/collection/path"));
+		payloadEntries.add(createPayloadEntry("ERROR_MESSAGE", "Transfer failed"));
 		return payloadEntries;
 	}
 
@@ -83,7 +83,7 @@ public class HpcNotificationFormatterTest {
 	 * @param value     The payload entry value.
 	 * @return The payload entry.
 	 */
-	private HpcEventPayloadEntry payloadEntry(String attribute, String value) {
+	private HpcEventPayloadEntry createPayloadEntry(String attribute, String value) {
 		HpcEventPayloadEntry payloadEntry = new HpcEventPayloadEntry();
 		payloadEntry.setAttribute(attribute);
 		payloadEntry.setValue(value);
