@@ -84,7 +84,6 @@ import gov.nih.nci.hpc.domain.model.HpcDataObjectUploadResponse;
 import gov.nih.nci.hpc.domain.model.HpcSystemGeneratedMetadata;
 import gov.nih.nci.hpc.domain.model.HpcUser;
 import gov.nih.nci.hpc.domain.notification.HpcEvent;
-import gov.nih.nci.hpc.domain.notification.HpcEventPayloadEntry;
 import gov.nih.nci.hpc.domain.notification.HpcEventType;
 import gov.nih.nci.hpc.domain.notification.HpcNotificationDeliveryMethod;
 import gov.nih.nci.hpc.domain.notification.HpcNotificationSubscription;
@@ -109,6 +108,7 @@ import gov.nih.nci.hpc.service.HpcMetadataService;
 import gov.nih.nci.hpc.service.HpcNotificationService;
 import gov.nih.nci.hpc.service.HpcReportService;
 import gov.nih.nci.hpc.service.HpcSecurityService;
+import gov.nih.nci.hpc.service.impl.HpcEventServiceImpl;
 
 /**
  * HPC System Business Service Implementation.
@@ -116,16 +116,6 @@ import gov.nih.nci.hpc.service.HpcSecurityService;
  * @author <a href="mailto:eran.rosenberg@nih.gov">Eran Rosenberg</a>
  */
 public class HpcSystemBusServiceImpl implements HpcSystemBusService {
-	// ---------------------------------------------------------------------//
-	// Constants
-	// ---------------------------------------------------------------------//
-
-	// Download task result and type payload attributes, and the result value for
-	// canceled downloads (as set by HpcEventServiceImpl).
-	private static final String DOWNLOAD_TASK_RESULT_PAYLOAD_ATTRIBUTE = "DOWNLOAD_TASK_RESULT";
-	private static final String DOWNLOAD_TASK_TYPE_CODE_PAYLOAD_ATTRIBUTE = "DOWNLOAD_TASK_TYPE_CODE";
-	private static final String DOWNLOAD_TASK_RESULT_CANCELED = "canceled";
-
 	// ---------------------------------------------------------------------//
 	// Instance members
 	// ---------------------------------------------------------------------//
@@ -1221,8 +1211,7 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 						HpcEventType eventType = event.getType();
 						HpcNotificationSubscription subscription = notificationService
 								.getNotificationSubscription(userId, eventType);
-						// If event type is restoration or a failed download, send out notification
-						// regardless of subscription.
+						// Send mandatory emails even if the user has not subscribed.
 						if (isNotificationMandatory(event)) {
 							subscription = new HpcNotificationSubscription();
 							subscription.getNotificationDeliveryMethods().add(HpcNotificationDeliveryMethod.EMAIL);
@@ -1254,8 +1243,8 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 
 	/**
 	 * Determine if an event notification is sent regardless of the user's
-	 * subscription. This is the case for restoration events, and for bulk download
-	 * failures (but not cancellations or single file download failures).
+	 * subscription. This applies to restoration events and retryable bulk
+	 * download failures.
 	 *
 	 * @param event The event.
 	 * @return true if a notification must be sent for this event.
@@ -1266,28 +1255,11 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				|| eventType.equals(HpcEventType.RESTORE_REQUEST_FAILED)) {
 			return true;
 		}
-		// Download failures are mandatory only for bulk (collection / data objects
-		// list / collections list) downloads that were not canceled. The task type
-		// code is required to tell bulk downloads apart from single file downloads.
-		if (eventType.equals(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED)) {
-			String downloadTaskResult = getPayloadEntryValue(event, DOWNLOAD_TASK_RESULT_PAYLOAD_ATTRIBUTE);
-			String downloadTaskTypeCode = getPayloadEntryValue(event, DOWNLOAD_TASK_TYPE_CODE_PAYLOAD_ATTRIBUTE);
-			return !DOWNLOAD_TASK_RESULT_CANCELED.equals(downloadTaskResult) && downloadTaskTypeCode != null
-					&& !HpcDownloadTaskType.DATA_OBJECT.name().equals(downloadTaskTypeCode);
-		}
-		return false;
-	}
-
-	/**
-	 * Get an event payload entry value.
-	 *
-	 * @param event     The event.
-	 * @param attribute The payload entry attribute.
-	 * @return The payload entry value, or null if not found.
-	 */
-	private String getPayloadEntryValue(HpcEvent event, String attribute) {
-		return event.getPayloadEntries().stream().filter(entry -> attribute.equals(entry.getAttribute()))
-				.map(HpcEventPayloadEntry::getValue).findFirst().orElse(null);
+		// Only retryable bulk download failures include the failed-items count.
+		return eventType.equals(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED)
+				&& event.getPayloadEntries().stream()
+						.anyMatch(entry -> HpcEventServiceImpl.DOWNLOAD_ITEMS_FAILED_PAYLOAD_ATTRIBUTE
+								.equals(entry.getAttribute()));
 	}
 
 	@Override

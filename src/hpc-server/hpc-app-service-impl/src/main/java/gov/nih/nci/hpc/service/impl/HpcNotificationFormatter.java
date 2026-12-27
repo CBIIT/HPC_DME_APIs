@@ -46,10 +46,7 @@ public class HpcNotificationFormatter {
 	// Default Payload entry value.
 	private static final String DEFAULT_PAYLOAD_ENTRY_VALUE = "<N/A>";
 
-	// The download failed items payload attribute, and the suffix of the
-	// notification format for download failures with failed items that can be
-	// retried.
-	private static final String DOWNLOAD_ITEMS_FAILED_PAYLOAD_ATTRIBUTE = "DOWNLOAD_ITEMS_FAILED";
+	// Notification format suffix for retryable download failures.
 	private static final String DOWNLOAD_ITEMS_FAILED_FORMAT_SUFFIX = "_ITEMS";
 
 	// ---------------------------------------------------------------------//
@@ -424,7 +421,8 @@ public class HpcNotificationFormatter {
 		// the template with the items counts and retry instructions.
 		if (eventType.equals(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED) && payloadEntries != null
 				&& payloadEntries.stream()
-						.anyMatch(entry -> DOWNLOAD_ITEMS_FAILED_PAYLOAD_ATTRIBUTE.equals(entry.getAttribute()))) {
+						.anyMatch(entry -> HpcEventServiceImpl.DOWNLOAD_ITEMS_FAILED_PAYLOAD_ATTRIBUTE
+								.equals(entry.getAttribute()))) {
 			String itemsFailedFormatKey = eventType.toString() + DOWNLOAD_ITEMS_FAILED_FORMAT_SUFFIX;
 			// Try to find doc specific template first
 			if (doc != null)

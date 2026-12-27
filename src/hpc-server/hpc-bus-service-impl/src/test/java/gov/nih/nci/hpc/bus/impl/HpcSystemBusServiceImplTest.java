@@ -40,6 +40,7 @@ import gov.nih.nci.hpc.domain.notification.HpcEvent;
 import gov.nih.nci.hpc.domain.notification.HpcEventPayloadEntry;
 import gov.nih.nci.hpc.domain.notification.HpcEventType;
 import gov.nih.nci.hpc.domain.notification.HpcNotificationDeliveryMethod;
+import gov.nih.nci.hpc.domain.notification.HpcNotificationSubscription;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDataObjectDownloadResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcBulkDataObjectRegistrationResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDataObjectRegistrationItemDTO;
@@ -543,13 +544,49 @@ class HpcSystemBusServiceImplTest {
     }
 
     /*
-     * Test Case: A bulk download failed event for a user w/o a subscription to it.
+     * Test Case: A retryable bulk download failure for a user without a subscription.
      * Expected: An email notification is sent regardless of subscription.
      */
     @Test
-    void testProcessEvents_DownloadFailedSentWithoutSubscription() throws HpcException {
+    void testProcessEvents_RetryableBulkDownloadFailedSentWithoutSubscription() throws HpcException {
         HpcEvent event = downloadFailedEvent("failed");
+        HpcEventPayloadEntry failedItemsEntry = new HpcEventPayloadEntry();
+        failedItemsEntry.setAttribute("DOWNLOAD_ITEMS_FAILED");
+        failedItemsEntry.setValue("1");
+        event.getPayloadEntries().add(failedItemsEntry);
         when(eventService.getEvents()).thenReturn(List.of(event));
+
+        service.processEvents();
+
+        verify(notificationService).sendNotification("user-id", HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED,
+                event.getPayloadEntries(), HpcNotificationDeliveryMethod.EMAIL, null);
+    }
+
+    /*
+     * Test Case: A non-retryable bulk download failure for a user without a subscription.
+     * Expected: No notification is sent.
+     */
+    @Test
+    void testProcessEvents_NonRetryableBulkDownloadFailedNotSentWithoutSubscription() throws HpcException {
+        when(eventService.getEvents()).thenReturn(List.of(downloadFailedEvent("failed")));
+
+        service.processEvents();
+
+        verify(notificationService, never()).sendNotification(any(), any(), any(), any(), any());
+    }
+
+    /*
+     * Test Case: A non-retryable bulk download failure for a user subscribed to email.
+     * Expected: The standard failure event is sent using the subscription.
+     */
+    @Test
+    void testProcessEvents_NonRetryableBulkDownloadFailedSentWithSubscription() throws HpcException {
+        HpcEvent event = downloadFailedEvent("failed");
+        HpcNotificationSubscription subscription = new HpcNotificationSubscription();
+        subscription.getNotificationDeliveryMethods().add(HpcNotificationDeliveryMethod.EMAIL);
+        when(eventService.getEvents()).thenReturn(List.of(event));
+        when(notificationService.getNotificationSubscription("user-id", HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED))
+                .thenReturn(subscription);
 
         service.processEvents();
 
