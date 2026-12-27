@@ -32,7 +32,7 @@ public class HpcNotificationFormatterTest {
 		String text = formatter().formatText(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED, null, payloadEntries);
 
 		assertTrue(text.contains("459 items downloaded successfully out of 460. 1 file failed. "
-				+ "You can retry the failed files using the &#8635; on the <a href=\"" + BASE_UI_URL
+				+ "You can retry the failed files using the <b>&#8635;</b> (retry) icon on the <a href=\"" + BASE_UI_URL
 				+ "/downloadtask?taskId=task-id&type=COLLECTION\">Task Details</a> page."), text);
 		assertFalse(text.contains("Reason:"), text);
 	}
