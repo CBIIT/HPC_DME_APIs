@@ -504,14 +504,14 @@ class HpcSystemBusServiceImplTest {
                 eq("2 items downloaded successfully out of 3"), any());
         verify(eventService).addDataTransferDownloadItemsFailedEvent(eq("user-id"), any(),
                 eq(HpcDownloadTaskType.COLLECTION_LIST), eq(downloadTask.getId()), any(), any(),
-                eq("2 items downloaded successfully out of 3. 1 file failed."), any(), eq(2), eq(3));
+                eq("2 items downloaded successfully out of 3"), any(), eq(2), eq(3));
         verify(eventService, never()).addDataTransferDownloadFailedEvent(any(), any(), any(), any(), any(), any(),
                 any(), any(), any());
     }
 
     /*
      * Test Case: A collection download task to Box (which cannot be retried) completes with one of three items failed.
-     * Expected: A download failed event (w/o the counts) is added, with the failed count in the failure message.
+     * Expected: A download failed event (w/o the counts) is added, with the original failure message.
      */
     @Test
     void testCompleteCollectionDownloadTasks_NonRetryableItemsFailedEventWithoutCounts() throws HpcException {
@@ -522,7 +522,7 @@ class HpcSystemBusServiceImplTest {
 
         verify(eventService).addDataTransferDownloadFailedEvent(eq("user-id"), any(),
                 eq(HpcDownloadTaskType.COLLECTION_LIST), eq(HpcDownloadResult.FAILED), eq(downloadTask.getId()),
-                any(), any(), eq("2 items downloaded successfully out of 3. 1 file failed."), any());
+                any(), any(), eq("2 items downloaded successfully out of 3"), any());
         verify(eventService, never()).addDataTransferDownloadItemsFailedEvent(any(), any(), any(), any(), any(),
                 any(), any(), any(), anyInt(), anyInt());
     }
