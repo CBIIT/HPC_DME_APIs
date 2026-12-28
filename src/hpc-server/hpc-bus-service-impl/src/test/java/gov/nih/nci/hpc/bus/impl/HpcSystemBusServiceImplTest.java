@@ -511,6 +511,27 @@ class HpcSystemBusServiceImplTest {
     }
 
     /*
+     * Test Case: A collection download task where every item failed before a data object download task was created.
+     * Expected: A download failed event (w/o the counts) is added, so no mandatory retry email is sent.
+     */
+    @Test
+    void testCompleteCollectionDownloadTasks_AllSubmissionsFailedEventWithoutCounts() throws HpcException {
+        HpcCollectionDownloadTask downloadTask = createFailedCollectionDownloadTask();
+        downloadTask.getItems().forEach(item -> {
+            item.setResult(HpcDownloadResult.FAILED);
+            item.setDataObjectDownloadTaskId(null);
+        });
+
+        service.completeCollectionDownloadTasks();
+
+        verify(eventService).addDataTransferDownloadFailedEvent(eq("user-id"), any(),
+                eq(HpcDownloadTaskType.COLLECTION_LIST), eq(HpcDownloadResult.FAILED), eq(downloadTask.getId()),
+                any(), any(), eq("0 items downloaded successfully out of 3"), any());
+        verify(eventService, never()).addDataTransferDownloadItemsFailedEvent(any(), any(), any(), any(), any(),
+                any(), any(), any(), anyInt(), anyInt());
+    }
+
+    /*
      * Test Case: A collection download task to Box (which cannot be retried) completes with one of three items failed.
      * Expected: A download failed event (w/o the counts) is added, with the original failure message.
      */
@@ -686,6 +707,7 @@ class HpcSystemBusServiceImplTest {
     private HpcCollectionDownloadTaskItem downloadItem(HpcDownloadResult result) {
         HpcCollectionDownloadTaskItem item = new HpcCollectionDownloadTaskItem();
         item.setResult(result);
+        item.setDataObjectDownloadTaskId("data-object-download-task-id");
         return item;
     }
 

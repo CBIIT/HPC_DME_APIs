@@ -2597,11 +2597,24 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 		} else {
 			result = HpcDownloadResult.FAILED;
 			message = completedItemsCount + " items downloaded successfully out of " + itemsCount;
-			retryableItemsFailed = isRetryable(downloadTask);
+			retryableItemsFailed = isDownloadStarted(downloadTask) && isRetryable(downloadTask);
 		}
 
 		completeCollectionDownloadTask(downloadTask, result, message,
 				retryableItemsFailed ? completedItemsCount : null, retryableItemsFailed ? itemsCount : null);
+	}
+
+	/**
+	 * Determine if any item of a collection download task was submitted for
+	 * download. An item gets a data object download task ID only when its
+	 * download is submitted, so a task where every submission failed has none.
+	 *
+	 * @param downloadTask The collection download task.
+	 * @return true if at least one item download was started.
+	 */
+	private boolean isDownloadStarted(HpcCollectionDownloadTask downloadTask) {
+		return downloadTask.getItems().stream()
+				.anyMatch(downloadItem -> StringUtils.isNotEmpty(downloadItem.getDataObjectDownloadTaskId()));
 	}
 
 	/**
