@@ -713,6 +713,13 @@ public class HpcDataManagementProxyImpl implements HpcDataManagementProxy {
 				List<CollectionAndDataObjectListingEntry> collectionsPermissions = collectionListAO
 						.listCollectionsUnderPathWithPermissions(parent, offset, true);
 				if (CollectionUtils.isEmpty(collectionsPermissions)) {
+					// After a non-final page, an empty page means Jargon dropped a collection whose
+					// ACL rows fill a whole page, so the rest cannot be read. Return what was
+					// collected rather than nothing, since this list only drives display.
+					if (offset > 0) {
+						logger.warn("Collection permissions listing of {} stopped at offset {}; result may be incomplete",
+								parent, offset);
+					}
 					break;
 				}
 				logger.debug("Children of path {} at offset {}: {}", parent, offset, collectionsPermissions.size());
@@ -740,10 +747,12 @@ public class HpcDataManagementProxyImpl implements HpcDataManagementProxy {
 				if (!lastPage) {
 					// Jargon drops a collection whose ACL rows cross the page boundary, and the
 					// last returned entry's count is the row where the next page must start.
-					// Fail rather than loop forever if the listing does not advance.
+					// If the listing does not advance, stop and return what was collected
+					// rather than loop forever or show nothing.
 					if (lastEntry.getCount() <= offset) {
-						throw new HpcException("Collection permissions listing did not advance for " + parent,
-								HpcErrorType.DATA_MANAGEMENT_ERROR);
+						logger.warn("Collection permissions listing of {} did not advance past offset {}; "
+								+ "result may be incomplete", parent, offset);
+						break;
 					}
 					offset = lastEntry.getCount();
 				}

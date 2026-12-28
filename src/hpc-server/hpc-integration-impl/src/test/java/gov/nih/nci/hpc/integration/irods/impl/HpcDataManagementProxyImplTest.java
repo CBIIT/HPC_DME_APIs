@@ -1,7 +1,6 @@
 package gov.nih.nci.hpc.integration.irods.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -24,7 +23,6 @@ import org.junit.jupiter.api.Test;
 
 import gov.nih.nci.hpc.domain.datamanagement.HpcPermission;
 import gov.nih.nci.hpc.domain.datamanagement.HpcPermissionForCollection;
-import gov.nih.nci.hpc.exception.HpcException;
 
 /**
  * Tests for the child collection permission listing in HpcDataManagementProxyImpl.
@@ -102,15 +100,40 @@ class HpcDataManagementProxyImplTest {
 
 	/*
 	 * Test Case: a non-final page whose last entry does not advance the offset.
-	 * Expected: the call fails instead of looping forever.
+	 * Expected: the listing stops and returns what was collected instead of
+	 * looping forever or failing.
 	 */
 	@Test
 	void testAcquireChildrenCollectionsPermissionForUserStopsWhenOffsetDoesNotAdvance() throws Exception {
 		when(listAO.listCollectionsUnderPathWithPermissions(BASE_PATH, 0, true)).thenReturn(
 				List.of(buildEntry("A", 0, false, buildPermission("user1", FilePermissionEnum.READ))));
 
-		assertThrows(HpcException.class,
-				() -> proxy.acquireChildrenCollectionsPermissionForUser(TOKEN, null, "user1"));
+		List<HpcPermissionForCollection> permissions = proxy.acquireChildrenCollectionsPermissionForUser(TOKEN,
+				null, "user1");
+
+		assertEquals(1, permissions.size());
+		assertEquals("/A", permissions.get(0).getCollectionPath());
+		verify(listAO, times(1)).listCollectionsUnderPathWithPermissions(anyString(), anyInt(), eq(true));
+	}
+
+	/*
+	 * Test Case: collection B's ACL rows fill a whole page, so Jargon returns an
+	 * empty page after the first (non-final) page.
+	 * Expected: the permissions collected before the empty page are returned.
+	 */
+	@Test
+	void testAcquireChildrenCollectionsPermissionForUserReturnsPartialListOnEmptyPage() throws Exception {
+		when(listAO.listCollectionsUnderPathWithPermissions(BASE_PATH, 0, true)).thenReturn(
+				List.of(buildEntry("A", 1, false, buildPermission("user1", FilePermissionEnum.OWN))));
+		when(listAO.listCollectionsUnderPathWithPermissions(BASE_PATH, 1, true)).thenReturn(List.of());
+
+		List<HpcPermissionForCollection> permissions = proxy.acquireChildrenCollectionsPermissionForUser(TOKEN,
+				null, "user1");
+
+		assertEquals(1, permissions.size());
+		assertEquals("/A", permissions.get(0).getCollectionPath());
+		assertEquals(HpcPermission.OWN, permissions.get(0).getPermission());
+		verify(listAO, times(2)).listCollectionsUnderPathWithPermissions(eq(BASE_PATH), anyInt(), eq(true));
 	}
 
 	/**
