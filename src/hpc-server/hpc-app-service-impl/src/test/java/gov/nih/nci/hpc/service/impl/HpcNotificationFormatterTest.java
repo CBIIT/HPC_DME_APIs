@@ -35,7 +35,7 @@ public class HpcNotificationFormatterTest {
 				+ "You can retry the failed files using the <b>&#8635;</b> (retry) icon on the <a href=\"" + BASE_UI_URL
 				+ "/downloadtask?taskId=task-id&type=COLLECTION\">Task Details</a> page.<br/><br/>Destination type: "),
 				text);
-		assertTrue(text.endsWith("<br/><br/>459 items downloaded successfully out of 460. 1 file failed."), text);
+		assertTrue(text.endsWith("<br/><br/>459 of 460 files downloaded successfully. 1 file failed."), text);
 		assertFalse(text.contains("Reason:"), text);
 	}
 
