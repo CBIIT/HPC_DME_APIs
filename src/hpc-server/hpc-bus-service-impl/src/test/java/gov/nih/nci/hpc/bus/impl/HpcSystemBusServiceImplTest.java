@@ -24,6 +24,7 @@ import gov.nih.nci.hpc.domain.datamanagement.HpcCollectionListingEntry;
 import gov.nih.nci.hpc.domain.datamanagement.HpcDataObject;
 import gov.nih.nci.hpc.domain.datamanagement.HpcPathAttributes;
 import gov.nih.nci.hpc.domain.datamanagement.HpcDataObjectRegistrationTaskItem;
+import gov.nih.nci.hpc.domain.datatransfer.HpcBoxDownloadDestination;
 import gov.nih.nci.hpc.domain.datatransfer.HpcCollectionDownloadTask;
 import gov.nih.nci.hpc.domain.datatransfer.HpcCollectionDownloadTaskItem;
 import gov.nih.nci.hpc.domain.datatransfer.HpcCollectionDownloadTaskStatus;
@@ -31,9 +32,15 @@ import gov.nih.nci.hpc.domain.datatransfer.HpcDataTransferUploadStatus;
 import gov.nih.nci.hpc.domain.datatransfer.HpcDownloadResult;
 import gov.nih.nci.hpc.domain.datatransfer.HpcDownloadTaskType;
 import gov.nih.nci.hpc.domain.datatransfer.HpcFileLocation;
+import gov.nih.nci.hpc.domain.datatransfer.HpcGoogleDownloadDestination;
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
 import gov.nih.nci.hpc.domain.model.HpcBulkDataObjectRegistrationItem;
 import gov.nih.nci.hpc.domain.model.HpcSystemGeneratedMetadata;
+import gov.nih.nci.hpc.domain.notification.HpcEvent;
+import gov.nih.nci.hpc.domain.notification.HpcEventPayloadEntry;
+import gov.nih.nci.hpc.domain.notification.HpcEventType;
+import gov.nih.nci.hpc.domain.notification.HpcNotificationDeliveryMethod;
+import gov.nih.nci.hpc.domain.notification.HpcNotificationSubscription;
 import gov.nih.nci.hpc.dto.datamanagement.HpcDataObjectDownloadResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcBulkDataObjectRegistrationResponseDTO;
 import gov.nih.nci.hpc.dto.datamanagement.v2.HpcDataObjectRegistrationItemDTO;
@@ -482,6 +489,226 @@ class HpcSystemBusServiceImplTest {
         verify(dataTransferService, never()).setCollectionDownloadTaskInProgress(eq(failedTask.getId()), anyBoolean());
         verify(dataTransferService).setCollectionDownloadTaskInProgress(submittedTask.getId(), true);
         assertEquals(1, submitted.size());
+    }
+
+    /*
+     * Test Case: A collection download task (to a retryable destination) completes with one of three items failed.
+     * Expected: The stored task message is unchanged, and a download items failed event is added with the counts.
+     */
+    @Test
+    void testCompleteCollectionDownloadTasks_RetryableItemsFailedEventIncludesCounts() throws HpcException {
+        HpcCollectionDownloadTask downloadTask = createFailedCollectionDownloadTask();
+
+        service.completeCollectionDownloadTasks();
+
+        verify(dataTransferService).completeCollectionDownloadTask(eq(downloadTask), eq(HpcDownloadResult.FAILED),
+                eq("2 items downloaded successfully out of 3"), any());
+        verify(eventService).addDataTransferDownloadItemsFailedEvent(eq("user-id"), any(),
+                eq(HpcDownloadTaskType.COLLECTION_LIST), eq(downloadTask.getId()), any(), any(),
+                eq("2 items downloaded successfully out of 3"), any(), eq(2), eq(3));
+        verify(eventService, never()).addDataTransferDownloadFailedEvent(any(), any(), any(), any(), any(), any(),
+                any(), any(), any());
+    }
+
+    /*
+     * Test Case: A collection download task where every item failed before a data object download task was created.
+     * Expected: A download failed event (w/o the counts) is added, so no mandatory retry email is sent.
+     */
+    @Test
+    void testCompleteCollectionDownloadTasks_AllSubmissionsFailedEventWithoutCounts() throws HpcException {
+        HpcCollectionDownloadTask downloadTask = createFailedCollectionDownloadTask();
+        downloadTask.getItems().forEach(item -> {
+            item.setResult(HpcDownloadResult.FAILED);
+            item.setDataObjectDownloadTaskId(null);
+        });
+
+        service.completeCollectionDownloadTasks();
+
+        verify(eventService).addDataTransferDownloadFailedEvent(eq("user-id"), any(),
+                eq(HpcDownloadTaskType.COLLECTION_LIST), eq(HpcDownloadResult.FAILED), eq(downloadTask.getId()),
+                any(), any(), eq("0 items downloaded successfully out of 3"), any());
+        verify(eventService, never()).addDataTransferDownloadItemsFailedEvent(any(), any(), any(), any(), any(),
+                any(), any(), any(), anyInt(), anyInt());
+    }
+
+    /*
+     * Test Case: A collection download task to Box (which cannot be retried) completes with one of three items failed.
+     * Expected: A download failed event (w/o the counts) is added, with the original failure message.
+     */
+    @Test
+    void testCompleteCollectionDownloadTasks_NonRetryableItemsFailedEventWithoutCounts() throws HpcException {
+        HpcCollectionDownloadTask downloadTask = createFailedCollectionDownloadTask();
+        downloadTask.setBoxDownloadDestination(new HpcBoxDownloadDestination());
+
+        service.completeCollectionDownloadTasks();
+
+        verify(eventService).addDataTransferDownloadFailedEvent(eq("user-id"), any(),
+                eq(HpcDownloadTaskType.COLLECTION_LIST), eq(HpcDownloadResult.FAILED), eq(downloadTask.getId()),
+                any(), any(), eq("2 items downloaded successfully out of 3"), any());
+        verify(eventService, never()).addDataTransferDownloadItemsFailedEvent(any(), any(), any(), any(), any(),
+                any(), any(), any(), anyInt(), anyInt());
+    }
+
+    /*
+     * Test Case: A collection download task to Google Drive w/o an access token completes with failed items.
+     * Expected: The items cannot be retried, so a download failed event (w/o the counts) is added.
+     */
+    @Test
+    void testCompleteCollectionDownloadTasks_GoogleDriveWithoutAccessTokenNotRetryable() throws HpcException {
+        HpcCollectionDownloadTask downloadTask = createFailedCollectionDownloadTask();
+        downloadTask.setGoogleDriveDownloadDestination(new HpcGoogleDownloadDestination());
+
+        service.completeCollectionDownloadTasks();
+
+        verify(eventService, never()).addDataTransferDownloadItemsFailedEvent(any(), any(), any(), any(), any(),
+                any(), any(), any(), anyInt(), anyInt());
+    }
+
+    /*
+     * Test Case: A retryable bulk download failure for a user without a subscription.
+     * Expected: An email notification is sent regardless of subscription.
+     */
+    @Test
+    void testProcessEvents_RetryableBulkDownloadFailedSentWithoutSubscription() throws HpcException {
+        HpcEvent event = downloadFailedEvent("failed");
+        HpcEventPayloadEntry failedItemsEntry = new HpcEventPayloadEntry();
+        failedItemsEntry.setAttribute("DOWNLOAD_ITEMS_FAILED");
+        failedItemsEntry.setValue("1");
+        event.getPayloadEntries().add(failedItemsEntry);
+        when(eventService.getEvents()).thenReturn(List.of(event));
+
+        service.processEvents();
+
+        verify(notificationService).sendNotification("user-id", HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED,
+                event.getPayloadEntries(), HpcNotificationDeliveryMethod.EMAIL, null);
+    }
+
+    /*
+     * Test Case: A non-retryable bulk download failure for a user without a subscription.
+     * Expected: No notification is sent.
+     */
+    @Test
+    void testProcessEvents_NonRetryableBulkDownloadFailedNotSentWithoutSubscription() throws HpcException {
+        when(eventService.getEvents()).thenReturn(List.of(downloadFailedEvent("failed")));
+
+        service.processEvents();
+
+        verify(notificationService, never()).sendNotification(any(), any(), any(), any(), any());
+    }
+
+    /*
+     * Test Case: A non-retryable bulk download failure for a user subscribed to email.
+     * Expected: The standard failure event is sent using the subscription.
+     */
+    @Test
+    void testProcessEvents_NonRetryableBulkDownloadFailedSentWithSubscription() throws HpcException {
+        HpcEvent event = downloadFailedEvent("failed");
+        HpcNotificationSubscription subscription = new HpcNotificationSubscription();
+        subscription.getNotificationDeliveryMethods().add(HpcNotificationDeliveryMethod.EMAIL);
+        when(eventService.getEvents()).thenReturn(List.of(event));
+        when(notificationService.getNotificationSubscription("user-id", HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED))
+                .thenReturn(subscription);
+
+        service.processEvents();
+
+        verify(notificationService).sendNotification("user-id", HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED,
+                event.getPayloadEntries(), HpcNotificationDeliveryMethod.EMAIL, null);
+    }
+
+    /*
+     * Test Case: A single file download failed event for a user w/o a subscription to it.
+     * Expected: No notification is sent.
+     */
+    @Test
+    void testProcessEvents_SingleFileDownloadFailedNotSentWithoutSubscription() throws HpcException {
+        HpcEvent event = downloadFailedEvent("failed");
+        event.getPayloadEntries().stream().filter(entry -> "DOWNLOAD_TASK_TYPE_CODE".equals(entry.getAttribute()))
+                .forEach(entry -> entry.setValue(HpcDownloadTaskType.DATA_OBJECT.name()));
+        when(eventService.getEvents()).thenReturn(List.of(event));
+
+        service.processEvents();
+
+        verify(notificationService, never()).sendNotification(any(), any(), any(), any(), any());
+    }
+
+    /*
+     * Test Case: A canceled download event for a user w/o a subscription to it.
+     * Expected: No notification is sent.
+     */
+    @Test
+    void testProcessEvents_DownloadCanceledNotSentWithoutSubscription() throws HpcException {
+        when(eventService.getEvents()).thenReturn(List.of(downloadFailedEvent("canceled")));
+
+        service.processEvents();
+
+        verify(notificationService, never()).sendNotification(any(), any(), any(), any(), any());
+    }
+
+    /*
+     * Test Case: A download completed event for a user w/o a subscription to it.
+     * Expected: No notification is sent.
+     */
+    @Test
+    void testProcessEvents_DownloadCompletedNotSentWithoutSubscription() throws HpcException {
+        HpcEvent event = downloadFailedEvent("completed");
+        event.setType(HpcEventType.DATA_TRANSFER_DOWNLOAD_COMPLETED);
+        when(eventService.getEvents()).thenReturn(List.of(event));
+
+        service.processEvents();
+
+        verify(notificationService, never()).sendNotification(any(), any(), any(), any(), any());
+    }
+
+    /**
+     * Build a bulk (collection) download failed event for 'user-id'.
+     *
+     * @param downloadResult The download task result payload value.
+     * @return The event.
+     */
+    private HpcEvent downloadFailedEvent(String downloadResult) {
+        HpcEvent event = new HpcEvent();
+        event.setId(1);
+        event.setType(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED);
+        event.getUserIds().add("user-id");
+        HpcEventPayloadEntry resultEntry = new HpcEventPayloadEntry();
+        resultEntry.setAttribute("DOWNLOAD_TASK_RESULT");
+        resultEntry.setValue(downloadResult);
+        event.getPayloadEntries().add(resultEntry);
+        HpcEventPayloadEntry typeCodeEntry = new HpcEventPayloadEntry();
+        typeCodeEntry.setAttribute("DOWNLOAD_TASK_TYPE_CODE");
+        typeCodeEntry.setValue(HpcDownloadTaskType.COLLECTION.name());
+        event.getPayloadEntries().add(typeCodeEntry);
+        return event;
+    }
+
+    /**
+     * Mock a single active collection download task (to S3) that completed with one of three items failed.
+     *
+     * @return The collection download task.
+     * @throws HpcException on service failure.
+     */
+    private HpcCollectionDownloadTask createFailedCollectionDownloadTask() throws HpcException {
+        HpcCollectionDownloadTask downloadTask = collectionDownloadTask("collection-download-task-id",
+                "/collection/path");
+        downloadTask.getItems().add(downloadItem(HpcDownloadResult.COMPLETED));
+        downloadTask.getItems().add(downloadItem(HpcDownloadResult.FAILED));
+        downloadTask.getItems().add(downloadItem(HpcDownloadResult.COMPLETED));
+        when(dataTransferService.getCollectionDownloadTasks(HpcCollectionDownloadTaskStatus.ACTIVE))
+                .thenReturn(List.of(downloadTask));
+        return downloadTask;
+    }
+
+    /**
+     * Build a collection download task item with a result.
+     *
+     * @param result The download item result.
+     * @return The download item.
+     */
+    private HpcCollectionDownloadTaskItem downloadItem(HpcDownloadResult result) {
+        HpcCollectionDownloadTaskItem item = new HpcCollectionDownloadTaskItem();
+        item.setResult(result);
+        item.setDataObjectDownloadTaskId("data-object-download-task-id");
+        return item;
     }
 
     /**

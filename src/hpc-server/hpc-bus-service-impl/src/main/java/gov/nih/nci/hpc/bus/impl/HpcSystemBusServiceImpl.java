@@ -108,6 +108,7 @@ import gov.nih.nci.hpc.service.HpcMetadataService;
 import gov.nih.nci.hpc.service.HpcNotificationService;
 import gov.nih.nci.hpc.service.HpcReportService;
 import gov.nih.nci.hpc.service.HpcSecurityService;
+import gov.nih.nci.hpc.service.impl.HpcEventServiceImpl;
 
 /**
  * HPC System Business Service Implementation.
@@ -1210,10 +1211,8 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 						HpcEventType eventType = event.getType();
 						HpcNotificationSubscription subscription = notificationService
 								.getNotificationSubscription(userId, eventType);
-						// If event type is restoration, send out notification regardless of
-						// subscription.
-						if (eventType.equals(HpcEventType.RESTORE_REQUEST_COMPLETED)
-								|| eventType.equals(HpcEventType.RESTORE_REQUEST_FAILED)) {
+						// Send mandatory emails even if the user has not subscribed.
+						if (isNotificationMandatory(event)) {
 							subscription = new HpcNotificationSubscription();
 							subscription.getNotificationDeliveryMethods().add(HpcNotificationDeliveryMethod.EMAIL);
 						}
@@ -1240,6 +1239,27 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 				eventService.archiveEvent(event);
 			}
 		}
+	}
+
+	/**
+	 * Determine if an event notification is sent regardless of the user's
+	 * subscription. This applies to restoration events and retryable bulk
+	 * download failures.
+	 *
+	 * @param event The event.
+	 * @return true if a notification must be sent for this event.
+	 */
+	private boolean isNotificationMandatory(HpcEvent event) {
+		HpcEventType eventType = event.getType();
+		if (eventType.equals(HpcEventType.RESTORE_REQUEST_COMPLETED)
+				|| eventType.equals(HpcEventType.RESTORE_REQUEST_FAILED)) {
+			return true;
+		}
+		// Only retryable bulk download failures include the failed-items count.
+		return eventType.equals(HpcEventType.DATA_TRANSFER_DOWNLOAD_FAILED)
+				&& event.getPayloadEntries().stream()
+						.anyMatch(entry -> HpcEventServiceImpl.DOWNLOAD_ITEMS_FAILED_PAYLOAD_ATTRIBUTE
+								.equals(entry.getAttribute()));
 	}
 
 	@Override
@@ -2565,6 +2585,7 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 		int itemsCount = downloadTask.getItems().size();
 		HpcDownloadResult result = null;
 		String message = null;
+		boolean retryableItemsFailed = false;
 
 		if (canceledItemsCount > 0
 				|| dataTransferService.getCollectionDownloadTaskCancellationRequested(downloadTask.getId())) {
@@ -2576,9 +2597,49 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 		} else {
 			result = HpcDownloadResult.FAILED;
 			message = completedItemsCount + " items downloaded successfully out of " + itemsCount;
+			retryableItemsFailed = isDownloadStarted(downloadTask) && isRetryable(downloadTask);
 		}
 
-		completeCollectionDownloadTask(downloadTask, result, message);
+		completeCollectionDownloadTask(downloadTask, result, message,
+				retryableItemsFailed ? completedItemsCount : null, retryableItemsFailed ? itemsCount : null);
+	}
+
+	/**
+	 * Determine if any item of a collection download task was submitted for
+	 * download. An item gets a data object download task ID only when its
+	 * download is submitted, so a task where every submission failed has none.
+	 *
+	 * @param downloadTask The collection download task.
+	 * @return true if at least one item download was started.
+	 */
+	private boolean isDownloadStarted(HpcCollectionDownloadTask downloadTask) {
+		return downloadTask.getItems().stream()
+				.anyMatch(downloadItem -> StringUtils.isNotEmpty(downloadItem.getDataObjectDownloadTaskId()));
+	}
+
+	/**
+	 * Determine if the failed items of a collection download task can be retried
+	 * from the Task Details page. This follows the conditions under which the web
+	 * UI displays the retry button.
+	 *
+	 * @param downloadTask The collection download task.
+	 * @return true if the failed items can be retried.
+	 */
+	private boolean isRetryable(HpcCollectionDownloadTask downloadTask) {
+		// Retry is not supported for external archive downloads or Box destinations.
+		// Google Drive and Google Cloud Storage downloads can be retried only if the
+		// destination access token is available.
+		if (Boolean.TRUE.equals(downloadTask.getExternalArchiveFlag())
+				|| downloadTask.getBoxDownloadDestination() != null) {
+			return false;
+		}
+		if (downloadTask.getGoogleDriveDownloadDestination() != null) {
+			return StringUtils.isNotEmpty(downloadTask.getGoogleDriveDownloadDestination().getAccessToken());
+		}
+		if (downloadTask.getGoogleCloudStorageDownloadDestination() != null) {
+			return StringUtils.isNotEmpty(downloadTask.getGoogleCloudStorageDownloadDestination().getAccessToken());
+		}
+		return true;
 	}
 
 	/**
@@ -2593,6 +2654,26 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 	 */
 	private void completeCollectionDownloadTask(HpcCollectionDownloadTask downloadTask, HpcDownloadResult result,
 			String message) throws HpcException {
+		completeCollectionDownloadTask(downloadTask, result, message, null, null);
+	}
+
+	/**
+	 * Complete a collection download task. 1. Update task info in DB with results
+	 * info. 2. Send an event.
+	 *
+	 * @param downloadTask        The download task to complete.
+	 * @param result              The result of the task (completed, failed or
+	 *                            canceled).
+	 * @param message             (Optional) If the task failed, a message
+	 *                            describing the failure.
+	 * @param completedItemsCount (Optional) The number of items downloaded
+	 *                            successfully. Provided (with itemsCount) only if
+	 *                            the task has failed items that can be retried.
+	 * @param itemsCount          (Optional) The total number of items in the task.
+	 * @throws HpcException on service failure.
+	 */
+	private void completeCollectionDownloadTask(HpcCollectionDownloadTask downloadTask, HpcDownloadResult result,
+			String message, Integer completedItemsCount, Integer itemsCount) throws HpcException {
 		Calendar completed = Calendar.getInstance();
 		dataTransferService.completeCollectionDownloadTask(downloadTask, result, message, completed);
 
@@ -2627,13 +2708,48 @@ public class HpcSystemBusServiceImpl implements HpcSystemBusService {
 			dataTransferType = HpcDataTransferType.ASPERA;
 		}
 
-		addDataTransferDownloadEvent(downloadTask.getUserId(), path, downloadTask.getType(), downloadTask.getId(),
-				dataTransferType, downloadTask.getConfigurationId(), result, message, destinationLocation, completed,
-				dataTransferType);
+		// If items counts were provided (failed items that can be retried), send the
+		// items failed event so the notification includes the counts and retry
+		// instructions. Otherwise, send the standard download event.
+		if (completedItemsCount != null && itemsCount != null) {
+			addDataTransferDownloadItemsFailedEvent(downloadTask, path, dataTransferType, message,
+					destinationLocation, completed, completedItemsCount, itemsCount);
+		} else {
+			addDataTransferDownloadEvent(downloadTask.getUserId(), path, downloadTask.getType(), downloadTask.getId(),
+					dataTransferType, downloadTask.getConfigurationId(), result, message, destinationLocation,
+					completed, dataTransferType);
+		}
 
 		logger.info("collection download task: [taskId={}] - completed as {} [{}]", downloadTask.getId(),
 				result.value(), downloadTask.getType().value());
 
+	}
+
+	/**
+	 * Add a data transfer download failed event for a collection download task
+	 * that has failed items which can be retried.
+	 *
+	 * @param downloadTask          The collection download task.
+	 * @param path                  The collection path, or the list of paths.
+	 * @param dataTransferType      The data transfer (destination) type.
+	 * @param message               The failure message.
+	 * @param destinationLocation   The download destination location.
+	 * @param dataTransferCompleted The download completion time.
+	 * @param completedItemsCount   The number of items downloaded successfully.
+	 * @param itemsCount            The total number of items in the task.
+	 */
+	private void addDataTransferDownloadItemsFailedEvent(HpcCollectionDownloadTask downloadTask, String path,
+			HpcDataTransferType dataTransferType, String message, HpcFileLocation destinationLocation,
+			Calendar dataTransferCompleted, int completedItemsCount, int itemsCount) {
+		setFileContainerName(dataTransferType, downloadTask.getConfigurationId(), destinationLocation);
+		try {
+			eventService.addDataTransferDownloadItemsFailedEvent(downloadTask.getUserId(), path,
+					downloadTask.getType(), downloadTask.getId(), destinationLocation, dataTransferCompleted,
+					message, dataTransferType, completedItemsCount, itemsCount);
+
+		} catch (HpcException e) {
+			logger.error("Failed to add a data transfer download items failed event", e);
+		}
 	}
 
 	/**
