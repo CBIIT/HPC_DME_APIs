@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+<title>NCI Data Management Environment</title>
+<link th:href="@{/css/bootstrap.min.css}" rel="stylesheet" />
+<link th:href="@{/css/style.css}" rel="stylesheet" />
+</head>
+<body>
+	<div class="container">
+		<p>Restoring your search criteria...</p>
+	</div>
+	<!-- The user session no longer has the search criteria (e.g. after an SSO re-login).
+	     Put back the copy saved by the search results page, then go on to the target page
+	     (the edit page, or the re-run search results). -->
+	<script th:inline="javascript">
+	/*<![CDATA[*/
+	(function() {
+		var restoreUrl = /*[[@{/editSearch/restore}]]*/ "/editSearch/restore";
+		var targetUrl = /*[[${restoreTarget != null ? restoreTarget : '/editSearch?restored=true'}]]*/ "/editSearch?restored=true";
+		var criteriaUrl = /*[[@{/criteria}]]*/ "/criteria";
+		var userId = /*[[${session.hpcUserId}]]*/ null;
+		var saved = null;
+		var snapshot = null;
+		try {
+			saved = sessionStorage.getItem("dme.editSearchCriteria");
+			snapshot = JSON.parse(saved);
+			var requestedSearchId = new URLSearchParams(window.location.search).get("searchId");
+			if (!snapshot || !userId || snapshot.userId !== userId || !snapshot.searchId) {
+				sessionStorage.removeItem("dme.editSearchCriteria");
+				saved = null;
+			} else if (requestedSearchId && snapshot.searchId !== requestedSearchId) {
+				saved = null;
+			}
+		} catch (e) {
+			saved = null;
+		}
+		if (!saved || !window.fetch) {
+			window.location.replace(criteriaUrl);
+			return;
+		}
+		fetch(restoreUrl, {
+			method: "POST",
+			credentials: "same-origin",
+			headers: { "Content-Type": "application/json" },
+			body: saved
+		}).then(function(response) {
+			if (response.status === 401 || response.status === 403) {
+				try {
+					sessionStorage.removeItem("dme.editSearchCriteria");
+				} catch (e) {
+				}
+			}
+			window.location.replace(response.status === 204
+				? targetUrl + (targetUrl.indexOf("?") < 0 ? "?" : "&") + "searchId=" + encodeURIComponent(snapshot.searchId)
+				: criteriaUrl);
+		}).catch(function() {
+			window.location.replace(criteriaUrl);
+		});
+	})();
+	/*]]>*/
+	</script>
+</body>
+</html>

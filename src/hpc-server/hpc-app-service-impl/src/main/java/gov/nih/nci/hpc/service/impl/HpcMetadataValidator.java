@@ -25,7 +25,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import com.amazonaws.util.CollectionUtils;
 
 import gov.nih.nci.hpc.domain.error.HpcErrorType;
@@ -49,6 +48,8 @@ public class HpcMetadataValidator {
 	// Collection type attribute name.
 	public static final String COLLECTION_TYPE_ATTRIBUTE = "collection_type";
 
+	// Data owner attribute name. Its value must be a registered investigator.
+	public static final String DATA_OWNER_ATTRIBUTE = "data_owner";
 	// System generated metadata attributes.
 	public static final String ID_ATTRIBUTE = "uuid";
 	public static final String DME_ID_ATTRIBUTE = "dme_data_id";
@@ -103,6 +104,10 @@ public class HpcMetadataValidator {
 	// Data managfement configuration locator.
 	@Autowired
 	private HpcDataManagementConfigurationLocator dataManagementConfigurationLocator = null;
+
+	// Data owner resolver (validates data_owner against HPC_INVESTIGATOR).
+	@Autowired
+	private HpcDataOwnerResolver dataOwnerResolver = null;
 
 	// Set of system generated metadata attributes.
 	private Set<String> systemGeneratedMetadataAttributes = new HashSet<>();
@@ -165,7 +170,8 @@ public class HpcMetadataValidator {
 
 		validateMetadata(existingMetadataEntries, addUpdateMetadataEntries,
 				dataManagementConfiguration.getCollectionMetadataValidationRules(), null,
-				dataManagementConfiguration.getRestrictMetadata(), allowSystemMetadata);
+				dataManagementConfiguration.getRestrictMetadata(), dataManagementConfiguration.getRestrictDataOwner(),
+				allowSystemMetadata);
 	}
 
 	/**
@@ -195,6 +201,7 @@ public class HpcMetadataValidator {
 		validateMetadata(existingMetadataEntries, addUpdateMetadataEntries,
 				dataManagementConfiguration.getDataObjectMetadataValidationRules(), collectionType,
 				dataManagementConfiguration.getRestrictMetadata(),
+				dataManagementConfiguration.getRestrictDataOwner(),
 				allowSystemMetadata);
 	}
 
@@ -239,6 +246,8 @@ public class HpcMetadataValidator {
 	 *                                 entries that are being added or updated to
 	 *                                 'metadataEntries'.
 	 * @param metadataValidationRules  Validation rules to apply.
+	 * @param restrictDataOwner        The archive's RESTRICT_DATA_OWNER flag. If true,
+	 *                                 data_owner must be an active investigator.
 	 * @param collectionType           (Optional) The collection type. In case of
 	 *                                 data object, the type of collection
 	 *                                 containing the data object.
@@ -246,7 +255,8 @@ public class HpcMetadataValidator {
 	 */
 	private void validateMetadata(List<HpcMetadataEntry> existingMetadataEntries,
 			List<HpcMetadataEntry> addUpdateMetadataEntries, List<HpcMetadataValidationRule> metadataValidationRules,
-			String collectionType, Boolean restrictMetadata, boolean allowSystemMetadata) throws HpcException {
+			String collectionType, Boolean restrictMetadata, Boolean restrictDataOwner, boolean allowSystemMetadata)
+			throws HpcException {
 		// Crate a metadata <attribute, value> map. Put existing entries first.
 		Map<String, String> metadataEntriesMap = new HashMap<>();
 		if (existingMetadataEntries != null) {
@@ -282,6 +292,22 @@ public class HpcMetadataValidator {
 			// Default null unit values to empty string (This is an iRODS expectation).
 			if (metadataEntry.getUnit() == null) {
 				metadataEntry.setUnit("");
+			}
+
+			// The data owner must be a registered investigator. Standardize the value to
+			// the investigator's "Last, First" name. Applies only to archives configured with
+			// RESTRICT_DATA_OWNER (otherwise the value is left untouched), and only if not
+			// globally disabled. A value that is unchanged from the existing one is not
+			// re-validated, so legacy values don't block unrelated updates.
+			if (Boolean.TRUE.equals(restrictDataOwner)
+					&& DATA_OWNER_ATTRIBUTE.equals(metadataEntry.getAttribute()) && metadataEntry.getValue() != null) {
+				String existingDataOwner = getExistingValue(existingMetadataEntries, DATA_OWNER_ATTRIBUTE);
+				if (!metadataEntry.getValue().equals(existingDataOwner)) {
+					String dataOwner = dataOwnerResolver.resolve(metadataEntry.getValue(), existingDataOwner);
+					metadataEntry.setValue(dataOwner);
+					metadataEntriesMap.put(DATA_OWNER_ATTRIBUTE, dataOwner);
+					addUpdateMetadataEntriesMap.put(DATA_OWNER_ATTRIBUTE, dataOwner);
+				}
 			}
 
 			// If date format is specified, modify the format to system formatting
@@ -470,6 +496,24 @@ public class HpcMetadataValidator {
 			// Metadata entry is missing, but no default is defined.
 			throw new HpcException(errorMessage, HpcErrorType.INVALID_REQUEST_INPUT);
 		}
+	}
+
+	/**
+	 * Get the value of an existing metadata entry.
+	 *
+	 * @param existingMetadataEntries The existing metadata entries (can be null).
+	 * @param attribute               The attribute to look for.
+	 * @return The existing value, or null if not found.
+	 */
+	private String getExistingValue(List<HpcMetadataEntry> existingMetadataEntries, String attribute) {
+		if (existingMetadataEntries != null) {
+			for (HpcMetadataEntry entry : existingMetadataEntries) {
+				if (attribute.equals(entry.getAttribute())) {
+					return entry.getValue();
+				}
+			}
+		}
+		return null;
 	}
 
 	/**

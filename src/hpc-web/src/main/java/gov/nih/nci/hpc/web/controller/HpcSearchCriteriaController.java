@@ -16,6 +16,7 @@ import java.util.TreeMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -23,6 +24,7 @@ import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.core.Response;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.cxf.jaxrs.client.WebClient;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,6 +37,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
@@ -205,12 +208,21 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 		model.addAttribute("fileExportRowsThreshold", fileExportRowsThreshold);
 		model.addAttribute("globalMetadataSearchText", search.getGlobalMetadataSearchText());
 		model.addAttribute("searchPathOrMetadata", search.getSearchPathOrMetadata());
+		if (StringUtils.isNotBlank(search.getUserKey()))
+			search.setDecryptRequested(true);
 		boolean success = false;
 		try {
 
 			@SuppressWarnings("unchecked")
 			Map<String, String> hierarchy = (Map<String, String>) session.getAttribute("hierarchies");
 
+			if ((ArrayUtils.contains(search.getEncrypted(), true) || search.isDecryptRequested())
+					&& StringUtils.isBlank(search.getUserKey())) {
+				String message = "Enter the encryption key before searching.";
+				bindingResult.addError(new ObjectError("hpcSearch", message));
+				model.addAttribute("error", message);
+				return "criteria";
+			}
 			HpcCompoundMetadataQueryDTO compoundQuery = constructCriteria(hierarchy,
 					hpcSearch != null ? hpcSearch : search);
 			if (search.isDetailed())
@@ -272,25 +284,99 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 			}
 		}
 
+		if (hpcSearch == null || session.getAttribute("hpcSearchId") == null)
+			session.setAttribute("hpcSearchId", UUID.randomUUID().toString());
+		session.setAttribute("hpcSearchUserId", session.getAttribute("hpcUserId"));
 		if (search.getSearchType().equals("collection"))
 			return search.isDetailed() ? "collectionsearchresultdetail" : "collectionsearchresult";
 		else
 			return search.isDetailed() ? "dataobjectsearchresultdetail" : "dataobjectsearchresult";
 	}
 
-	@RequestMapping(value = "/export", method = RequestMethod.POST)
+	/**
+	 * GET action to re-run the current search and show its results, e.g. when an action on
+	 * the results page lost its request after an SSO re-login. The search is taken from the
+	 * user session; if the session no longer has it, the restore view puts back the copy the
+	 * results page kept in the browser and comes back here.
+	 * 
+	 * @param body
+	 * @param restored true once the browser copy was submitted (prevents a restore loop)
+	 * @param notice   true to tell the user to repeat the action they started
+	 * @param model
+	 * @param bindingResult
+	 * @param session
+	 * @param request
+	 * @param redirectAttrs
+	 * @return
+	 */
+	@RequestMapping(value = "/results", method = RequestMethod.GET)
+	public String results(@RequestBody(required = false) String body,
+			@RequestParam(required = false, defaultValue = "false") boolean restored,
+			@RequestParam(required = false) String searchId,
+			@RequestParam(required = false, defaultValue = "false") boolean notice, Model model,
+			BindingResult bindingResult, HttpSession session, HttpServletRequest request,
+			RedirectAttributes redirectAttrs) {
+		HpcSearch current = (HpcSearch) session.getAttribute("hpcSearch");
+		boolean savedSearch = current != null && StringUtils.isNotBlank(current.getQueryName())
+				&& current.getAttrValue() == null;
+		if (StringUtils.isBlank((String) session.getAttribute("hpcUserId"))
+				|| !StringUtils.equals((String) session.getAttribute("hpcUserId"),
+						(String) session.getAttribute("hpcSearchUserId"))
+				|| (StringUtils.isNotBlank(searchId) && !searchId.equals(session.getAttribute("hpcSearchId")))
+				|| current == null || (!savedSearch && ArrayUtils.isEmpty(current.getAttrName()))) {
+			if (restored)
+				return "redirect:/criteria";
+			model.addAttribute("restoreTarget", "/criteria/results?restored=true" + (notice ? "&notice=true" : ""));
+			return "editsearchrestore";
+		}
+
+		if (savedSearch) {
+			if (notice)
+				redirectAttrs.addFlashAttribute("sessionNotice", HpcSearchUtil.SESSION_RENEWED_NOTICE);
+			redirectAttrs.addAttribute("queryName", current.getQueryName());
+			redirectAttrs.addAttribute("page", current.getPageNumber());
+			redirectAttrs.addAttribute("pageSize", current.getPageSize());
+			return "redirect:/search";
+		}
+
+		if (notice)
+			model.addAttribute("sessionNotice", HpcSearchUtil.SESSION_RENEWED_NOTICE);
+		HpcSearch page = new HpcSearch();
+		page.setActionType("pagination");
+		page.setPageNumber(current.getPageNumber());
+		page.setPageSize(current.getPageSize());
+		page.setTotalSize(current.getTotalSize());
+		page.setDeselectedColumns(current.getDeselectedColumns());
+		page.setGlobalMetadataSearchText(current.getGlobalMetadataSearchText());
+		page.setSearchPathOrMetadata(current.getSearchPathOrMetadata());
+		if ((current.isDecryptRequested() || ArrayUtils.contains(current.getEncrypted(), true))
+				&& StringUtils.isBlank(current.getUserKey()))
+			return "redirect:/editSearch";
+		return search(page, model, bindingResult, session, request, redirectAttrs);
+	}
+
+	@RequestMapping(value = "/export", method = { RequestMethod.GET, RequestMethod.POST })
 	@SuppressWarnings("unchecked")
 	public String export(@Valid @ModelAttribute("hpcSearch") HpcSearch search, Model model, HttpSession session,
 			HttpServletRequest request, HttpServletResponse response) {
 
 		HpcSearch hpcSearch = null;
-		if (search == null || (search.getActionType() != null && search.getActionType().equals("pagination"))) {
-			HpcSearchUtil.cacheSelectedRows(session, request, model);
+		if (search == null || ArrayUtils.isEmpty(search.getAttrName())
+				|| (search.getActionType() != null && search.getActionType().equals("pagination"))) {
 			hpcSearch = (HpcSearch) session.getAttribute("hpcSearch");
+			if (hpcSearch == null || search == null)
+				return HpcSearchUtil.REDIRECT_TO_SEARCH_RESULTS;
+			HpcSearchUtil.cacheSelectedRows(session, request, model);
 			hpcSearch.setPageNumber(search.getPageNumber());
 			hpcSearch.setPageSize(search.getPageSize());
 			hpcSearch.setDeselectedColumns(search.getDeselectedColumns());
 			search = hpcSearch;
+		}
+		if ((ArrayUtils.contains(search.getEncrypted(), true) || search.isDecryptRequested())
+				&& StringUtils.isBlank(search.getUserKey())) {
+			String searchId = (String) session.getAttribute("hpcSearchId");
+			return StringUtils.isBlank(searchId) ? "redirect:/editSearch"
+					: "redirect:/editSearch?searchId=" + searchId;
 		}
 		try {
 			session.removeAttribute("searchresults");
@@ -325,7 +411,8 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 			
 		} catch (Exception e) {
 			log.error("Unable to export search results: ", e);
-			return "forward:/criteria";
+			// The request may be a GET, so don't forward to /criteria (its GET starts a new search).
+			return "redirect:/criteria/results";
 		}
 		return null;
 	}
@@ -404,8 +491,8 @@ public class HpcSearchCriteriaController extends AbstractHpcController {
 			    try {
 			      attrValue = Base64.getEncoder().encodeToString(HpcEncryptionUtil.encrypt(search.getUserKey(), attrValue));
                 } catch (Exception e) {
-                  // To user, it will indicate no results found.
                   logger.error("Search with encrypted field failed due to ", e);
+                  throw new IllegalArgumentException("Unable to encrypt search criteria. Check the encryption key.", e);
                 } 
 			}
 			String level = search.getLevel()[i];

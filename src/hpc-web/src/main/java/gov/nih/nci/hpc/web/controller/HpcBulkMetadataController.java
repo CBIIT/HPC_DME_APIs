@@ -36,6 +36,7 @@ import org.springframework.ui.Model;
 import org.springframework.util.CollectionUtils;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.ObjectError;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -107,6 +108,18 @@ public class HpcBulkMetadataController extends AbstractHpcController {
 	private final Logger logger = LoggerFactory.getLogger(this.getClass().getName());
 	private Gson gson = new Gson();
 	private String failureErrorMessage = "Error: Unable to update bulk metadata. ";
+
+	/**
+	 * GET fallback for the bulk metadata POST actions. Reached when the POST was
+	 * replayed as a GET (e.g. after an SSO re-login) and lost its form data.
+	 * 
+	 * @return redirect to the reloaded search results
+	 */
+	@GetMapping(value = { "/bulkupdatemetadata", "/assignbulkmetadata" })
+	public String lostBulkMetadataRequest() {
+		return HpcSearchUtil.REDIRECT_TO_SEARCH_RESULTS;
+	}
+
 	/**
 	 * POST action to render bulk meta data update page
 	 * 
@@ -280,6 +293,10 @@ public class HpcBulkMetadataController extends AbstractHpcController {
 				HpcNamedCompoundMetadataQuery namedCompoundQuery = null;
 				if (session.getAttribute("namedCompoundQuery") != null)
 					namedCompoundQuery = (HpcNamedCompoundMetadataQuery) session.getAttribute("namedCompoundQuery");
+				// The search is no longer in the session: never update from a guessed query,
+				// reload the results so the user can review them and repeat the update.
+				if (namedCompoundQuery == null)
+					return HpcSearchUtil.REDIRECT_TO_SEARCH_RESULTS;
 				compoundQuery = new HpcCompoundMetadataQueryDTO();
 				compoundQuery.setCompoundQuery(namedCompoundQuery.getCompoundQuery());
 			}

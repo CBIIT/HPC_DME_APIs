@@ -59,6 +59,7 @@ import gov.nih.nci.hpc.web.model.HpcSaveSearch;
 import gov.nih.nci.hpc.web.model.HpcSearch;
 import gov.nih.nci.hpc.web.model.Views;
 import gov.nih.nci.hpc.web.util.HpcClientUtil;
+import gov.nih.nci.hpc.web.util.HpcSearchUtil;
 import org.springframework.web.util.UriComponentsBuilder;
 import com.google.gson.Gson;
 
@@ -157,7 +158,7 @@ public class HpcSaveSearchController extends AbstractHpcController {
 					namedCompoundQuery = (HpcNamedCompoundMetadataQuery) session.getAttribute("namedCompoundQuery");
 
 				if (namedCompoundQuery == null) {
-					result.setCode("400");
+					result.setCode(HpcSearchUtil.SEARCH_NOT_IN_SESSION_CODE);
 					result.setMessage("Invalid Search");
 					return result;
 				}
@@ -250,7 +251,7 @@ public class HpcSaveSearchController extends AbstractHpcController {
 			if (session.getAttribute("namedCompoundQuery") == null) {
 				logger.info("Named Query is Null");
 				result.setMessage("Please rerun your search results.");
-				result.setCode("400");
+				result.setCode(HpcSearchUtil.SEARCH_NOT_IN_SESSION_CODE);
 				return result;
 			}
 			namedCompoundQuery = (HpcNamedCompoundMetadataQuery) session.getAttribute("namedCompoundQuery");

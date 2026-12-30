@@ -72,6 +72,17 @@
 
 	</div>
 	<div th:insert="~{footer :: footer}"></div>
+	<script>
+		try {
+			sessionStorage.removeItem("dme.editSearchCriteria");
+		} catch (e) {
+		}
+		try {
+			localStorage.setItem("dme.logout", String(Date.now()));
+			localStorage.removeItem("dme.logout");
+		} catch (e) {
+		}
+	</script>
 
 </body>
 </html>

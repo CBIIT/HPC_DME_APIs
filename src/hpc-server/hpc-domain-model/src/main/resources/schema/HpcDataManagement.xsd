@@ -88,6 +88,7 @@
 				<xsd:element name="registrationEventWithDownloadRequestURL" type="xsd:boolean" />
 				<xsd:element name="deletionAllowed" type="xsd:boolean" />
 				<xsd:element name="restrictMetadata" type="xsd:boolean" />
+				<xsd:element name="restrictDataOwner" type="xsd:boolean" />
 				<xsd:element name="storageRecoveryConfiguration" 
 					type="hpc-domain-model:HpcStorageRecoveryConfiguration" />
 			</xsd:sequence>

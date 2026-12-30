@@ -85,6 +85,28 @@ public interface HpcEventService {
 			Calendar dataTransferCompleted, String errorMessage, HpcDataTransferType destinationType) throws HpcException;
 
 	/**
+	 * Add a data transfer download failed event for a bulk download that has
+	 * failed items which can be retried. The event includes the completed, total
+	 * and failed items counts, so a notification with retry instructions is sent.
+	 *
+	 * @param userId                The user ID.
+	 * @param path                  The collection path, or the list of paths.
+	 * @param downloadTaskType      The download task type.
+	 * @param downloadTaskId        The download task ID.
+	 * @param destinationLocation   The data transfer destination location.
+	 * @param dataTransferCompleted The time the data download failed.
+	 * @param errorMessage          The download failed error message.
+	 * @param destinationType       The destination type.
+	 * @param completedItemsCount   The number of items downloaded successfully.
+	 * @param itemsCount            The total number of items in the download.
+	 * @throws HpcException on service failure.
+	 */
+	public void addDataTransferDownloadItemsFailedEvent(String userId, String path,
+			HpcDownloadTaskType downloadTaskType, String downloadTaskId, HpcFileLocation destinationLocation,
+			Calendar dataTransferCompleted, String errorMessage, HpcDataTransferType destinationType,
+			int completedItemsCount, int itemsCount) throws HpcException;
+
+	/**
 	 * Add a data transfer upload in temporary archive event.
 	 *
 	 * @param userId The user ID.

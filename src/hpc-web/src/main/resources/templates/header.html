@@ -127,6 +127,7 @@ if (container && banner) {
 							<ul class="sub dropdown-menu" aria-labelledby="manage_dropdown">
 									<li><a class="" th:href="@{/subscribe}">Notifications</a></li>
 									<li><a class="" th:href="@{/downloadtasks}">Download Tasks</a></li>
+									<li><a class="" th:if="${session} != null and ${session.hpcUser.getUserRole()} == 'SYSTEM_ADMIN' or ${session.hpcUser.getUserRole()} == 'GROUP_ADMIN'" th:href="@{/migrationtasks}">Migration Tasks</a></li>
 									<li><a class="" th:href="@{/uploadtasks}">Registration Tasks</a></li>
 									<li th:if="${session.env == 'Local' or session.env == 'DEV' or session.env == 'UAT'}">
 										<a class="" th:href="@{/review}" th:if="${session.isCurator}">Review</a></li>

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="link(path, type)">
+	<th:block th:if="${!#strings.isEmpty(path)}"
+		th:with="detailPage=${type == 'COLLECTION' ? '/collection' : (type == 'DATA_OBJECT' or type == 'DATA_OBJECT_METADATA_UPDATE' ? '/datafile' : null)}">
+		<a th:if="${detailPage != null}" th:href="@{${detailPage}(path=${path}, action=displayOnly)}" target="_blank"
+			rel="noopener" th:text="${path}"></a>
+		<th:block th:unless="${detailPage != null}" th:text="${path}"></th:block>
+	</th:block>
+</th:block>
+</body>
+</html>

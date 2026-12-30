@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="archive(configId, bucket, objectId, storageClass, posixPath)">
+	<div class="migration-archive" th:title="${configId}" style="word-break: break-all;">
+		<div>
+			<span th:text="${bucket != null ? bucket : configId}"></span>
+			<span th:if="${storageClass != null}" class="text-muted" th:text="'(' + ${storageClass} + ')'"></span>
+		</div>
+		<div th:if="${objectId != null}"><small><span class="text-muted">Prefix:</span> <span th:text="${objectId}"></span></small></div>
+		<div th:if="${posixPath != null}"><small><span class="text-muted">POSIX:</span> <span th:text="${posixPath}"></span></small></div>
+	</div>
+</th:block>
+</body>
+</html>

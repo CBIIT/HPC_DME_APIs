@@ -68,6 +68,17 @@ public class HpcLinkFilesController extends AbstractHpcController {
 	private String webServerName;
 
 	/**
+	 * GET fallback for the link files POST action. Reached when the POST was
+	 * replayed as a GET (e.g. after an SSO re-login) and lost its form data.
+	 * 
+	 * @return redirect to the reloaded search results
+	 */
+	@RequestMapping(method = RequestMethod.GET)
+	public String lostLinkFilesRequest() {
+		return HpcSearchUtil.REDIRECT_TO_SEARCH_RESULTS;
+	}
+
+	/**
 	 * POST operation to display a page for creating a symbolic link for a selected list of files
 	 * Invoked from the search results page when user clicks the 
 	 * 'Link Selected Collections' link.

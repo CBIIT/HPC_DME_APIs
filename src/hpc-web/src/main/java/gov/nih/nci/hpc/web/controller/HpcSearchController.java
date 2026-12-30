@@ -112,6 +112,8 @@ public class HpcSearchController extends AbstractHpcController {
 			hpcSaveSearch.setFrequency(query.getNamedCompoundQuery().getFrequency());
 		}
 		session.setAttribute("hpcSearch", search);
+		session.setAttribute("hpcSearchId", java.util.UUID.randomUUID().toString());
+		session.setAttribute("hpcSearchUserId", session.getAttribute("hpcUserId"));
 		session.setAttribute("hpcSaveSearch", hpcSaveSearch);
 		HpcSearchUtil.cacheSelectedRows(session, request, model);
 
@@ -171,6 +173,8 @@ public class HpcSearchController extends AbstractHpcController {
 			search.getDeselectedColumns().addAll(query.getNamedCompoundQuery().getDeselectedColumns());
 		}
 		session.setAttribute("hpcSearch", search);
+		session.setAttribute("hpcSearchId", java.util.UUID.randomUUID().toString());
+		session.setAttribute("hpcSearchUserId", session.getAttribute("hpcUserId"));
 
 		if (query == null)
 			return "dashboard";
@@ -190,10 +194,14 @@ public class HpcSearchController extends AbstractHpcController {
 			return "dashboard";
 	}
 
-	@RequestMapping(value = "/export", method = RequestMethod.POST)
+	@RequestMapping(value = "/export", method = { RequestMethod.GET, RequestMethod.POST })
 	@SuppressWarnings("unchecked")
 	public String export(@Valid @ModelAttribute("hpcSearch") HpcSearch search, Model model, HttpSession session,
-			HttpServletRequest request, HttpServletResponse response, BindingResult bindingResult) {
+			HttpServletRequest request, HttpServletResponse response, BindingResult bindingResult,
+			RedirectAttributes redirectAttrs) {
+
+		if (StringUtils.isBlank(search.getQueryName()))
+			return HpcSearchUtil.REDIRECT_TO_SEARCH_RESULTS;
 
 		HpcNamedCompoundMetadataQueryDTO query = null;
 
@@ -213,7 +221,10 @@ public class HpcSearchController extends AbstractHpcController {
 			
 		} catch (Exception e) {
 			log.error("Failed to export search results: ", e);
-			return "forward:/search";
+			// The request may be a GET, so redirect to the saved-search results instead of forwarding.
+			redirectAttrs.addAttribute("queryName", search.getQueryName());
+			redirectAttrs.addAttribute("page", 1);
+			return "redirect:/search";
 		}
 		return null;
 	}

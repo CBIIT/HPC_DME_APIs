@@ -124,6 +124,10 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 	@Autowired
 	private HpcInvestigatorDAO investigatorDAO = null;
 
+	// The investigator names cache (used to validate data owners).
+	@Autowired
+	private HpcInvestigatorNameCache investigatorNameCache = null;
+
 	// The LDAP authenticator instance.
 	@Autowired
 	private HpcLdapAuthenticationProxy ldapAuthenticationProxy = null;
@@ -731,14 +735,26 @@ public class HpcSecurityServiceImpl implements HpcSecurityService {
 	@Override
 	public void refreshInvestigators() throws HpcException {
 		// Get all nedId from the table
-		List<String> nedIds = investigatorDAO.getAllNedIds();
+		// Get the nedId of all active investigators (inactive ones are no longer with
+		// NCI, so there is no AD data to refresh).
+		List<String> nedIds = investigatorDAO.getActiveNedIds();
 
 		// For each id, obtain AD first name, last name and NIH SAC code and update
-		for (String nedId : nedIds) {
-			HpcNciAccount account = ldapAuthenticationProxy.getNihSac(nedId);
-			account.setNedId(nedId);
-			investigatorDAO.updateInvestigator(account);
+		if (nedIds != null) {
+			for (String nedId : nedIds) {
+				HpcNciAccount account = ldapAuthenticationProxy.getNihSac(nedId);
+				if (account == null) {
+					// LDAP doesn't have all the attributes for this investigator.
+					logger.warn("Failed to refresh investigator - AD attributes not found: {}", nedId);
+					continue;
+				}
+				account.setNedId(nedId);
+				investigatorDAO.updateInvestigator(account);
+			}
 		}
+
+		// Names may have changed. Reload the investigator names used to validate data owners.
+		investigatorNameCache.reload();
 		return;
 	}
 

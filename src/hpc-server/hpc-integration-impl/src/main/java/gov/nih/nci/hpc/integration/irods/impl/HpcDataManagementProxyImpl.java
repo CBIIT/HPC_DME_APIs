@@ -34,6 +34,7 @@ import org.irods.jargon.core.protovalues.UserTypeEnum;
 import org.irods.jargon.core.pub.BulkAVUOperationResponse;
 import org.irods.jargon.core.pub.BulkAVUOperationResponse.ResultStatus;
 import org.irods.jargon.core.pub.CollectionAO;
+import org.irods.jargon.core.pub.CollectionAndDataObjectListAndSearchAO;
 import org.irods.jargon.core.pub.DataObjectAO;
 import org.irods.jargon.core.pub.domain.AvuData;
 import org.irods.jargon.core.pub.domain.Collection;
@@ -701,12 +702,28 @@ public class HpcDataManagementProxyImpl implements HpcDataManagementProxy {
 				irodsConnection.getBasePath());
 		try {
 			String parent = !StringUtils.isEmpty(parentPath) ? parentPath : irodsConnection.getBasePath();
-			List<CollectionAndDataObjectListingEntry> collectionsPermissions = irodsConnection
-					.getCollectionAndDataObjectListAndSearchAO(authenticatedToken)
-					.listCollectionsUnderPathWithPermissions(parent, 0, true);
-			// Parse through the entry for each collection in the result
-			if (!CollectionUtils.isEmpty(collectionsPermissions)) {
-				logger.debug("Children count of path {}: {}", parent, collectionsPermissions.size());
+			CollectionAndDataObjectListAndSearchAO collectionListAO = irodsConnection
+					.getCollectionAndDataObjectListAndSearchAO(authenticatedToken);
+			// Each call returns one page of ACL rows (one row per collection and ACL entry),
+			// so read pages until Jargon flags the last result; otherwise children past the
+			// first page are silently omitted.
+			int offset = 0;
+			boolean lastPage = false;
+			while (!lastPage) {
+				List<CollectionAndDataObjectListingEntry> collectionsPermissions = collectionListAO
+						.listCollectionsUnderPathWithPermissions(parent, offset, true);
+				if (CollectionUtils.isEmpty(collectionsPermissions)) {
+					// After a non-final page, an empty page means Jargon dropped a collection whose
+					// ACL rows fill a whole page, so the rest cannot be read. Return what was
+					// collected rather than nothing, since this list only drives display.
+					if (offset > 0) {
+						logger.warn("Collection permissions listing of {} stopped at offset {}; result may be incomplete",
+								parent, offset);
+					}
+					break;
+				}
+				logger.debug("Children of path {} at offset {}: {}", parent, offset, collectionsPermissions.size());
+				// Parse through the entry for each collection in the result
 				for (CollectionAndDataObjectListingEntry collectionPermissions : collectionsPermissions) {
 					// Parse through all the permissions associated with this collection
 					List<UserFilePermission> userFilePermissions = collectionPermissions.getUserFilePermission();
@@ -722,6 +739,22 @@ public class HpcDataManagementProxyImpl implements HpcDataManagementProxy {
 							break;
 						}
 					}
+				}
+
+				CollectionAndDataObjectListingEntry lastEntry = collectionsPermissions
+						.get(collectionsPermissions.size() - 1);
+				lastPage = lastEntry.isLastResult();
+				if (!lastPage) {
+					// Jargon drops a collection whose ACL rows cross the page boundary, and the
+					// last returned entry's count is the row where the next page must start.
+					// If the listing does not advance, stop and return what was collected
+					// rather than loop forever or show nothing.
+					if (lastEntry.getCount() <= offset) {
+						logger.warn("Collection permissions listing of {} did not advance past offset {}; "
+								+ "result may be incomplete", parent, offset);
+						break;
+					}
+					offset = lastEntry.getCount();
 				}
 			}
 			return hpcPermissionsForCollections;
